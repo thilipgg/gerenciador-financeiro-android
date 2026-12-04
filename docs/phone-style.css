@@ -1,0 +1,940 @@
+@media (max-width: 900px) {
+  .section-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .section-header.section-header-actions .btn-primary {
+    padding: 8px 14px;
+    font-size: 13px;
+  }
+
+  .dashboard-shell {
+    display: block;
+  }
+
+  .mobile-sort-select {
+    display: flex !important;
+  }
+
+  th,
+  td {
+    padding: 12px 8px !important;
+    /* Reduzindo drasticamente o padding */
+    font-size: 12px;
+    /* Texto um pouco menor para caber mais */
+  }
+
+  .table-responsive {
+    display: none;
+  }
+
+  .mobile-transactions-list {
+    display: flex !important;
+  }
+
+  /* 2. Compactação dos Cards de Resumo */
+  .summary-container {
+    grid-template-columns: 1fr;
+    /* Empilha os cards um sobre o outro */
+    gap: 12px;
+  }
+
+  .widget-card {
+    padding: 16px;
+    /* Menos padding interno nos cards */
+  }
+
+  .widget-value {
+    font-size: 22px;
+    /* Fonte menor para evitar quebra de linha no valor */
+  }
+
+  .widget-card.glass {
+    flex-direction: row !important;
+    padding: 10px 16px !important;
+    gap: 12px !important;
+    align-items: center !important;
+    text-align: left !important;
+  }
+
+  .widget-icon {
+    width: 32px !important;
+    height: 32px !important;
+    font-size: 18px !important;
+    flex-shrink: 0 !important;
+  }
+
+  .widget-info {
+    width: 100% !important;
+    display: flex !important;
+    flex-direction: row !important;
+    justify-content: space-between !important;
+    align-items: center !important;
+    font-size: 14px !important;
+  }
+
+  /* 3. Ajuste do Modal para ocupar a tela toda com conforto */
+  .modal-container {
+    width: 95%;
+    margin: 0 auto;
+  }
+
+  .modal-body {
+    padding: 16px;
+  }
+
+  /* Make toolbar compact and full-width */
+  .transactions-toolbar {
+    align-items: center;
+    gap: 8px;
+  }
+
+  .dashboard-sidebar {
+    display: none;
+    border-radius: 20px;
+    /* Para manter o arredondamento */
+  }
+
+  header {
+    padding: 12px;
+  }
+
+  #dashboard-screen {
+    padding-bottom: 96px;
+  }
+
+  .dashboard-main {
+    width: 100%;
+    padding: 0 8px;
+  }
+
+  /* Ajustes do header e perfil no mobile */
+  header.glass {
+    width: 100% !important;
+    margin: 0 0 16px 0 !important;
+    padding: 10px 16px !important;
+    align-items: flex-start !important;
+  }
+
+  .user-profile {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    gap: 12px !important;
+  }
+
+  .user-info {
+    display: none !important;
+  }
+
+  .search-filter-box {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+    gap: 10px;
+  }
+
+  .toolbar-filters {
+    flex: none;
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .toolbar-selects {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    width: 100%;
+  }
+
+  .toolbar-selects .filter-select {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .toolbar-selects #sort-by-mobile {
+    grid-column: 1 / -1;
+  }
+
+  .toolbar-actions {
+    width: 100%;
+    margin-left: 0;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .toolbar-actions .btn-primary,
+  .toolbar-actions .btn-secondary {
+    width: 100%;
+    justify-content: center;
+    padding: 0 10px;
+    font-size: 13px;
+  }
+
+  #user-avatar {
+    width: 36px !important;
+    height: 36px !important;
+  }
+
+  section.summary-container {
+    grid-template-columns: 1fr !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 0px !important;
+    gap: 10px !important;
+  }
+
+  section.charts-grid {
+    width: 100% !important;
+    margin: 16px 0 0 0 !important;
+    padding: 0 0px !important;
+  }
+
+  .notes-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  .chart-card.glass {
+    padding: 16px !important;
+  }
+
+  #filtro-data {
+    display: flex;
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  #div-btn-novo-reg {
+    min-width: 100%;
+  }
+
+  .mobile-tab-bar {
+    display: flex;
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    z-index: 50;
+    gap: 8px;
+    overflow: hidden;
+    padding: 10px 12px;
+    border-radius: 0;
+    background: rgba(255, 255, 255, 0.96);
+    border-top: 1px solid var(--border);
+    backdrop-filter: blur(14px);
+    box-shadow: 0 -8px 20px rgba(0, 0, 0, 0.08);
+    margin: 0;
+  }
+
+  .mobile-tab-bar .sidebar-tab {
+    flex: 1;
+    min-width: 0;
+    padding: 12px 8px;
+    font-size: 12px;
+    justify-content: center;
+    gap: 6px;
+    white-space: normal;
+  }
+
+  .mobile-tab-bar .sidebar-tab span {
+    display: block;
+    font-size: 11px;
+    line-height: 1.1;
+    text-transform: uppercase;
+  }
+
+  .mobile-tab-bar .sidebar-tab span {
+    display: inline-block;
+    white-space: nowrap;
+  }
+
+  .search-input-wrapper {
+    flex: none;
+    min-width: 0;
+    width: 100%;
+  }
+
+  #sort-by-mobile {
+    width: 100%;
+  }
+
+  .date-filter-wrapper {
+    /* width: 100%px; */
+    width: 540vw;
+  }
+
+  #date-filter-phone-ini {
+    width: 49%;
+    min-height: 50px;
+  }
+
+  #date-filter-phone-fim {
+    width: 49%;
+    justify-content: end;
+    min-height: 50px;
+    /* border: red 1px solid; */
+  }
+
+  .filter-select {
+    width: 100%;
+    text-align: center;
+  }
+
+  .actions-bar {
+    display: flex;
+    flex-direction: column;
+    /* Faz os botões empilharem no celular */
+    gap: 8px;
+    width: 100%;
+  }
+
+  .actions-bar button {
+    width: 100%;
+    /* Botões ocupam largura total no celular */
+  }
+
+  #filter-start-date {
+    width: 42vw;
+    /* border: rgb(9, 255, 0) 1px solid; */
+  }
+
+  #filter-end-date {
+    width: 42vw;
+    /* border: rgb(0, 17, 255) 1px solid; */
+  }
+
+  .btn-secondary {
+    width: 100%;
+    justify-content: center;
+  }
+
+  #open-add-modal-btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .card-calculo {
+    grid-template-columns: 1fr;
+    padding: 12px;
+  }
+
+  .monthly-accounts-panel {
+    padding: 16px;
+  }
+
+  .div-saldo {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .monthly-account-card {
+    padding: 12px;
+  }
+
+  .monthly-account-input {
+    height: auto;
+    padding: 11px 10px;
+  }
+
+  .monthly-summary-card .span-valor {
+    font-size: 18px;
+  }
+
+
+  .form-input {
+    width: 100%;
+    padding: 0px;
+    height: 5dvh;
+    padding-left: 5%;
+  }
+
+  .modal-footer button {
+    height: 80%;
+  }
+
+  .modal-footer {
+    padding-top: 5px;
+    margin-top: 10px;
+    margin-bottom: 1px;
+  }
+
+
+}
+
+/* Interface F.S. LTDA — ajustes exclusivos para telas pequenas */
+@media (max-width: 900px) {
+  body { background: radial-gradient(circle at 85% 0, #267bd5 0, transparent 29%), #07152d; }
+  #dashboard-screen { padding: 10px 10px 92px; }
+  .dashboard-main { padding: 0 !important; }
+  header.glass { min-height: 62px; margin: 0 0 12px !important; padding: 10px 12px !important; border-radius: 18px; align-items: center !important; }
+  .header-brand-icon { width: 38px; height: 38px; border-radius: 12px; font-size: 17px; }
+  .header-subtitle { font-size: 10.5px; }
+  .header-brand h2 { font-size: 19px; }
+  .theme-toggle { width: 36px; height: 36px; }
+  .user-profile { padding: 2px; background: transparent; }
+  .user-info, .logout-btn { display: none; }
+  .user-avatar { width: 34px !important; height: 34px !important; }
+  .month-selector-container { max-width: none; margin: 0 0 14px !important; padding: 7px 10px !important; }
+  .month-selector-container h3 { font-size: 12px; }
+  .section-header { display: flex; margin: 3px 4px 13px; }
+  .section-header h3 { font-size: 22px; }
+  .section-header p { display: none; }
+  section.summary-container { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 10px !important; }
+  .widget-card.glass { min-height: 130px; padding: 14px !important; gap: 8px !important; text-align: left !important; }
+  .widget-balance.glass { grid-column: 1 / -1; grid-row: auto; min-height: 188px; padding: 21px !important; }
+  .widget-balance .widget-value { font-size: 34px; }
+  .widget-balance .widget-info { display: flex !important; flex-direction: column !important; align-items: flex-start !important; }
+  .widget-income.glass, .widget-expense.glass, .widget-warning.glass { flex-direction: column !important; align-items: flex-start !important; justify-content: center !important; }
+  .widget-info { flex-direction: column !important; align-items: flex-start !important; justify-content: center !important; }
+  .widget-value { font-size: 19px; }
+  .widget-label { font-size: 11px; }
+  .widget-icon { width: 36px !important; height: 36px !important; font-size: 17px !important; }
+  .charts-grid { margin-top: 12px !important; }
+  .chart-card.glass { padding: 16px !important; border-radius: 18px; }
+  .chart-canvas-container { height: 210px !important; }
+  .notes-section { margin-top: 18px; }.notes-grid { gap: 10px; }.notes-input-card, .notes-list-card { padding: 16px; border-radius: 18px; }
+  .mobile-tab-bar { gap: 2px; padding: 8px 9px calc(8px + env(safe-area-inset-bottom)); background: rgba(8, 28, 63, .94); border-top-color: rgba(183,220,255,.13); box-shadow: 0 -12px 30px rgba(0,8,32,.36); }
+  .mobile-tab-bar .sidebar-tab { padding: 8px 4px; border-radius: 12px; color: #9ebad9; background: transparent; }
+  .mobile-tab-bar .sidebar-tab.active { background: rgba(80, 158, 255, .2); color: #fff; box-shadow: none; }
+  .mobile-tab-bar .sidebar-tab i { margin: 0; font-size: 19px; }.mobile-tab-bar .sidebar-tab span { display: block !important; margin-top: 3px; font-size: 9px; text-transform: none; }
+  .transactions-toolbar { padding: 10px; border-radius: 16px; }.transactions-card { padding: 8px; border-radius: 18px; }
+  .monthly-summary-card { padding: 13px; }.monthly-accounts-panel { padding: 16px; border-radius: 18px; }
+}
+
+@media (max-width: 900px) {
+  :root:not(.dark) body {
+    background: radial-gradient(circle at 85% 0, rgba(91, 175, 255, 0.2) 0, transparent 30%),
+      linear-gradient(180deg, #eef7ff 0%, #f7fbff 48%, #ffffff 100%);
+  }
+
+  :root:not(.dark) .mobile-tab-bar {
+    background: rgba(255, 255, 255, 0.9);
+    border-top-color: rgba(39, 121, 216, 0.16);
+    box-shadow: 0 -12px 30px rgba(24, 73, 133, 0.12);
+  }
+
+  :root:not(.dark) .mobile-tab-bar .sidebar-tab {
+    color: var(--text-muted);
+    background: transparent;
+  }
+
+  :root:not(.dark) .mobile-tab-bar .sidebar-tab.active {
+    background: var(--primary-light);
+    color: var(--primary);
+    box-shadow: none;
+  }
+
+  /* ==========================================================================
+     MODELO B — MÁXIMA DENSIDADE (MOBILE / CONTROLE MENSAL)
+     ========================================================================== */
+  #dashboard-screen {
+    padding: 8px 8px 66px !important;
+  }
+
+  header.glass {
+    min-height: 46px !important;
+    margin: 0 0 8px !important;
+    padding: 6px 10px !important;
+    border-radius: 14px !important;
+    align-items: center !important;
+  }
+
+  .header-brand {
+    gap: 8px !important;
+    min-width: 0;
+  }
+
+  .header-brand-icon {
+    width: 30px !important;
+    height: 30px !important;
+    border-radius: 9px !important;
+    font-size: 14px !important;
+  }
+
+  .header-brand h2 {
+    font-size: 14px !important;
+    white-space: nowrap;
+    line-height: 1.1;
+  }
+
+  .header-subtitle {
+    display: none !important;
+  }
+
+  .header-actions {
+    gap: 6px !important;
+  }
+
+  .sound-toggle,
+  .theme-toggle {
+    width: 30px !important;
+    height: 30px !important;
+    font-size: 14px !important;
+  }
+
+  #user-avatar,
+  .user-avatar {
+    width: 30px !important;
+    height: 30px !important;
+  }
+
+  .mobile-tab-bar {
+    padding: 5px 8px calc(5px + env(safe-area-inset-bottom)) !important;
+  }
+
+  .mobile-tab-bar .sidebar-tab {
+    padding: 5px 4px !important;
+    border-radius: 10px !important;
+  }
+
+  .mobile-tab-bar .sidebar-tab i {
+    font-size: 17px !important;
+  }
+
+  .mobile-tab-bar .sidebar-tab span {
+    margin-top: 2px !important;
+    font-size: 9px !important;
+  }
+
+  /* Barra unificada: Controle Mensal + Seletor de Mês */
+  #tab-monthly .monthly-top-bar {
+    display: flex;
+    flex-direction: row-reverse;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+
+  #tab-monthly .monthly-header {
+    margin: 0 !important;
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  #tab-monthly .monthly-header h3 {
+    font-size: 15px !important;
+    margin: 0 !important;
+    white-space: nowrap;
+  }
+
+  #tab-monthly .month-selector-container {
+    margin: 0 !important;
+    padding: 4px 6px !important;
+    border-radius: 10px !important;
+    gap: 6px;
+    width: auto !important;
+    flex-shrink: 0;
+  }
+
+  #tab-monthly .month-selector-container .btn-secondary {
+    width: 26px !important;
+    min-width: 26px !important;
+    height: 26px !important;
+    padding: 0 !important;
+    border-radius: 7px !important;
+    font-size: 14px !important;
+  }
+
+  #current-month-display-monthly {
+    min-width: 0 !important;
+    font-size: 11px !important;
+    white-space: nowrap;
+  }
+
+  /* Painel Controle Mensal ultra-compacto */
+  #tab-monthly .monthly-dashboard {
+    gap: 8px !important;
+  }
+
+  #tab-monthly .card-calculo {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+    padding: 6px !important;
+    border-radius: 14px !important;
+  }
+
+  #tab-monthly .monthly-summary-card {
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    text-align: center !important;
+    gap: 2px !important;
+    padding: 7px 4px !important;
+    border-radius: 10px !important;
+  }
+
+  #tab-monthly .monthly-summary-icon {
+    display: none !important;
+  }
+
+  #tab-monthly .monthly-summary-card > div {
+    width: 100%;
+    min-width: 0;
+  }
+
+  #tab-monthly .monthly-summary-label {
+    font-size: 9.5px !important;
+    margin-bottom: 2px !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  #tab-monthly .monthly-summary-card .span-valor {
+    font-size: 13px !important;
+    line-height: 1.15;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Saldos das Contas compacto */
+  #tab-monthly .monthly-accounts-panel {
+    padding: 10px !important;
+    border-radius: 14px !important;
+  }
+
+  #tab-monthly .monthly-panel-heading {
+    margin-bottom: 8px !important;
+    gap: 8px;
+  }
+
+  #tab-monthly .monthly-panel-heading h4 {
+    font-size: 13px !important;
+    margin-bottom: 0 !important;
+  }
+
+  #tab-monthly .monthly-panel-heading p {
+    display: none !important;
+  }
+
+  #tab-monthly #open-account-modal-btn {
+    padding: 5px 9px !important;
+    font-size: 11px !important;
+    border-radius: 8px !important;
+    height: auto !important;
+  }
+
+  #tab-monthly .div-saldo {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+  }
+
+  #tab-monthly .monthly-account-card {
+    padding: 7px 8px !important;
+    border-radius: 10px !important;
+  }
+
+  #tab-monthly .monthly-account-top {
+    margin-bottom: 4px !important;
+  }
+
+  #tab-monthly .monthly-account-name {
+    font-size: 11px !important;
+    margin-bottom: 0 !important;
+    gap: 4px;
+  }
+
+  #tab-monthly .monthly-account-name i {
+    font-size: 13px !important;
+  }
+
+  #tab-monthly .monthly-account-input {
+    padding: 5px 8px !important;
+    height: 30px !important;
+    font-size: 12px !important;
+    border-radius: 7px !important;
+  }
+
+  /* ==========================================================================
+     MODELO B — MÁXIMA DENSIDADE (MOBILE / VISÃO GERAL + ABA ANOTAÇÕES)
+     ========================================================================== */
+  #tab-overview .overview-top-bar {
+    display: flex;
+    flex-direction: row-reverse;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+
+  #tab-overview .overview-header {
+    margin: 0 !important;
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  #tab-overview .overview-header h3 {
+    font-size: 15px !important;
+    margin: 0 !important;
+    white-space: nowrap;
+  }
+
+  #tab-overview .month-selector-container {
+    margin: 0 !important;
+    padding: 4px 6px !important;
+    border-radius: 10px !important;
+    gap: 6px;
+    width: auto !important;
+    flex-shrink: 0;
+  }
+
+  #tab-overview .month-selector-container .btn-secondary {
+    width: 26px !important;
+    min-width: 26px !important;
+    height: 26px !important;
+    padding: 0 !important;
+    border-radius: 7px !important;
+    font-size: 14px !important;
+  }
+
+  #current-month-display {
+    min-width: 0 !important;
+    font-size: 11px !important;
+    white-space: nowrap;
+  }
+
+  /* Resumo Visão Geral: Saldo compacto + 3 KPIs em linha (sem espaço vazio) */
+  #tab-overview section.summary-container {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+  }
+
+  #tab-overview .widget-balance.glass {
+    grid-column: 1 / -1 !important;
+    min-height: auto !important;
+    padding: 10px 12px !important;
+    border-radius: 14px !important;
+    gap: 8px !important;
+  }
+
+  #tab-overview .widget-balance .widget-label {
+    font-size: 10.5px !important;
+    margin-bottom: 0 !important;
+  }
+
+  #tab-overview .widget-balance .widget-value {
+    font-size: 23px !important;
+    line-height: 1.15 !important;
+    margin: 2px 0 !important;
+  }
+
+  #tab-overview .widget-balance .widget-info::after {
+    margin-top: 4px !important;
+    padding: 2px 8px !important;
+    font-size: 9.5px !important;
+  }
+
+  #tab-overview .balance-orb {
+    width: 38px !important;
+    height: 38px !important;
+    border-radius: 11px !important;
+    font-size: 18px !important;
+    flex-shrink: 0;
+  }
+
+  #tab-overview .widget-income.glass,
+  #tab-overview .widget-expense.glass,
+  #tab-overview .widget-warning.glass {
+    min-height: auto !important;
+    padding: 8px 5px !important;
+    border-radius: 12px !important;
+    align-items: center !important;
+    text-align: center !important;
+    gap: 0 !important;
+  }
+
+  #tab-overview .widget-income .widget-icon,
+  #tab-overview .widget-expense .widget-icon,
+  #tab-overview .widget-warning .widget-icon {
+    display: none !important;
+  }
+
+  #tab-overview .widget-income .widget-info,
+  #tab-overview .widget-expense .widget-info,
+  #tab-overview .widget-warning .widget-info {
+    align-items: center !important;
+    text-align: center !important;
+    gap: 2px !important;
+    min-width: 0;
+  }
+
+  #tab-overview .widget-income .widget-label,
+  #tab-overview .widget-expense .widget-label,
+  #tab-overview .widget-warning .widget-label {
+    font-size: 9.5px !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+
+  #tab-overview .widget-income .widget-value,
+  #tab-overview .widget-expense .widget-value,
+  #tab-overview .widget-warning .widget-value {
+    font-size: 12.5px !important;
+    line-height: 1.15 !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+
+  /* Gráficos e seções secundárias da Visão Geral compactos */
+  #tab-overview section.charts-grid {
+    margin-top: 8px !important;
+    gap: 8px !important;
+  }
+
+  #tab-overview .chart-card.glass {
+    padding: 10px 12px !important;
+    border-radius: 14px !important;
+  }
+
+  #tab-overview .chart-card-header {
+    margin-bottom: 6px !important;
+  }
+
+  #tab-overview .chart-card-title {
+    font-size: 12.5px !important;
+  }
+
+  #tab-overview .chart-canvas-container {
+    height: 150px !important;
+  }
+
+  #tab-overview .insights-section,
+  #tab-overview .budgets-section,
+  #tab-overview .goals-section {
+    margin-top: 10px !important;
+  }
+
+  #tab-overview .insights-section .section-header,
+  #tab-overview .budgets-section .section-header,
+  #tab-overview .goals-section .section-header {
+    margin: 0 2px 6px !important;
+  }
+
+  #tab-overview .insights-section .section-header h3,
+  #tab-overview .budgets-section .section-header h3,
+  #tab-overview .goals-section .section-header h3 {
+    font-size: 14px !important;
+  }
+
+  #tab-overview .section-header.section-header-actions .btn-primary {
+    padding: 5px 10px !important;
+    font-size: 11px !important;
+    border-radius: 8px !important;
+    height: auto !important;
+  }
+
+  /* Aba 4: Anotações compacta no mobile */
+  #tab-notes .notes-tab-section {
+    margin-top: 0 !important;
+  }
+
+  #tab-notes .notes-tab-header {
+    margin: 0 2px 8px !important;
+  }
+
+  #tab-notes .notes-tab-header h3 {
+    font-size: 15px !important;
+    margin: 0 !important;
+  }
+
+  #tab-notes .notes-count-badge {
+    font-size: 10.5px;
+    padding: 3px 8px;
+  }
+
+  #tab-notes .notes-grid {
+    gap: 8px !important;
+  }
+
+  #tab-notes .notes-input-card,
+  #tab-notes .notes-list-card {
+    padding: 10px !important;
+    border-radius: 14px !important;
+  }
+
+  #tab-notes .notes-input-card h4,
+  #tab-notes .notes-list-toolbar h4 {
+    font-size: 13px !important;
+    margin-bottom: 6px !important;
+  }
+
+  #tab-notes .notes-list-toolbar p {
+    display: none;
+  }
+
+  #tab-notes .notes-list-toolbar {
+    margin-bottom: 8px !important;
+    gap: 8px !important;
+  }
+
+  #tab-notes .notes-search-wrap {
+    max-width: none;
+    width: 100%;
+    flex: 1 1 100%;
+  }
+
+  #tab-notes .note-textarea {
+    min-height: 76px !important;
+    padding: 8px 10px !important;
+    font-size: 12.5px !important;
+  }
+
+  #tab-notes .notes-actions {
+    margin-top: 8px;
+  }
+
+  #tab-notes #save-note-btn {
+    padding: 7px 12px !important;
+    font-size: 12px !important;
+    height: auto !important;
+  }
+
+  #tab-notes .note-card {
+    padding: 10px !important;
+    gap: 8px !important;
+    border-radius: 12px !important;
+  }
+
+  #tab-notes .note-card-content {
+    font-size: 12.5px;
+    line-height: 1.45;
+  }
+
+  #tab-notes .note-meta {
+    font-size: 10.5px;
+  }
+
+  #tab-notes .note-card-actions {
+    gap: 6px;
+  }
+
+  #tab-notes .note-edit-btn,
+  #tab-notes .note-delete-btn {
+    width: auto !important;
+    padding: 5px 9px !important;
+    font-size: 11px !important;
+    height: auto !important;
+  }
+
+  #tab-notes .note-edit-actions .btn-secondary,
+  #tab-notes .note-edit-actions .btn-primary {
+    width: auto !important;
+    padding: 6px 10px !important;
+    font-size: 11.5px !important;
+    height: auto !important;
+  }
+}

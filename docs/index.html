@@ -1,0 +1,1579 @@
+<!doctype html>
+<html lang="pt-BR" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" id="theme-color-meta" content="#05080c" />
+    <title>F.S. LTDA - Seu Painel de Controle Financeiro</title>
+    <meta
+      name="description"
+      content="Controle suas finanças pessoais com um painel interativo de alto desempenho, gráficos de despesas detalhados e sincronização na nuvem com Supabase."
+    />
+
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta
+      name="apple-mobile-web-app-status-bar-style"
+      content="black-translucent"
+    />
+    <meta name="apple-mobile-web-app-title" content="F.S. LTDA" />
+
+    <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=3" />
+    <link rel="icon" type="image/svg+xml" href="./media/logo-fs.svg?v=3" />
+    <link rel="icon" type="image/png" sizes="192x192" href="android-icon.png?v=3" />
+    <link rel="manifest" href="manifest.json?v=3" />
+
+    <link
+      href="https://cdn.jsdelivr.net/npm/remixicon@4.2.0/fonts/remixicon.css"
+      rel="stylesheet"
+    />
+
+    <link rel="stylesheet" href="style.css?v=3" />
+    <link rel="stylesheet" href="phone-style.css?v=3" />
+    <link rel="stylesheet" href="obsidian-theme.css?v=3" />
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  </head>
+
+  <body>
+    <!-- ==========================================
+         1. TELA DE LOGIN (E-mail / Modo Visitante)
+         ========================================== -->
+    <main id="login-screen" style="display: flex">
+      <div class="login-card glass">
+        <div class="login-header">
+          <div class="login-icon brand-logo-wrap">
+            <img src="./media/logo-fs.svg" alt="Logo F.S. LTDA" class="brand-logo-svg" />
+          </div>
+          <h1>F.S. LTDA</h1>
+          <p>Seu gestor financeiro online</p>
+        </div>
+
+        <form id="login-form" class="login-options">
+          <div class="input-group">
+            <i class="ri-mail-line"></i>
+            <input
+              type="email"
+              id="user-email"
+              placeholder="E-mail"
+              class="form-input"
+              autocomplete="email"
+              required
+            />
+          </div>
+          <div class="input-group">
+            <i class="ri-lock-line"></i>
+            <input
+              type="password"
+              id="user-pass"
+              placeholder="Senha"
+              class="form-input"
+              autocomplete="current-password"
+              required
+            />
+          </div>
+
+          <button type="submit" class="btn-primary" id="btn-login-real">
+            Entrar <i class="ri-arrow-right-line" style="margin-left: 5px"></i>
+          </button>
+
+          <div class="divider">
+            <span>ou</span>
+          </div>
+
+          <button type="button" id="btn-login-visitante" class="btn-secondary">
+            <i class="ri-user-smile-line"></i> Acessar como Visitante
+          </button>
+        </form>
+      </div>
+    </main>
+
+    <!-- ==========================================
+         2. TELA DO DASHBOARD FINANCEIRO
+         ========================================== -->
+    <main id="dashboard-screen" style="display: none">
+      <div class="dashboard-shell">
+        <aside class="dashboard-sidebar glass">
+          <div class="sidebar-brand">
+            <div class="header-brand-icon brand-logo-wrap">
+              <img src="./media/logo-fs.svg" alt="Logo F.S. LTDA" class="brand-logo-svg" />
+            </div>
+            <div class="sidebar-brand-title">
+              <h3>Painel</h3>
+              <span>Seu gestor financeiro online</span>
+            </div>
+          </div>
+
+          <nav class="sidebar-nav" aria-label="Menu do dashboard">
+            <button
+              type="button"
+              class="sidebar-tab active"
+              data-tab="overview"
+            >
+              <i class="ri-line-chart-line"></i>
+              Visão Geral
+            </button>
+            <button type="button" class="sidebar-tab" data-tab="transactions">
+              <i class="ri-add-large-line"></i>
+              Lançamentos
+            </button>
+            <button type="button" class="sidebar-tab" data-tab="monthly">
+              <i class="ri-calendar-line"></i>
+              Controle Mensal
+            </button>
+            <button type="button" class="sidebar-tab" data-tab="notes">
+              <i class="ri-sticky-note-line"></i>
+              Anotações
+            </button>
+          </nav>
+
+          <div class="sidebar-footer">
+            <p>
+              <strong>Atalho rápido:</strong> pressione
+              <span class="shortcut-key">F1</span>
+            </p>
+            <p>
+              Use as abas para alternar entre dashboard, lançamentos e controle
+              mensal.
+            </p>
+          </div>
+        </aside>
+
+        <div class="dashboard-main">
+          <div id="dashboard-loading-bar" class="dashboard-loading-bar" aria-hidden="true"></div>
+
+          <!-- Header Principal -->
+          <header class="glass animate-fade">
+            <div class="header-brand">
+              <div class="header-brand-icon brand-logo-wrap">
+                <img src="./media/logo-fs.svg" alt="Logo F.S. LTDA" class="brand-logo-svg" />
+              </div>
+              <div class="header-brand-text">
+                <div class="header-brand-row">
+                  <h2>F.S. LTDA</h2>
+                  <span id="demo-badge" class="demo-badge" style="display: none"
+                    >Modo Visitante</span
+                  >
+                </div>
+                <span class="header-subtitle">Seu gestor financeiro online</span>
+              </div>
+            </div>
+
+            <div class="header-actions">
+              <button
+                id="export-btn"
+                class="sound-toggle"
+                aria-label="Exportar dados em CSV"
+                title="Exportar CSV"
+              >
+                <i class="ri-download-2-line"></i>
+              </button>
+
+              <button
+                id="variation-toggle"
+                class="sound-toggle variation-toggle-btn"
+                aria-label="Variação mensal das contas"
+                title="Variação mensal das contas"
+              >
+                <i class="ri-pulse-line"></i>
+                <span id="variation-badge" class="variation-badge" style="display: none">0</span>
+              </button>
+
+              <button
+                id="notify-toggle"
+                class="sound-toggle"
+                aria-label="Ativar notificações"
+                title="Notificações de vencimento"
+              >
+                <i class="ri-notification-3-line"></i>
+              </button>
+
+              <button
+                id="sound-toggle"
+                class="sound-toggle"
+                aria-label="Ativar ou desativar som"
+                title="Ativar/Desativar som"
+              >
+                <i class="ri-volume-up-line sound-on-icon"></i>
+                <i class="ri-volume-mute-line sound-off-icon"></i>
+              </button>
+
+              <button
+                id="theme-toggle"
+                class="theme-toggle"
+                aria-label="Alternar tema escuro/claro"
+                title="Alternar Tema"
+              >
+                <i class="ri-sun-line sun-icon"></i>
+                <i class="ri-moon-line moon-icon"></i>
+              </button>
+
+              <div class="user-profile" title="Perfil do usuário">
+                <img
+                  id="user-avatar"
+                  class="user-avatar"
+                  src=""
+                  alt="Foto do usuário"
+                />
+                <div class="user-info">
+                  <span class="user-welcome">Olá,</span>
+                  <span id="user-name" class="user-name">Carregando...</span>
+                </div>
+                <button
+                  id="logout-btn"
+                  class="logout-btn"
+                  title="Encerrar Sessão"
+                  aria-label="Sair"
+                >
+                  <i class="ri-logout-box-r-line"></i>
+                </button>
+              </div>
+            </div>
+          </header>
+
+          <div
+            class="mobile-tab-bar"
+            role="tablist"
+            aria-label="Navegação do painel mobile"
+          >
+            <button
+              type="button"
+              class="sidebar-tab active"
+              data-tab="overview"
+              aria-controls="tab-overview"
+            >
+              <i class="ri-line-chart-line"></i>
+              <span>Dashboard</span>
+            </button>
+            <button
+              type="button"
+              class="sidebar-tab"
+              data-tab="transactions"
+              aria-controls="tab-transactions"
+            >
+              <i class="ri-add-large-line"></i>
+              <span>Transações</span>
+            </button>
+            <button
+              type="button"
+              class="sidebar-tab"
+              data-tab="monthly"
+              aria-controls="tab-monthly"
+            >
+              <i class="ri-calendar-line"></i>
+              <span>Mensal</span>
+            </button>
+            <button
+              type="button"
+              class="sidebar-tab"
+              data-tab="notes"
+              aria-controls="tab-notes"
+            >
+              <i class="ri-sticky-note-line"></i>
+              <span>Notas</span>
+            </button>
+          </div>
+
+          <div class="dashboard-page-content">
+            <!-- ========== ABA 1: VISÃO GERAL ========== -->
+            <section id="tab-overview" class="tab-page active">
+              <div class="overview-top-bar">
+                <div
+                  class="month-selector-container glass animate-fade"
+                  style="
+                    display: flex;
+                    align-items: center;
+                    justify-content: space-between;
+                    padding: 12px 20px;
+                    margin-bottom: 20px;
+                    border-radius: 12px;
+                  "
+                >
+                  <button
+                    type="button"
+                    id="btn-prev-month"
+                    class="btn-secondary"
+                    title="Mês Anterior"
+                    aria-label="Mês anterior"
+                  >
+                    <i class="ri-arrow-left-s-line"></i>
+                  </button>
+                  <h3
+                    id="current-month-display"
+                    style="margin: 0; min-width: 160px; text-align: center"
+                  >
+                    Carregando...
+                  </h3>
+                  <button
+                    type="button"
+                    id="btn-next-month"
+                    class="btn-secondary"
+                    title="Próximo Mês"
+                    aria-label="Próximo mês"
+                  >
+                    <i class="ri-arrow-right-s-line"></i>
+                  </button>
+                </div>
+
+                <div class="section-header overview-header">
+                  <div>
+                    <h3>Visão Geral</h3>
+                    <p class="text-muted">
+                      Resumo rápido das finanças, principais indicadores e
+                      evolução.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <section class="summary-container animate-fade">
+                <div class="widget-card widget-balance glass">
+                  <div class="widget-info">
+                    <span class="widget-label">Saldo Geral</span>
+                    <span id="val-balance" class="widget-value">R$ 0,00</span>
+                  </div>
+                  <div class="balance-orb">
+                    <i class="ri-wallet-3-line"></i>
+                  </div>
+                </div>
+
+                <div class="widget-card widget-income glass">
+                  <div class="widget-icon">
+                    <i class="ri-arrow-up-circle-line"></i>
+                  </div>
+                  <div class="widget-info">
+                    <span class="widget-label">Receitas</span>
+                    <span id="val-income" class="widget-value">R$ 0,00</span>
+                  </div>
+                </div>
+
+                <div class="widget-card widget-expense glass">
+                  <div class="widget-icon">
+                    <i class="ri-arrow-down-circle-line"></i>
+                  </div>
+                  <div class="widget-info">
+                    <span class="widget-label">Despesas</span>
+                    <span id="val-expense" class="widget-value">R$ 0,00</span>
+                  </div>
+                </div>
+
+                <div class="widget-card widget-warning glass">
+                  <div class="widget-icon">
+                    <i class="ri-clockwise-line"></i>
+                  </div>
+                  <div class="widget-info">
+                    <span class="widget-label">Contas Pendentes</span>
+                    <span id="val-pending" class="widget-value">R$ 0,00</span>
+                  </div>
+                </div>
+
+                <div class="widget-card widget-danger glass">
+                  <div class="widget-icon">
+                    <i class="ri-alert-line"></i>
+                  </div>
+                  <div class="widget-info">
+                    <span class="widget-label">Contas Vencidas</span>
+                    <span id="val-overdue" class="widget-value">R$ 0,00</span>
+                  </div>
+                </div>
+
+                <div class="widget-card widget-available glass">
+                  <div class="widget-icon">
+                    <i class="ri-shield-check-line"></i>
+                  </div>
+                  <div class="widget-info">
+                    <span class="widget-label">Saldo Disponível</span>
+                    <span id="val-available" class="widget-value">R$ 0,00</span>
+                  </div>
+                </div>
+              </section>
+
+              <section class="charts-grid animate-fade">
+                <div class="chart-card glass">
+                  <div class="chart-card-header">
+                    <h3 class="chart-card-title">
+                      Receitas vs. Despesas Mensais
+                    </h3>
+                    <i
+                      class="ri-bar-chart-fill"
+                      style="color: var(--primary)"
+                    ></i>
+                  </div>
+                  <div class="chart-canvas-container">
+                    <canvas id="monthlyExpensesChart"></canvas>
+                  </div>
+                </div>
+
+                <div class="chart-card glass">
+                  <div class="chart-card-header">
+                    <h3 class="chart-card-title">
+                      Despesas por Categoria (Mês)
+                    </h3>
+                    <i
+                      class="ri-pie-chart-2-fill"
+                      style="color: var(--primary)"
+                    ></i>
+                  </div>
+                  <div class="chart-canvas-container">
+                    <canvas id="categoryExpensesChart"></canvas>
+                  </div>
+                </div>
+              </section>
+
+              <!-- ========== INSIGHTS ========== -->
+              <section
+                class="insights-section animate-fade"
+                id="insights-section"
+                style="display: none"
+              >
+                <div class="section-header">
+                  <div>
+                    <h3>Insights</h3>
+                    <p class="text-muted">
+                      Observações automáticas sobre seus hábitos financeiros.
+                    </p>
+                  </div>
+                </div>
+                <div id="insights-grid" class="insights-grid"></div>
+              </section>
+
+              <!-- ========== ORÇAMENTO POR CATEGORIA ========== -->
+              <section
+                class="budgets-section animate-fade"
+                id="budgets-section"
+              >
+                <div class="section-header section-header-actions">
+                  <div>
+                    <h3>Orçamento do mês</h3>
+                    <p class="text-muted">
+                      Defina limites por categoria e acompanhe em tempo real.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    id="open-budget-modal-btn"
+                    class="btn-primary"
+                  >
+                    <i class="ri-add-line"></i> Novo orçamento
+                  </button>
+                </div>
+                <div id="budgets-grid" class="budgets-grid">
+                  <div class="notes-empty">
+                    Nenhum orçamento definido para este mês.
+                  </div>
+                </div>
+              </section>
+
+              <!-- ========== METAS ========== -->
+              <section class="goals-section animate-fade" id="goals-section">
+                <div class="section-header section-header-actions">
+                  <div>
+                    <h3>Metas</h3>
+                    <p class="text-muted">
+                      Objetivos de poupança e investimento.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    id="open-goal-modal-btn"
+                    class="btn-primary"
+                  >
+                    <i class="ri-add-line"></i> Nova meta
+                  </button>
+                </div>
+                <div id="goals-grid" class="goals-grid">
+                  <div class="notes-empty">Nenhuma meta cadastrada.</div>
+                </div>
+              </section>
+
+              <!-- ========== PROJEÇÃO ========== -->
+              <section class="charts-grid animate-fade">
+                <div class="chart-card glass">
+                  <div class="chart-card-header">
+                    <h3 class="chart-card-title">
+                      Projeção de saldo (próximos 3 meses)
+                    </h3>
+                    <span id="projection-source-badge" class="projection-badge"></span>
+                    <i
+                      class="ri-line-chart-fill"
+                      style="color: var(--primary)"
+                    ></i>
+                  </div>
+                  <div
+                    class="chart-canvas-container"
+                    style="height: 240px !important"
+                  >
+                    <canvas id="projectionChart"></canvas>
+                  </div>
+                </div>
+              </section>
+            </section>
+
+            <!-- ========== ABA 2: LANÇAMENTOS ========== -->
+            <section id="tab-transactions" class="tab-page">
+              <div
+                class="month-selector-container glass animate-fade"
+                style="
+                  display: flex;
+                  align-items: center;
+                  justify-content: space-between;
+                  padding: 12px 20px;
+                  margin-bottom: 20px;
+                  border-radius: 12px;
+                "
+              >
+                <button
+                  type="button"
+                  id="btn-prev-month-list"
+                  class="btn-secondary"
+                  title="Mês Anterior"
+                  aria-label="Mês anterior"
+                >
+                  <i class="ri-arrow-left-s-line"></i>
+                </button>
+                <h3
+                  id="current-month-display-list"
+                  style="margin: 0; min-width: 160px; text-align: center"
+                >
+                  Carregando...
+                </h3>
+                <button
+                  type="button"
+                  id="btn-next-month-list"
+                  class="btn-secondary"
+                  title="Próximo Mês"
+                  aria-label="Próximo mês"
+                >
+                  <i class="ri-arrow-right-s-line"></i>
+                </button>
+              </div>
+
+              <div class="section-header">
+                <div id="info-header">
+                  <h3>Lançamentos</h3>
+                  <p class="text-muted">
+                    Buscar, filtrar e gerenciar todas as transações cadastradas. Clique no status para alternar Pago/Pendente.
+                  </p>
+                </div>
+              </div>
+
+              <section class="transactions-section animate-fade">
+                <div class="transactions-toolbar glass">
+                  <div class="search-filter-box">
+                    <div class="toolbar-filters">
+                      <div class="search-input-wrapper">
+                        <i class="ri-search-line"></i>
+                        <input
+                          id="search-input"
+                          class="search-input"
+                          type="text"
+                          placeholder="Buscar lançamentos..."
+                        />
+                      </div>
+
+                      <div class="toolbar-selects">
+                        <select id="filter-select" class="filter-select" aria-label="Filtrar por tipo">
+                          <option value="all">Todos os Tipos</option>
+                          <option value="income">Receitas</option>
+                          <option value="expense">Despesas</option>
+                        </select>
+
+                        <select
+                          id="status-filter"
+                          class="filter-select"
+                          aria-label="Filtrar por status"
+                        >
+                          <option value="all">Todos Status</option>
+                          <option value="pending" selected>Pendentes</option>
+                          <option value="paid">Pagas</option>
+                        </select>
+
+                        <select
+                          id="sort-by-mobile"
+                          class="filter-select mobile-sort-select"
+                          style="display: none"
+                          aria-label="Ordenar lançamentos"
+                        >
+                          <option value="due_date" selected>Por Vencimento</option>
+                          <option value="date">Por Data</option>
+                          <option value="amount">Por Valor</option>
+                          <option value="description">Por Descrição</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div id="div-btn-novo-reg" class="toolbar-actions">
+                      <button
+                        id="btn-copy-next-month"
+                        class="btn-secondary"
+                        type="button"
+                        title="Espelhar lançamentos deste mês no próximo mês"
+                      >
+                        <i class="ri-file-copy-2-line"></i> Replicar Mês
+                      </button>
+
+                      <button id="open-add-modal-btn" class="btn-primary" type="button">
+                        <i class="ri-add-line"></i>
+                        Nova Transação
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div id="transactions-card" class="transactions-card glass">
+                  <div
+                    id="active-filters-bar"
+                    class="active-filters-bar"
+                    style="display: none"
+                    role="status"
+                    aria-live="polite"
+                  ></div>
+                  <div class="table-responsive">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th class="sortable" data-key="description">
+                            Descrição
+                          </th>
+                          <th class="sortable" data-key="amount">Valor</th>
+                          <th class="sortable" data-key="category">
+                            Categoria
+                          </th>
+                          <th>Status</th>
+                          <th class="sortable" data-key="date">Data</th>
+                          <th class="sortable sorted-asc" data-key="due_date">
+                            Vencimento
+                          </th>
+                          <th>Ações</th>
+                        </tr>
+                      </thead>
+                      <tbody id="transactions-tbody">
+                        <!-- Inserido dinamicamente via JS -->
+                      </tbody>
+                    </table>
+                  </div>
+                  <div
+                    id="mobile-transactions-list"
+                    class="mobile-transactions-list"
+                  >
+                    <!-- Inserido dinamicamente via JS -->
+                  </div>
+                </div>
+              </section>
+            </section>
+
+            <!-- ========== ABA 3: CONTROLE MENSAL ========== -->
+            <section id="tab-monthly" class="tab-page">
+              <div class="monthly-top-bar">
+                <div
+                  class="month-selector-container glass animate-fade"
+                  style="
+                    display: flex;
+                    align-items: center;
+                    justify-content: space-between;
+                    padding: 12px 20px;
+                    margin-bottom: 20px;
+                    border-radius: 12px;
+                  "
+                >
+                  <button
+                    type="button"
+                    id="btn-prev-month-monthly"
+                    class="btn-secondary"
+                    title="Mês Anterior"
+                    aria-label="Mês anterior"
+                  >
+                    <i class="ri-arrow-left-s-line"></i>
+                  </button>
+                  <h3
+                    id="current-month-display-monthly"
+                    style="margin: 0; min-width: 160px; text-align: center"
+                  >
+                    Carregando...
+                  </h3>
+                  <button
+                    type="button"
+                    id="btn-next-month-monthly"
+                    class="btn-secondary"
+                    title="Próximo Mês"
+                    aria-label="Próximo mês"
+                  >
+                    <i class="ri-arrow-right-s-line"></i>
+                  </button>
+                </div>
+
+                <div class="section-header monthly-header">
+                  <div>
+                    <h3>Controle Mensal</h3>
+                    <p class="text-muted">
+                      Acompanhe o saldo disponível em cada conta e veja quanto
+                      sobra após as despesas pendentes.
+                    </p>
+                  </div>
+                </div>
+              </div>
+              <div class="monthly-dashboard">
+                <div id="card-calculo" class="card-calculo glass">
+                  <div
+                    id="card-pendencias"
+                    class="card-valores monthly-summary-card"
+                  >
+                    <div class="monthly-summary-icon">
+                      <i class="ri-time-line"></i>
+                    </div>
+                    <div>
+                      <span class="monthly-summary-label"
+                        >Despesas pendentes</span
+                      >
+                      <strong class="span-valor valor-negativo">R$ 0,00</strong>
+                    </div>
+                  </div>
+                  <div
+                    id="card-total-bancos"
+                    class="card-valores monthly-summary-card"
+                  >
+                    <div class="monthly-summary-icon">
+                      <i class="ri-wallet-3-line"></i>
+                    </div>
+                    <div>
+                      <span class="monthly-summary-label">Total em contas</span>
+                      <strong class="span-valor valor-positivo">R$ 0,00</strong>
+                    </div>
+                  </div>
+                  <div
+                    id="card-resultado"
+                    class="card-valores monthly-summary-card"
+                  >
+                    <div class="monthly-summary-icon">
+                      <i class="ri-line-chart-line"></i>
+                    </div>
+                    <div>
+                      <span class="monthly-summary-label"
+                        >Saldo após pendências</span
+                      >
+                      <strong class="span-valor">R$ 0,00</strong>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- ========== CONTROLE DIÁRIO E SEMANAL ATÉ O PAGAMENTO ========== -->
+                <div id="payday-allowance-panel" class="payday-panel glass">
+                  <div class="payday-header">
+                    <div class="payday-title-group">
+                      <div class="payday-title-row">
+                        <h4><i class="ri-calendar-todo-line"></i> Quanto posso gastar até o pagamento</h4>
+                        <span id="payday-countdown-badge" class="payday-countdown-badge">Faltam -- dias</span>
+                      </div>
+                      <p id="payday-base-caption" class="text-muted">
+                        Cálculo automático com base no saldo somado das suas contas.
+                      </p>
+                    </div>
+
+                    <div class="payday-controls">
+                      <label class="payday-day-picker" for="payday-day-input" title="Dia do próximo pagamento">
+                        <span>Dia pagto</span>
+                        <input
+                          id="payday-day-input"
+                          type="number"
+              inputmode="decimal"
+                          min="1"
+                          max="28"
+                          value="5"
+                          inputmode="numeric"
+                        />
+                      </label>
+
+                      <div class="payday-mode-switch" role="group" aria-label="Base de cálculo do limite">
+                        <button
+                          type="button"
+                          class="payday-mode-btn active"
+                          data-mode="accounts"
+                        >
+                          Saldo em contas
+                        </button>
+                        <button
+                          type="button"
+                          class="payday-mode-btn"
+                          data-mode="after-pending"
+                        >
+                          Após pendências
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="payday-metrics-grid">
+                    <div class="payday-metric-card payday-metric-daily">
+                      <div class="payday-metric-icon">
+                        <i class="ri-sun-line"></i>
+                      </div>
+                      <div class="payday-metric-body">
+                        <span class="payday-metric-label">Limite por dia</span>
+                        <strong id="val-daily-allowance" class="payday-metric-value">R$ 0,00</strong>
+                        <span id="hint-daily-allowance" class="payday-metric-hint">por dia até o dia 05</span>
+                      </div>
+                    </div>
+
+                    <div class="payday-metric-card payday-metric-weekly">
+                      <div class="payday-metric-icon">
+                        <i class="ri-calendar-2-line"></i>
+                      </div>
+                      <div class="payday-metric-body">
+                        <span class="payday-metric-label">Limite por semana</span>
+                        <strong id="val-weekly-allowance" class="payday-metric-value">R$ 0,00</strong>
+                        <span id="hint-weekly-allowance" class="payday-metric-hint">média para 7 dias</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="payday-cycle-wrap">
+                    <div class="payday-cycle-meta">
+                      <span id="payday-cycle-range">Ciclo: -- → --</span>
+                      <span id="payday-cycle-pct">0% do ciclo</span>
+                    </div>
+                    <div class="payday-cycle-bar">
+                      <div id="payday-cycle-fill" class="payday-cycle-fill" style="width: 0%"></div>
+                    </div>
+                  </div>
+
+                  <div id="payday-weeks-breakdown" class="payday-weeks-grid"></div>
+                </div>
+
+                <div class="monthly-accounts-panel glass">
+                  <div class="monthly-panel-heading">
+                    <div>
+                      <h4>Saldos das contas</h4>
+                      <p>Atualize os valores ou adicione suas contas para sincronizar o cálculo.</p>
+                    </div>
+                    <button
+                      type="button"
+                      id="open-account-modal-btn"
+                      class="btn-primary btn-compact"
+                    >
+                      <i class="ri-add-line"></i> Nova conta
+                    </button>
+                  </div>
+                  <div id="div-saldo" class="div-saldo">
+                    <!-- Contas renderizadas dinamicamente via JS -->
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- ========== ABA 4: ANOTAÇÕES ========== -->
+            <section id="tab-notes" class="tab-page">
+              <section class="notes-section notes-tab-section animate-fade">
+                <div class="section-header notes-tab-header">
+                  <div>
+                    <h3>Anotações</h3>
+                    <p class="text-muted">
+                      Registre, edite e pesquise observações financeiras salvas diretamente na sua conta.
+                    </p>
+                  </div>
+                  <span id="notes-count-badge" class="notes-count-badge">0 salvas</span>
+                </div>
+
+                <div class="notes-grid">
+                  <div class="notes-input-card glass">
+                    <h4 style="margin-bottom: 10px">Nova anotação</h4>
+                    <form id="note-form">
+                      <textarea
+                        id="note-content"
+                        class="note-textarea"
+                        placeholder="Escreva sua anotação aqui..."
+                        rows="4"
+                        required
+                      ></textarea>
+                      <div class="notes-actions">
+                        <button type="submit" id="save-note-btn" class="btn-primary">
+                          <i class="ri-save-line"></i> Salvar Anotação
+                        </button>
+                      </div>
+                    </form>
+                  </div>
+
+                  <div class="notes-list-card glass">
+                    <div class="notes-list-toolbar">
+                      <div>
+                        <h4>Últimas notas</h4>
+                        <p class="text-muted">
+                          Clique em editar para atualizar qualquer anotação salva.
+                        </p>
+                      </div>
+                      <div class="notes-search-wrap">
+                        <i class="ri-search-line"></i>
+                        <input
+                          id="notes-search-input"
+                          type="text"
+                          class="notes-search-input"
+                          placeholder="Buscar nas anotações..."
+                          aria-label="Buscar nas anotações"
+                        />
+                      </div>
+                    </div>
+                    <div id="notes-list" class="notes-list"></div>
+                  </div>
+                </div>
+              </section>
+            </section>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- ==========================================
+         3. MODAL: ADICIONAR / EDITAR TRANSAÇÃO
+         ========================================== -->
+    <div id="transaction-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="transaction-modal-title">
+      <div class="modal-container glass">
+        <div class="modal-header">
+          <h3 id="transaction-modal-title" class="modal-title">Nova Transação</h3>
+
+          <div
+            class="form-group"
+            style="display: flex; gap: 10px; margin-bottom: 15px"
+          >
+            <button
+              type="button"
+              id="btn-type-expense"
+              class="type-btn type-btn-expense active"
+              style="flex: 1"
+            >
+              Despesa
+            </button>
+            <button
+              type="button"
+              id="btn-type-income"
+              class="type-btn type-btn-income"
+              style="flex: 1"
+            >
+              Receita
+            </button>
+          </div>
+        </div>
+
+        <form id="transaction-form" autocomplete="off">
+          <input type="hidden" id="trans-type" value="expense" />
+
+          <div class="form-group">
+            <label for="trans-desc" class="form-label">Descrição</label>
+            <input
+              type="text"
+              id="trans-desc"
+              class="form-input"
+              placeholder="Ex: Aluguel, Salário"
+              required
+            />
+          </div>
+
+          <div class="form-group">
+            <label for="trans-amount" class="form-label">Valor (R$)</label>
+            <input
+              type="number"
+              inputmode="decimal"
+              id="trans-amount"
+              class="form-input"
+              placeholder="0.00"
+              step="0.01"
+              min="0.01"
+              required
+            />
+          </div>
+
+          <div class="form-group">
+            <label for="trans-date" class="form-label">Data</label>
+            <input type="date" id="trans-date" class="form-input" required />
+          </div>
+
+          <div class="form-group">
+            <label for="trans-due-date" class="form-label"
+              >Data de Vencimento</label
+            >
+            <input type="date" id="trans-due-date" class="form-input" />
+          </div>
+
+          <div class="form-group">
+            <label for="trans-category" class="form-label">Categoria</label>
+            <select id="trans-category" class="form-input"></select>
+            <input
+              type="text"
+              id="trans-custom-category"
+              class="form-input"
+              style="display: none; margin-top: 12px"
+              placeholder="Qual?"
+            />
+          </div>
+
+          <div class="form-group">
+            <label for="trans-paid-status" class="form-label">Status</label>
+            <select id="trans-paid-status" class="form-input">
+              <option value="paid">Pago</option>
+              <option value="pending">Pendente</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label for="trans-recurrence" class="form-label">Repetir</label>
+            <select id="trans-recurrence" class="form-input">
+              <option value="">Não repetir</option>
+              <option value="daily">Diariamente</option>
+              <option value="weekly">Semanalmente</option>
+              <option value="monthly">Mensalmente</option>
+              <option value="yearly">Anualmente</option>
+            </select>
+          </div>
+
+          <div
+            class="form-group"
+            id="recurrence-end-group"
+            style="display: none"
+          >
+            <label for="trans-recurrence-end" class="form-label"
+              >Repetir até (opcional)</label
+            >
+            <input type="date" id="trans-recurrence-end" class="form-input" />
+          </div>
+
+          <div class="modal-footer">
+            <button type="button" id="cancel-modal-btn" class="btn-secondary">
+              Cancelar
+            </button>
+            <button type="submit" id="save-transaction-btn" class="btn-primary">
+              Salvar Transação
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- ==========================================
+         4. MODAL: EDITAR AVATAR
+         ========================================== -->
+    <div id="avatar-crop-modal" class="modal-overlay avatar-crop-modal" role="dialog" aria-modal="true" aria-label="Editar foto do perfil">
+      <div class="modal-container avatar-editor glass">
+        <div class="modal-header avatar-editor-header">
+          <h3 class="modal-title">Editar foto do perfil</h3>
+          <button
+            id="avatar-close-btn"
+            type="button"
+            class="close-modal-btn"
+            aria-label="Fechar editor"
+          >
+            <i class="ri-close-line"></i>
+          </button>
+        </div>
+
+        <div class="avatar-editor-body">
+          <div class="avatar-editor-url-row">
+            <div class="avatar-url-field-wrap">
+              <input
+                id="avatar-url-input"
+                type="url"
+                class="form-input"
+                placeholder="Cole a URL da imagem aqui"
+              />
+              <button
+                id="avatar-paste-btn"
+                type="button"
+                class="avatar-paste-btn"
+                aria-label="Colar link copiado"
+                title="Colar link copiado"
+              >
+                <i class="ri-file-copy-line"></i>
+              </button>
+            </div>
+            <button id="avatar-load-btn" type="button" class="btn-secondary">
+              Carregar
+            </button>
+          </div>
+
+          <label class="avatar-file-picker" for="avatar-file-input">
+            <i class="ri-image-add-line"></i>
+            <span>Escolher imagem do computador</span>
+            <input
+              id="avatar-file-input"
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+            />
+          </label>
+          <p
+            id="avatar-editor-status"
+            class="avatar-editor-status"
+            aria-live="polite"
+          >
+            A imagem será ajustada e salva somente neste dispositivo.
+          </p>
+
+          <div class="avatar-crop-stage">
+            <div class="avatar-crop-frame">
+              <div id="avatar-crop-preview" class="avatar-crop-preview"></div>
+            </div>
+          </div>
+
+          <div class="avatar-crop-controls">
+            <label>
+              <span>Zoom</span>
+              <input
+                id="avatar-zoom"
+                type="range"
+                min="1"
+                max="3"
+                step="0.05"
+                value="1"
+              />
+            </label>
+            <label>
+              <span>Horizontal</span>
+              <input
+                id="avatar-x"
+                type="range"
+                min="0"
+                max="100"
+                step="1"
+                value="50"
+              />
+            </label>
+            <label>
+              <span>Vertical</span>
+              <input
+                id="avatar-y"
+                type="range"
+                min="0"
+                max="100"
+                step="1"
+                value="50"
+              />
+            </label>
+          </div>
+
+          <div class="modal-footer avatar-editor-footer">
+            <button id="avatar-cancel-btn" type="button" class="btn-secondary">
+              Cancelar
+            </button>
+            <button id="avatar-save-btn" type="button" class="btn-primary">
+              Usar foto
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==========================================
+         5. MODAL: NOVO ORÇAMENTO
+         ========================================== -->
+    <div id="budget-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-label="Orçamento por categoria">
+      <div class="modal-container glass" style="max-width: 460px">
+        <div class="modal-header">
+          <h3 class="modal-title">Orçamento por categoria</h3>
+        </div>
+        <form id="budget-form">
+          <div class="form-group">
+            <label for="budget-category" class="form-label">Categoria</label>
+            <select id="budget-category" class="form-input" required></select>
+            <input
+              type="text"
+              id="budget-custom-category"
+              class="form-input"
+              style="display: none; margin-top: 12px"
+              placeholder="Nome da categoria personalizada"
+            />
+          </div>
+          <div class="form-group">
+            <label for="budget-amount" class="form-label">Limite (R$)</label>
+            <input
+              type="number"
+              inputmode="decimal"
+              id="budget-amount"
+              class="form-input"
+              step="0.01"
+              min="0.01"
+              required
+            />
+          </div>
+          <div class="modal-footer">
+            <button type="button" id="cancel-budget-btn" class="btn-secondary">
+              Cancelar
+            </button>
+            <button type="submit" id="save-budget-btn" class="btn-primary">
+              Salvar orçamento
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- ==========================================
+         6. MODAL: NOVA META
+         ========================================== -->
+    <div id="goal-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-label="Nova meta">
+      <div class="modal-container glass" style="max-width: 460px">
+        <div class="modal-header">
+          <h3 class="modal-title">Nova meta</h3>
+        </div>
+        <form id="goal-form">
+          <div class="form-group">
+            <label for="goal-name" class="form-label">Nome da meta</label>
+            <input
+              type="text"
+              id="goal-name"
+              class="form-input"
+              placeholder="Ex: Viagem, Reserva..."
+              required
+            />
+          </div>
+          <div class="form-group">
+            <label for="goal-target" class="form-label">Valor alvo (R$)</label>
+            <input
+              type="number"
+              inputmode="decimal"
+              id="goal-target"
+              class="form-input"
+              step="0.01"
+              min="0.01"
+              required
+            />
+          </div>
+          <div class="form-group">
+            <label for="goal-current" class="form-label"
+              >Valor já guardado (R$)</label
+            >
+            <input
+              type="number"
+              inputmode="decimal"
+              id="goal-current"
+              class="form-input"
+              step="0.01"
+              min="0"
+              value="0"
+            />
+          </div>
+          <div class="form-group">
+            <label for="goal-deadline" class="form-label"
+              >Prazo (opcional)</label
+            >
+            <input type="date" id="goal-deadline" class="form-input" />
+          </div>
+          <div class="modal-footer">
+            <button type="button" id="cancel-goal-btn" class="btn-secondary">
+              Cancelar
+            </button>
+            <button type="submit" id="save-goal-btn" class="btn-primary">
+              Salvar meta
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- ==========================================
+         7. MODAL: APORTAR EM META (ÚNICO)
+         ========================================== -->
+    <div id="goal-deposit-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="goal-deposit-title">
+      <div class="modal-container glass" style="max-width: 500px">
+        <div class="modal-header modal-header-row">
+          <h3 class="modal-title" id="goal-deposit-title">Aportar em Meta</h3>
+          <button
+            type="button"
+            id="cancel-deposit-btn"
+            class="close-modal-btn"
+            aria-label="Fechar modal de aportes"
+          >
+            <i class="ri-close-line"></i>
+          </button>
+        </div>
+
+        <div class="modal-body" style="padding: 20px 24px 0; max-height: 80vh; overflow-y: auto">
+          <div id="goal-deposit-info" class="goal-deposit-info"></div>
+
+          <form id="goal-deposit-form">
+            <input type="hidden" id="deposit-goal-id" />
+            <input type="hidden" id="deposit-contribution-id" />
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px">
+              <div class="form-group">
+                <label for="deposit-amount" class="form-label">Valor (R$)</label>
+                <input
+                  type="number"
+              inputmode="decimal"
+                  id="deposit-amount"
+                  class="form-input"
+                  step="0.01"
+                  min="0.01"
+                  required
+                />
+              </div>
+              <div class="form-group">
+                <label for="deposit-date" class="form-label">Data</label>
+                <input
+                  type="date"
+                  id="deposit-date"
+                  class="form-input"
+                  required
+                />
+              </div>
+            </div>
+
+            <div class="modal-footer" style="padding-top: 12px">
+              <button
+                type="button"
+                id="cancel-deposit-edit-btn"
+                class="btn-secondary"
+                style="display: none"
+              >
+                Cancelar Edição
+              </button>
+              <button type="submit" id="save-deposit-btn" class="btn-primary">
+                Salvar Aporte
+              </button>
+            </div>
+          </form>
+
+          <div class="goal-history-section">
+            <h4 style="font-size: 14px; margin-bottom: 10px; color: var(--text-muted)">
+              Histórico de Aportes
+            </h4>
+            <div id="goal-contributions-list" class="goal-contributions-list">
+              <!-- Inserido dinamicamente via JS -->
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==========================================
+         8. MODAL: ESCOPO DE EXCLUSÃO DE RECORRENTE (ÚNICO)
+         ========================================== -->
+    <div id="recurrence-delete-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-label="Excluir transação recorrente">
+      <div class="modal-container glass" style="max-width: 480px">
+        <div class="modal-header">
+          <h3 class="modal-title">Transação recorrente</h3>
+        </div>
+
+        <div class="modal-body" style="padding: 18px 24px 8px">
+          <p
+            style="
+              margin-bottom: 16px;
+              color: var(--text-muted);
+              font-size: 14px;
+              line-height: 1.5;
+            "
+          >
+            Esta transação faz parte de uma série recorrente. Escolha o que
+            deseja fazer:
+          </p>
+
+          <label class="recurrence-delete-option">
+            <input
+              type="radio"
+              name="recurrence-delete-scope"
+              value="single"
+              checked
+            />
+            <span>
+              <strong>Excluir apenas esta ocorrência</strong>
+              <small>As próximas continuarão sendo geradas normalmente.</small>
+            </span>
+          </label>
+
+          <label class="recurrence-delete-option">
+            <input type="radio" name="recurrence-delete-scope" value="future" />
+            <span>
+              <strong>Excluir esta e todas as futuras</strong>
+              <small>A recorrência será encerrada a partir desta data.</small>
+            </span>
+          </label>
+        </div>
+
+        <div class="modal-footer">
+          <button
+            type="button"
+            id="cancel-recurrence-delete"
+            class="btn-secondary"
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            id="confirm-recurrence-delete"
+            class="btn-primary"
+          >
+            <i class="ri-delete-bin-line"></i> Excluir
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==========================================
+         9. MODAL: NOVA CONTA BANCÁRIA
+         ========================================== -->
+    <div id="account-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-label="Nova conta bancária">
+      <div class="modal-container glass" style="max-width: 440px">
+        <div class="modal-header">
+          <h3 class="modal-title">Nova conta</h3>
+        </div>
+        <form id="account-form">
+          <div class="form-group">
+            <label for="account-name" class="form-label">Nome da conta</label>
+            <input
+              type="text"
+              id="account-name"
+              class="form-input"
+              placeholder="Ex: C6 Bank, Poupança, Corretora..."
+              maxlength="32"
+              required
+            />
+          </div>
+          <div class="form-group">
+            <label for="account-icon" class="form-label">Tipo</label>
+            <select id="account-icon" class="form-input">
+              <option value="ri-bank-line">Banco</option>
+              <option value="ri-wallet-3-line">Carteira / Dinheiro</option>
+              <option value="ri-smartphone-line">Carteira Digital</option>
+              <option value="ri-bank-card-line">Cartão / Conta</option>
+              <option value="ri-safe-2-line">Investimento / Poupança</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="account-balance" class="form-label">Saldo atual (R$)</label>
+            <input
+              type="number"
+              inputmode="decimal"
+              id="account-balance"
+              class="form-input"
+              step="0.01"
+              value="0"
+            />
+          </div>
+          <div class="modal-footer">
+            <button type="button" id="cancel-account-btn" class="btn-secondary">
+              Cancelar
+            </button>
+            <button type="submit" id="save-account-btn" class="btn-primary">
+              Adicionar conta
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- ==========================================
+         10. MODAL: EXPORTAR CSV
+         ========================================== -->
+    <div id="export-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-label="Exportar CSV">
+      <div class="modal-container glass" style="max-width: 440px">
+        <div class="modal-header modal-header-row">
+          <h3 class="modal-title">Exportar dados (CSV)</h3>
+          <button
+            type="button"
+            id="cancel-export-btn"
+            class="close-modal-btn"
+            aria-label="Fechar modal de exportação"
+          >
+            <i class="ri-close-line"></i>
+          </button>
+        </div>
+        <div class="modal-body export-options-body">
+          <p class="text-muted" style="font-size: 13px; margin-bottom: 14px">
+            Escolha quais lançamentos deseja baixar para Excel ou Google Sheets:
+          </p>
+          <div class="export-actions-stack">
+            <button type="button" id="btn-export-month" class="btn-primary">
+              <i class="ri-calendar-check-line"></i> Exportar mês selecionado
+            </button>
+            <button type="button" id="btn-export-all" class="btn-secondary">
+              <i class="ri-database-2-line"></i> Exportar todas as transações
+            </button>
+            <button type="button" id="btn-export-notes" class="btn-secondary">
+              <i class="ri-sticky-note-line"></i> Exportar anotações
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==========================================
+         11. MODAL: VARIAÇÃO MENSAL DAS CONTAS
+         ========================================== -->
+    <div id="variation-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="variation-modal-title">
+      <div class="modal-container glass variation-modal-container">
+        <div class="modal-header modal-header-row">
+          <div>
+            <h3 class="modal-title" id="variation-modal-title">
+              <i class="ri-pulse-line"></i> Variação Mensal
+            </h3>
+            <p id="variation-period-caption" class="text-muted variation-period-caption">
+              Comparativo entre meses
+            </p>
+          </div>
+          <button
+            type="button"
+            id="close-variation-btn"
+            class="close-modal-btn"
+            aria-label="Fechar comparativo mensal"
+          >
+            <i class="ri-close-line"></i>
+          </button>
+        </div>
+
+        <div class="modal-body variation-modal-body">
+          <div id="variation-summary-strip" class="variation-summary-strip"></div>
+
+          <div class="variation-toolbar">
+            <div class="variation-filter-pills" role="group" aria-label="Filtrar variações">
+              <button type="button" class="variation-filter-btn active" data-filter="all">Todos</button>
+              <button type="button" class="variation-filter-btn" data-filter="up">Aumentaram</button>
+              <button type="button" class="variation-filter-btn" data-filter="down">Diminuíram</button>
+            </div>
+            <div class="variation-search-wrap">
+              <i class="ri-search-line"></i>
+              <input
+                id="variation-search-input"
+                type="text"
+                class="variation-search-input"
+                placeholder="Filtrar conta..."
+                aria-label="Filtrar conta no comparativo"
+              />
+            </div>
+          </div>
+
+          <div id="variation-list" class="variation-list"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Banner de instalação para iPhone (Safari fora do modo tela cheia) -->
+    <div id="ios-install-banner" class="ios-install-banner" role="dialog" aria-label="Instalar no iPhone">
+      <div class="ios-banner-text">
+        <strong>Instalar F.S. LTDA no iPhone</strong>
+        Toque em <i class="ri-share-box-line"></i> <b>Compartilhar</b> no Safari e depois em <b>Adicionar à Tela de Início</b>.
+      </div>
+      <button type="button" id="ios-install-close" class="ios-install-close" aria-label="Fechar aviso">
+        <i class="ri-close-line"></i>
+      </button>
+    </div>
+
+    <!-- Container de Toasts -->
+    <div id="toast-container" class="toast-container"></div>
+
+    <!-- Script Principal -->
+    <script type="module" src="app.js"></script>
+    <script>
+      (function () {
+        var isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
+        var isStandalone = window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
+        var dismissed = localStorage.getItem('fs-ios-install-dismissed') === '1';
+        var banner = document.getElementById('ios-install-banner');
+        var closeBtn = document.getElementById('ios-install-close');
+        if (banner && isIos && !isStandalone && !dismissed) {
+          banner.classList.add('visible');
+        }
+        if (closeBtn && banner) {
+          closeBtn.addEventListener('click', function () {
+            banner.classList.remove('visible');
+            localStorage.setItem('fs-ios-install-dismissed', '1');
+          });
+        }
+      })();
+    </script>
+  </body>
+</html>

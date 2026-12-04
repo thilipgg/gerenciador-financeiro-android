@@ -1,0 +1,281 @@
+/* ==========================================================================
+   F.S. LTDA — OBSIDIAN NEON TECH + OTIMIZAÇÕES NATIVAS PARA IPHONE (iOS PWA)
+   Estilo idêntico ao aplicativo Android v2.0.0 (Opção 1)
+   ========================================================================== */
+
+:root {
+  --primary: #059669;
+  --primary-hover: #047857;
+  --primary-light: rgba(5, 150, 105, 0.14);
+
+  --success: #059669;
+  --success-light: rgba(5, 150, 105, 0.14);
+  --danger: #e11d48;
+  --danger-light: rgba(225, 29, 72, 0.13);
+  --warning: #d97706;
+  --warning-light: rgba(217, 119, 6, 0.16);
+  --info: #0891b2;
+  --info-light: rgba(8, 145, 178, 0.14);
+
+  --bg-app: #f2f7f6;
+  --bg-card: #ffffff;
+  --bg-input: #eaf2f0;
+  --glass-bg: rgba(255, 255, 255, 0.88);
+  --glass-border: rgba(15, 45, 40, 0.12);
+  --border: #d0e0dc;
+  --border-hover: rgba(5, 150, 105, 0.55);
+
+  --text-main: #0b1917;
+  --text-muted: #526b68;
+  --text-on-primary: #ffffff;
+}
+
+:root.dark {
+  --primary: #2ee6a6;
+  --primary-hover: #52f3bc;
+  --primary-light: rgba(46, 230, 166, 0.15);
+
+  --success: #34f5a8;
+  --success-light: rgba(52, 245, 168, 0.14);
+  --danger: #ff5c7c;
+  --danger-light: rgba(255, 92, 124, 0.15);
+  --warning: #fbbf24;
+  --warning-light: rgba(251, 191, 36, 0.14);
+  --info: #22d3ee;
+  --info-light: rgba(34, 211, 238, 0.14);
+
+  --bg-app: #05080c;
+  --bg-card: #0c1219;
+  --bg-input: #0f1821;
+  --glass-bg: rgba(12, 18, 25, 0.92);
+  --glass-border: rgba(46, 230, 166, 0.16);
+
+  --border: #1b2b3a;
+  --border-hover: rgba(46, 230, 166, 0.5);
+
+  --text-main: #f1f7fa;
+  --text-muted: #7f97ac;
+  --text-on-primary: #041c15;
+
+  --shadow-sm: 0 10px 26px rgba(0, 0, 0, 0.32);
+  --shadow-md: 0 20px 48px rgba(0, 0, 0, 0.48);
+  --shadow-lg: 0 28px 72px rgba(0, 0, 0, 0.62);
+  --shadow-glow: 0 0 28px rgba(46, 230, 166, 0.18);
+}
+
+/* Fundo Obsidiana com brilho esmeralda/ciano e malha tech no topo */
+html,
+body {
+  background-color: var(--bg-app) !important;
+  overscroll-behavior-y: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+:root.dark body {
+  background-image:
+    radial-gradient(ellipse 90% 34% at 50% 0%, rgba(46, 230, 166, 0.16), rgba(34, 211, 238, 0.05) 45%, transparent 72%),
+    linear-gradient(rgba(46, 230, 166, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(46, 230, 166, 0.035) 1px, transparent 1px) !important;
+  background-size: 100% 100%, 24px 24px, 24px 24px !important;
+  background-attachment: fixed !important;
+}
+
+/* Glass cards com borda 1px refinada e leve brilho superior */
+.glass,
+.stat-card,
+.chart-card,
+.login-card,
+.modal-container,
+.mobile-transaction-card {
+  background: var(--glass-bg) !important;
+  border: 1px solid var(--border) !important;
+  box-shadow: var(--shadow-sm) !important;
+}
+
+:root.dark .stat-card:first-child {
+  border-color: rgba(46, 230, 166, 0.34) !important;
+  box-shadow: 0 0 32px rgba(46, 230, 166, 0.10), var(--shadow-sm) !important;
+}
+
+/* Botões primários com alto contraste (texto escuro sobre verde neon no modo escuro) */
+:root.dark .btn-primary,
+:root.dark button.btn-primary,
+:root.dark .login-btn-primary {
+  background: var(--primary) !important;
+  color: var(--text-on-primary) !important;
+  font-weight: 700 !important;
+}
+
+:root.dark .btn-primary:hover,
+:root.dark button.btn-primary:hover {
+  background: var(--primary-hover) !important;
+}
+
+/* ==========================================================================
+   COMPATIBILIDADE IPHONE / iOS SAFARI & STANDALONE PWA
+   ========================================================================== */
+
+#login-screen {
+  min-height: 100dvh !important;
+  padding-top: calc(20px + env(safe-area-inset-top, 0px)) !important;
+  padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px)) !important;
+}
+
+#dashboard-screen {
+  min-height: 100dvh !important;
+  padding-top: calc(10px + env(safe-area-inset-top, 0px)) !important;
+}
+
+/* Banner de instalação para iPhone (só aparece no Safari iOS fora do modo app) */
+.ios-install-banner {
+  display: none;
+  position: fixed;
+  left: 14px;
+  right: 14px;
+  bottom: calc(86px + env(safe-area-inset-bottom, 0px));
+  z-index: 1200;
+  background: rgba(18, 28, 38, 0.96);
+  border: 1px solid rgba(46, 230, 166, 0.42);
+  border-radius: 18px;
+  padding: 12px 14px;
+  color: #f1f7fa;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  align-items: center;
+  gap: 12px;
+}
+
+.ios-install-banner.visible {
+  display: flex;
+}
+
+.ios-install-banner .ios-banner-text {
+  flex: 1;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.ios-install-banner .ios-banner-text strong {
+  color: #2ee6a6;
+  display: block;
+  margin-bottom: 2px;
+  font-size: 13px;
+}
+
+.ios-install-close {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #f1f7fa;
+  border-radius: 10px;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+@media (max-width: 900px) {
+  /* Evita zoom automático do Safari iOS ao focar campos (regra >= 16px) */
+  input,
+  select,
+  textarea,
+  .form-input,
+  .search-input,
+  .filter-select,
+  .monthly-account-input,
+  .note-textarea,
+  .notes-search-input,
+  #payday-day-input {
+    font-size: 16px !important;
+    min-height: 44px !important;
+    height: auto !important;
+  }
+
+  /* Mantém botão Sair acessível no iPhone/celular! */
+  .logout-btn {
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    min-width: 38px !important;
+    min-height: 38px !important;
+    padding: 8px 10px !important;
+    border-radius: 12px !important;
+    background: var(--danger-light) !important;
+    color: var(--danger) !important;
+    border: 1px solid rgba(255, 92, 124, 0.35) !important;
+  }
+
+  .logout-btn span {
+    display: none !important;
+  }
+
+  /* Espaço inferior seguro acima do dock flutuante + Home Indicator do iPhone */
+  #dashboard-screen {
+    padding-bottom: calc(108px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  /* Dock flutuante em cápsula fosca (assinatura Obsidian Neon Tech) */
+  .mobile-tab-bar {
+    position: fixed !important;
+    left: 14px !important;
+    right: 14px !important;
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px)) !important;
+    width: auto !important;
+    max-width: 500px;
+    margin: 0 auto !important;
+    border-radius: 28px !important;
+    padding: 6px !important;
+    background: rgba(18, 28, 38, 0.94) !important;
+    border: 1px solid rgba(46, 230, 166, 0.28) !important;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55) !important;
+    backdrop-filter: blur(18px) !important;
+    -webkit-backdrop-filter: blur(18px) !important;
+    touch-action: manipulation;
+    -webkit-touch-callout: none;
+  }
+
+  :root:not(.dark) .mobile-tab-bar {
+    background: rgba(255, 255, 255, 0.96) !important;
+    border: 1px solid rgba(5, 150, 105, 0.22) !important;
+    box-shadow: 0 10px 28px rgba(10, 40, 35, 0.14) !important;
+  }
+
+  .mobile-tab-bar .mobile-tab-btn {
+    border-radius: 22px !important;
+    padding: 8px 4px !important;
+  }
+
+  .mobile-tab-bar .mobile-tab-btn.active {
+    background: var(--primary-light) !important;
+    color: var(--primary) !important;
+  }
+
+  /* Modais roláveis mesmo com teclado do iPhone aberto */
+  .modal-overlay {
+    height: 100dvh !important;
+    padding: calc(14px + env(safe-area-inset-top, 0px)) 12px calc(14px + env(safe-area-inset-bottom, 0px)) !important;
+    align-items: flex-end !important;
+  }
+
+  .modal-container {
+    max-height: 88dvh !important;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch;
+    border-radius: 24px !important;
+    width: 100% !important;
+    max-width: 520px !important;
+  }
+
+  #transaction-form .form-row,
+  #transaction-form {
+    grid-template-columns: 1fr !important;
+  }
+
+  /* Toasts acima do dock flutuante */
+  .toast-container {
+    bottom: calc(92px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+}

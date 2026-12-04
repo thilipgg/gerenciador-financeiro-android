@@ -1,0 +1,32 @@
+{
+  "id": "./",
+  "name": "F.S. LTDA — Seu gestor financeiro online",
+  "short_name": "F.S. LTDA",
+  "description": "Seu gestor financeiro online com controle de lançamentos, orçamentos, metas e limite até o pagamento.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#05080c",
+  "theme_color": "#05080c",
+  "icons": [
+    {
+      "src": "android-icon.png?v=3",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png?v=3",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png?v=3",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
