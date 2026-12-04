@@ -343,7 +343,9 @@ fun MonthSelectorBar(
 ) {
     val c = FsTheme.colors
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Max),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -351,7 +353,9 @@ fun MonthSelectorBar(
             color = c.bgCard,
             border = BorderStroke(1.dp, c.border),
             shape = RoundedCornerShape(16.dp),
-            modifier = Modifier.weight(1f)
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
         ) {
             Row(
                 modifier = Modifier
@@ -360,7 +364,7 @@ fun MonthSelectorBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                IconButton(onClick = onPrevMonth, modifier = Modifier.size(34.dp)) {
+                IconButton(onClick = onPrevMonth, modifier = Modifier.size(36.dp)) {
                     Icon(
                         imageVector = Icons.Rounded.ChevronLeft,
                         contentDescription = "Mês anterior",
@@ -379,10 +383,11 @@ fun MonthSelectorBar(
                         text = FinanceEngine.formatMonthYearTitle(year, monthZeroBased),
                         color = c.textMain,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp
+                        fontSize = 14.sp,
+                        maxLines = 1
                     )
                 }
-                IconButton(onClick = onNextMonth, modifier = Modifier.size(34.dp)) {
+                IconButton(onClick = onNextMonth, modifier = Modifier.size(36.dp)) {
                     Icon(
                         imageVector = Icons.Rounded.ChevronRight,
                         contentDescription = "Próximo mês",
@@ -405,10 +410,13 @@ fun MonthSelectorBar(
                 onClick = onVariationClick,
                 color = c.bgCard,
                 border = BorderStroke(1.dp, c.border),
-                shape = RoundedCornerShape(16.dp)
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxHeight()
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(

@@ -1,6 +1,6 @@
 {
-  "versionCode": 5,
-  "versionName": "1.5.0",
+  "versionCode": 6,
+  "versionName": "1.6.0",
   "apkUrl": "https://github.com/thilipgg/gerenciador-financeiro-android/raw/main/apk/FS-LTDA-Gestor-Financeiro.apk",
-  "notes": "• Nova tela de Novo/Editar Lançamento em tela cheia, moderna e limpa\n• Atualização automática dentro do próprio aplicativo (menu ⋮ ou Configurações)\n• Correções visuais e melhorias de usabilidade"
+  "notes": "• Correção do bug ao deslizar para marcar e desmarcar como pago várias vezes\n• Correção de cores fora do padrão (diálogos, filtros, botões e switches)\n• Correção do botão cortado na tela de Novo Lançamento\n• Cartões alinhados, gráficos corrigidos e layout adaptado para celular e tablet\n• Correção na digitação de saldo das contas bancárias"
 }

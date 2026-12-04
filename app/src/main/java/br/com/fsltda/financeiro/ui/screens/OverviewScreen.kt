@@ -4,8 +4,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.TrendingDown
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
@@ -100,183 +102,208 @@ fun OverviewScreen(
     var showVariationSheet by remember { mutableStateOf(false) }
     var goalPendingDelete by remember { mutableStateOf<Goal?>(null) }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 92.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        item {
-            MonthSelectorBar(
-                year = state.selectedYear,
-                monthZeroBased = state.selectedMonth,
-                onPrevMonth = onPrevMonth,
-                onNextMonth = onNextMonth,
-                variationReport = variationReport,
-                onVariationClick = { showVariationSheet = true }
-            )
-        }
-
-        // KPIs do Mês
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                GlassCard(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text("Saldo do Mês", color = c.textMuted, fontSize = 12.sp)
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = FinanceEngine.formatMaskedCurrency(monthBalance, state.isPrivacyMode, signed = true),
-                                color = if (monthBalance >= 0) c.success else c.danger,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 24.sp
-                            )
-                        }
-                        Surface(
-                            color = if (monthBalance >= 0) c.successSoft else c.dangerSoft,
-                            shape = RoundedCornerShape(14.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (monthBalance >= 0) {
-                                    Icons.AutoMirrored.Rounded.TrendingUp
-                                } else {
-                                    Icons.AutoMirrored.Rounded.TrendingDown
-                                },
-                                contentDescription = null,
-                                tint = if (monthBalance >= 0) c.success else c.danger,
-                                modifier = Modifier.padding(10.dp)
-                            )
-                        }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    GlassCard(modifier = Modifier.weight(1f), padding = 14.dp) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.Rounded.ArrowDownward,
-                                contentDescription = null,
-                                tint = c.success,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Receitas", color = c.textMuted, fontSize = 12.sp)
-                        }
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = FinanceEngine.formatMaskedCurrency(totalIncome, state.isPrivacyMode),
-                            color = c.success,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 17.sp
-                        )
-                    }
-
-                    GlassCard(modifier = Modifier.weight(1f), padding = 14.dp) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.Rounded.ArrowUpward,
-                                contentDescription = null,
-                                tint = c.danger,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Despesas", color = c.textMuted, fontSize = 12.sp)
-                        }
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = FinanceEngine.formatMaskedCurrency(totalExpense, state.isPrivacyMode),
-                            color = c.danger,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 17.sp
-                        )
-                        if (pendingExpense > 0.0) {
-                            Text(
-                                text = "Pend.: ${FinanceEngine.formatMaskedCurrency(pendingExpense, state.isPrivacyMode)}",
-                                color = c.warning,
-                                fontSize = 11.sp
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Gráfico de Barras
-        item {
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
-                MonthlyCashFlowBarChart(points = barPoints, hideValues = state.isPrivacyMode)
-            }
-        }
-
-        // Gráfico Donut por Categoria
-        item {
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
-                CategoryDonutChart(slices = categorySlices, hideValues = state.isPrivacyMode)
-            }
-        }
-
-        // Insights Automáticos
-        if (insights.isNotEmpty() && !state.isPrivacyMode) {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        LazyColumn(
+            modifier = Modifier
+                .widthIn(max = 760.dp)
+                .fillMaxSize(),
+            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 92.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
             item {
-                GlassCard(modifier = Modifier.fillMaxWidth()) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = c.primary, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Insights do Mês", color = c.textMain, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        insights.forEach { item ->
-                            val (bg, fg) = when (item.severity) {
-                                InsightSeverity.SUCCESS -> c.successSoft to c.success
-                                InsightSeverity.WARNING -> c.warningSoft to c.warning
-                                InsightSeverity.INFO -> c.primarySoft to c.info
+                MonthSelectorBar(
+                    year = state.selectedYear,
+                    monthZeroBased = state.selectedMonth,
+                    onPrevMonth = onPrevMonth,
+                    onNextMonth = onNextMonth,
+                    variationReport = variationReport,
+                    onVariationClick = { showVariationSheet = true }
+                )
+            }
+
+            // KPIs do Mês
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                Text("Saldo do Mês", color = c.textMuted, fontSize = 12.sp)
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = FinanceEngine.formatMaskedCurrency(monthBalance, state.isPrivacyMode, signed = true),
+                                    color = if (monthBalance >= 0) c.success else c.danger,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 24.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                             Surface(
-                                color = bg,
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.fillMaxWidth()
+                                color = if (monthBalance >= 0) c.successSoft else c.dangerSoft,
+                                shape = RoundedCornerShape(14.dp)
                             ) {
-                                Column(modifier = Modifier.padding(12.dp)) {
-                                    Text(item.title, color = fg, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(item.message, color = c.textMain, fontSize = 12.sp)
+                                Icon(
+                                    imageVector = if (monthBalance >= 0) {
+                                        Icons.AutoMirrored.Rounded.TrendingUp
+                                    } else {
+                                        Icons.AutoMirrored.Rounded.TrendingDown
+                                    },
+                                    contentDescription = null,
+                                    tint = if (monthBalance >= 0) c.success else c.danger,
+                                    modifier = Modifier.padding(10.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Max),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        GlassCard(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                            padding = 14.dp
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Rounded.ArrowDownward,
+                                    contentDescription = null,
+                                    tint = c.success,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Receitas", color = c.textMuted, fontSize = 12.sp)
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = FinanceEngine.formatMaskedCurrency(totalIncome, state.isPrivacyMode),
+                                color = c.success,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 17.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        GlassCard(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                            padding = 14.dp
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Rounded.ArrowUpward,
+                                    contentDescription = null,
+                                    tint = c.danger,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Despesas", color = c.textMuted, fontSize = 12.sp)
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = FinanceEngine.formatMaskedCurrency(totalExpense, state.isPrivacyMode),
+                                color = c.danger,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 17.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (pendingExpense > 0.0) {
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "Pend.: ${FinanceEngine.formatMaskedCurrency(pendingExpense, state.isPrivacyMode)}",
+                                    color = c.warning,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Gráfico de Barras
+            item {
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    MonthlyCashFlowBarChart(points = barPoints, hideValues = state.isPrivacyMode)
+                }
+            }
+
+            // Gráfico Donut por Categoria
+            item {
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    CategoryDonutChart(slices = categorySlices, hideValues = state.isPrivacyMode)
+                }
+            }
+
+            // Insights Automáticos
+            if (insights.isNotEmpty() && !state.isPrivacyMode) {
+                item {
+                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = c.primary, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Insights do Mês", color = c.textMain, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            insights.forEach { item ->
+                                val (bg, fg) = when (item.severity) {
+                                    InsightSeverity.SUCCESS -> c.successSoft to c.success
+                                    InsightSeverity.WARNING -> c.warningSoft to c.warning
+                                    InsightSeverity.INFO -> c.primarySoft to c.info
+                                }
+                                Surface(
+                                    color = bg,
+                                    border = BorderStroke(1.dp, fg.copy(alpha = 0.28f)),
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.padding(12.dp)) {
+                                        Text(item.title, color = fg, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(item.message, color = c.textMain, fontSize = 12.sp)
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
-        }
 
-        // Orçamentos por Categoria
-        item {
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text("Orçamentos do Mês", color = c.textMain, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                        Text("Limites de gastos por categoria", color = c.textMuted, fontSize = 11.sp)
-                    }
-                    FilledTonalButton(
-                        onClick = { showBudgetDialog = true },
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+            // Orçamentos por Categoria
+            item {
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Definir", fontSize = 12.sp)
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text("Orçamentos do Mês", color = c.textMain, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            Text("Limites de gastos por categoria", color = c.textMuted, fontSize = 11.sp)
+                        }
+                        FilledTonalButton(
+                            onClick = { showBudgetDialog = true },
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Definir", fontSize = 12.sp)
+                        }
                     }
-                }
 
                 Spacer(modifier = Modifier.height(12.dp))
 
@@ -335,6 +362,8 @@ fun OverviewScreen(
                                         progress = { (bs.percentage / 100.0).toFloat().coerceIn(0f, 1f) },
                                         color = barColor,
                                         trackColor = c.border,
+                                        gapSize = 0.dp,
+                                        drawStopIndicator = {},
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .height(7.dp)
@@ -352,126 +381,135 @@ fun OverviewScreen(
                     }
                 }
             }
-        }
+            }
 
-        // Metas Financeiras
-        item {
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text("Metas Financeiras", color = c.textMain, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                        Text("Acompanhe objetivos e aportes", color = c.textMuted, fontSize = 11.sp)
-                    }
-                    FilledTonalButton(
-                        onClick = { showGoalDialog = true },
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+            // Metas Financeiras
+            item {
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Rounded.Flag, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Nova Meta", fontSize = 12.sp)
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text("Metas Financeiras", color = c.textMain, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            Text("Acompanhe objetivos e aportes", color = c.textMuted, fontSize = 11.sp)
+                        }
+                        FilledTonalButton(
+                            onClick = { showGoalDialog = true },
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Icon(Icons.Rounded.Flag, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Nova Meta", fontSize = 12.sp)
+                        }
                     }
-                }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
-                if (state.goals.isEmpty()) {
-                    Text(
-                        text = "Nenhuma meta cadastrada ainda.",
-                        color = c.textMuted,
-                        fontSize = 13.sp
-                    )
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        state.goals.forEach { goal ->
-                            val pct = if (goal.targetAmount > 0) {
-                                ((goal.currentAmount / goal.targetAmount) * 100.0).coerceAtLeast(0.0)
-                            } else 0.0
-                            val reached = goal.currentAmount >= goal.targetAmount && goal.targetAmount > 0
+                    if (state.goals.isEmpty()) {
+                        Text(
+                            text = "Nenhuma meta cadastrada ainda.",
+                            color = c.textMuted,
+                            fontSize = 13.sp
+                        )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            state.goals.forEach { goal ->
+                                val pct = if (goal.targetAmount > 0) {
+                                    ((goal.currentAmount / goal.targetAmount) * 100.0).coerceAtLeast(0.0)
+                                } else 0.0
+                                val reached = goal.currentAmount >= goal.targetAmount && goal.targetAmount > 0
 
-                            Surface(
-                                color = c.bgInput,
-                                shape = RoundedCornerShape(16.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(modifier = Modifier.padding(14.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
+                                Surface(
+                                    color = c.bgInput,
+                                    shape = RoundedCornerShape(16.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.padding(14.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = goal.name,
+                                                    color = c.textMain,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 14.sp
+                                                )
+                                                if (!goal.deadline.isNullOrBlank()) {
+                                                    Text(
+                                                        text = "Prazo: ${FinanceEngine.formatDateBR(goal.deadline)}",
+                                                        color = c.textMuted,
+                                                        fontSize = 11.sp
+                                                    )
+                                                }
+                                            }
                                             Text(
-                                                text = goal.name,
-                                                color = c.textMain,
-                                                fontWeight = FontWeight.Bold,
+                                                text = "${pct.roundToInt()}%",
+                                                color = if (reached) c.success else c.primary,
+                                                fontWeight = FontWeight.ExtraBold,
                                                 fontSize = 14.sp
                                             )
-                                            if (!goal.deadline.isNullOrBlank()) {
-                                                Text(
-                                                    text = "Prazo: ${FinanceEngine.formatDateBR(goal.deadline)}",
-                                                    color = c.textMuted,
-                                                    fontSize = 11.sp
-                                                )
-                                            }
                                         }
-                                        Text(
-                                            text = "${pct.roundToInt()}%",
+
+                                        Spacer(modifier = Modifier.height(8.dp))
+
+                                        LinearProgressIndicator(
+                                            progress = { (pct / 100.0).toFloat().coerceIn(0f, 1f) },
                                             color = if (reached) c.success else c.primary,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            fontSize = 14.sp
+                                            trackColor = c.border,
+                                            gapSize = 0.dp,
+                                            drawStopIndicator = {},
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(8.dp)
+                                                .clip(RoundedCornerShape(999.dp))
                                         )
-                                    }
 
-                                    Spacer(modifier = Modifier.height(8.dp))
+                                        Spacer(modifier = Modifier.height(8.dp))
 
-                                    LinearProgressIndicator(
-                                        progress = { (pct / 100.0).toFloat().coerceIn(0f, 1f) },
-                                        color = if (reached) c.success else c.primary,
-                                        trackColor = c.border,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(8.dp)
-                                            .clip(RoundedCornerShape(999.dp))
-                                    )
-
-                                    Spacer(modifier = Modifier.height(8.dp))
-
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = "${FinanceEngine.formatMaskedCurrency(goal.currentAmount, state.isPrivacyMode)} / ${FinanceEngine.formatMaskedCurrency(goal.targetAmount, state.isPrivacyMode)}",
-                                            color = c.textMuted,
-                                            fontSize = 12.sp
-                                        )
-                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            OutlinedButton(
-                                                onClick = { onOpenGoalDeposits(goal) },
-                                                shape = RoundedCornerShape(10.dp),
-                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                                modifier = Modifier.height(32.dp)
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "${FinanceEngine.formatMaskedCurrency(goal.currentAmount, state.isPrivacyMode)} / ${FinanceEngine.formatMaskedCurrency(goal.targetAmount, state.isPrivacyMode)}",
+                                                color = c.textMuted,
+                                                fontSize = 12.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f).padding(end = 6.dp)
+                                            )
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Icon(Icons.Rounded.Savings, contentDescription = null, modifier = Modifier.size(14.dp))
-                                                Spacer(modifier = Modifier.width(4.dp))
-                                                Text("Aportes", fontSize = 11.sp)
-                                            }
-                                            IconButton(
-                                                onClick = { goalPendingDelete = goal },
-                                                modifier = Modifier.size(32.dp)
-                                            ) {
-                                                Icon(
-                                                    Icons.Rounded.DeleteOutline,
-                                                    contentDescription = "Excluir meta",
-                                                    tint = c.danger,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
+                                                OutlinedButton(
+                                                    onClick = { onOpenGoalDeposits(goal) },
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                                    modifier = Modifier.height(34.dp)
+                                                ) {
+                                                    Icon(Icons.Rounded.Savings, contentDescription = null, modifier = Modifier.size(14.dp))
+                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                    Text("Aportes", fontSize = 11.sp)
+                                                }
+                                                IconButton(
+                                                    onClick = { goalPendingDelete = goal },
+                                                    modifier = Modifier.size(36.dp)
+                                                ) {
+                                                    Icon(
+                                                        Icons.Rounded.DeleteOutline,
+                                                        contentDescription = "Excluir meta",
+                                                        tint = c.danger,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -481,12 +519,12 @@ fun OverviewScreen(
                     }
                 }
             }
-        }
 
-        // Projeção de Fluxo de Caixa
-        item {
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
-                ProjectionLineChart(projection = projection, hideValues = state.isPrivacyMode)
+            // Projeção de Fluxo de Caixa
+            item {
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    ProjectionLineChart(projection = projection, hideValues = state.isPrivacyMode)
+                }
             }
         }
     }
@@ -512,6 +550,7 @@ fun OverviewScreen(
     goalPendingDelete?.let { goal ->
         AlertDialog(
             onDismissRequest = { goalPendingDelete = null },
+            containerColor = c.bgCard,
             title = { Text("Excluir meta?") },
             text = { Text("Deseja excluir \"${goal.name}\" e todo o histórico de aportes?") },
             confirmButton = {
@@ -555,6 +594,7 @@ private fun BudgetFormDialog(
     onDismiss: () -> Unit,
     onSave: (String, Double) -> Unit
 ) {
+    val c = FsTheme.colors
     var selectedCategory by remember { mutableStateOf(FinanceEngine.EXPENSE_CATEGORIES.first()) }
     var customCategory by remember { mutableStateOf("") }
     var amountText by remember { mutableStateOf("") }
@@ -562,9 +602,13 @@ private fun BudgetFormDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = c.bgCard,
         title = { Text("Definir Orçamento Mensal", fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Box {
                     OutlinedButton(
                         onClick = { expanded = true },
@@ -592,6 +636,7 @@ private fun BudgetFormDialog(
                         onValueChange = { customCategory = it },
                         label = { Text("Categoria personalizada") },
                         singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -602,12 +647,14 @@ private fun BudgetFormDialog(
                     label = { Text("Limite mensal (R$)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
         },
         confirmButton = {
             Button(
+                shape = RoundedCornerShape(12.dp),
                 onClick = {
                     val finalCat = if (selectedCategory == "Outros" && customCategory.isNotBlank()) {
                         customCategory.trim()
@@ -629,6 +676,7 @@ private fun GoalFormDialog(
     onDismiss: () -> Unit,
     onSave: (String, Double, Double, String?) -> Unit
 ) {
+    val c = FsTheme.colors
     var name by remember { mutableStateOf("") }
     var targetText by remember { mutableStateOf("") }
     var initialText by remember { mutableStateOf("") }
@@ -636,14 +684,19 @@ private fun GoalFormDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = c.bgCard,
         title = { Text("Nova Meta Financeira", fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
                     label = { Text("Nome da meta (ex.: Reserva)") },
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
@@ -652,6 +705,7 @@ private fun GoalFormDialog(
                     label = { Text("Valor alvo (R$)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
@@ -660,6 +714,7 @@ private fun GoalFormDialog(
                     label = { Text("Valor já guardado (opcional)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
@@ -668,12 +723,14 @@ private fun GoalFormDialog(
                     label = { Text("Prazo AAAA-MM-DD (opcional)") },
                     placeholder = { Text("2027-06-15") },
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
         },
         confirmButton = {
             Button(
+                shape = RoundedCornerShape(12.dp),
                 onClick = {
                     onSave(
                         name,
@@ -712,11 +769,11 @@ private fun GoalDepositsBottomSheet(
         } else null
     }
 
-    var editingId by remember { mutableStateOf<String?>(null) }
-    var amountText by remember(suggestedMonthly) {
+    var editingId by remember(goal.id) { mutableStateOf<String?>(null) }
+    var amountText by remember(goal.id) {
         mutableStateOf(suggestedMonthly?.let { "%.2f".format(it) }.orEmpty())
     }
-    var dateText by remember { mutableStateOf(FinanceEngine.formatDateISO()) }
+    var dateText by remember(goal.id) { mutableStateOf(FinanceEngine.formatDateISO()) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -725,8 +782,11 @@ private fun GoalDepositsBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 18.dp)
-                .padding(bottom = 28.dp),
+                .padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
@@ -761,6 +821,7 @@ private fun GoalDepositsBottomSheet(
                     label = { Text("Valor (R$)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.weight(1f)
                 )
                 OutlinedTextField(
@@ -768,6 +829,7 @@ private fun GoalDepositsBottomSheet(
                     onValueChange = { dateText = it },
                     label = { Text("Data") },
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -780,6 +842,7 @@ private fun GoalDepositsBottomSheet(
                             amountText = ""
                             dateText = FinanceEngine.formatDateISO()
                         },
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f)
                     ) {
                         Text("Cancelar edição")
@@ -788,10 +851,14 @@ private fun GoalDepositsBottomSheet(
                 Button(
                     onClick = {
                         val amt = FinanceEngine.parseAmount(amountText)
-                        onSaveContribution(editingId, amt, dateText.trim())
-                        editingId = null
-                        amountText = ""
+                        val cleanDate = dateText.trim()
+                        onSaveContribution(editingId, amt, cleanDate)
+                        if (amt > 0.0 && cleanDate.isNotBlank()) {
+                            editingId = null
+                            amountText = ""
+                        }
                     },
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(if (editingId != null) "Salvar Alteração" else "Registrar Aporte")
@@ -811,7 +878,7 @@ private fun GoalDepositsBottomSheet(
                 Text("Nenhum aporte registrado ainda.", color = c.textMuted, fontSize = 13.sp)
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    contributions.take(8).forEach { ctr ->
+                    contributions.forEach { ctr ->
                         Surface(
                             onClick = {
                                 editingId = ctr.id
@@ -829,7 +896,7 @@ private fun GoalDepositsBottomSheet(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column {
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = FinanceEngine.formatCurrency(ctr.amount),
                                         color = c.success,
@@ -842,13 +909,11 @@ private fun GoalDepositsBottomSheet(
                                         fontSize = 11.sp
                                     )
                                 }
-                                Row {
-                                    IconButton(
-                                        onClick = { onDeleteContribution(ctr.id) },
-                                        modifier = Modifier.size(32.dp)
-                                    ) {
-                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Excluir", tint = c.danger, modifier = Modifier.size(16.dp))
-                                    }
+                                IconButton(
+                                    onClick = { onDeleteContribution(ctr.id) },
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Excluir", tint = c.danger, modifier = Modifier.size(18.dp))
                                 }
                             }
                         }
@@ -891,8 +956,11 @@ private fun VariationBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 18.dp)
-                .padding(bottom = 28.dp),
+                .padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
@@ -956,11 +1024,16 @@ private fun VariationBottomSheet(
                 )
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    filtered.take(10).forEach { item ->
+                    filtered.forEach { item ->
                         val badgeColor = when (item.direction) {
                             VariationDirection.UP -> c.danger
                             VariationDirection.DOWN -> c.success
                             VariationDirection.SAME -> c.textMuted
+                        }
+                        val pctSign = when {
+                            item.pct > 0 -> "+"
+                            item.pct < 0 -> "-"
+                            else -> ""
                         }
                         Surface(
                             color = c.bgInput,
@@ -975,7 +1048,7 @@ private fun VariationBottomSheet(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                     Text(
                                         text = item.description,
                                         color = c.textMain,
@@ -991,7 +1064,7 @@ private fun VariationBottomSheet(
                                     )
                                 }
                                 Text(
-                                    text = "${if (item.pct > 0) "+" else ""}${abs(item.pct).roundToInt()}%",
+                                    text = "$pctSign${abs(item.pct).roundToInt()}%",
                                     color = badgeColor,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp

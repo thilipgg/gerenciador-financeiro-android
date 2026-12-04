@@ -30,14 +30,24 @@ import br.com.fsltda.financeiro.model.MonthlyBarPoint
 import br.com.fsltda.financeiro.ui.theme.FsTheme
 import kotlin.math.max
 
-private val CATEGORY_PALETTE = listOf(
+private val CATEGORY_PALETTE_DARK = listOf(
     Color(0xFF4E9EFF),
-    Color(0xFF4EE58E),
-    Color(0xFFFFC45D),
-    Color(0xFFFF7894),
+    Color(0xFF34D399),
+    Color(0xFFFBBF24),
+    Color(0xFFFF6B8A),
     Color(0xFFA78BFA),
     Color(0xFF38BDF8),
     Color(0xFFFB923C)
+)
+
+private val CATEGORY_PALETTE_LIGHT = listOf(
+    Color(0xFF2563EB),
+    Color(0xFF16A34A),
+    Color(0xFFD97706),
+    Color(0xFFE11D48),
+    Color(0xFF7C3AED),
+    Color(0xFF0284C7),
+    Color(0xFFEA580C)
 )
 
 @Composable
@@ -59,8 +69,12 @@ fun MonthlyCashFlowBarChart(
                 text = "Receitas vs. Despesas",
                 color = c.textMain,
                 fontWeight = FontWeight.Bold,
-                fontSize = 15.sp
+                fontSize = 15.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
+            Spacer(modifier = Modifier.width(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 LegendDot(label = "Receitas", color = c.success)
                 LegendDot(label = "Despesas", color = c.primary)
@@ -78,14 +92,17 @@ fun MonthlyCashFlowBarChart(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 10.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = pt.label,
                         color = c.textMain,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.sp
+                        fontSize = 12.sp,
+                        maxLines = 1
                     )
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = if (hideValues) {
                             "${FinanceEngine.MASKED_MONEY}  •  ${FinanceEngine.MASKED_MONEY}"
@@ -93,7 +110,9 @@ fun MonthlyCashFlowBarChart(
                             "+${FinanceEngine.formatCurrency(pt.income)}  •  -${FinanceEngine.formatCurrency(pt.expense)}"
                         },
                         color = c.textMuted,
-                        fontSize = 12.sp
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -135,14 +154,23 @@ fun MonthlyCashFlowBarChart(
             points.forEachIndexed { idx, pt ->
                 val centerX = slotW * idx + slotW / 2f
                 val barW = (slotW * 0.28f).coerceAtMost(18.dp.toPx())
-                val gap = 3.dp.toPx()
+                val gap = 4.dp.toPx()
 
                 if (idx == selectedIdx) {
+                    val boxW = (barW * 2f + gap + 18.dp.toPx()).coerceAtMost(slotW - 6.dp.toPx())
+                    val boxLeft = centerX - boxW / 2f
                     drawRoundRect(
-                        color = c.primarySoft.copy(alpha = 0.35f),
-                        topLeft = Offset(slotW * idx + 4.dp.toPx(), 0f),
-                        size = Size(slotW - 8.dp.toPx(), chartH),
-                        cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx())
+                        color = c.primary.copy(alpha = 0.12f),
+                        topLeft = Offset(boxLeft, 0f),
+                        size = Size(boxW, chartH),
+                        cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx())
+                    )
+                    drawRoundRect(
+                        color = c.primary.copy(alpha = 0.30f),
+                        topLeft = Offset(boxLeft, 0f),
+                        size = Size(boxW, chartH),
+                        cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx()),
+                        style = Stroke(width = 1.dp.toPx())
                     )
                 }
 
@@ -184,6 +212,7 @@ fun MonthlyCashFlowBarChart(
                     fontSize = 11.sp,
                     fontWeight = if (idx == selectedIdx) FontWeight.Bold else FontWeight.Normal,
                     textAlign = TextAlign.Center,
+                    maxLines = 1,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -198,6 +227,7 @@ fun CategoryDonutChart(
     modifier: Modifier = Modifier
 ) {
     val c = FsTheme.colors
+    val palette = if (c.isDark) CATEGORY_PALETTE_DARK else CATEGORY_PALETTE_LIGHT
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
             text = "Despesas por Categoria",
@@ -232,7 +262,7 @@ fun CategoryDonutChart(
                     var startAngle = -90f
                     slices.forEachIndexed { idx, s ->
                         val sweep = ((s.percentage / 100.0) * 360.0).toFloat()
-                        val color = CATEGORY_PALETTE[idx % CATEGORY_PALETTE.size]
+                        val color = palette[idx % palette.size]
                         drawArc(
                             color = color,
                             startAngle = startAngle,
@@ -243,17 +273,23 @@ fun CategoryDonutChart(
                         startAngle += sweep
                     }
                 }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.widthIn(max = 78.dp)
+                ) {
                     Text(
                         text = "Total",
                         color = c.textMuted,
-                        fontSize = 11.sp
+                        fontSize = 10.sp,
+                        maxLines = 1
                     )
                     Text(
                         text = FinanceEngine.formatMaskedCurrency(total, hideValues),
                         color = c.textMain,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -265,7 +301,7 @@ fun CategoryDonutChart(
                 verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 slices.take(5).forEachIndexed { idx, s ->
-                    val color = CATEGORY_PALETTE[idx % CATEGORY_PALETTE.size]
+                    val color = palette[idx % palette.size]
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -290,6 +326,7 @@ fun CategoryDonutChart(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "${s.percentage.toInt()}%",
                             color = c.textMuted,
@@ -347,12 +384,12 @@ fun ProjectionLineChart(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(130.dp)
-                .padding(horizontal = 16.dp)
         ) {
             val w = size.width
             val h = size.height - 16.dp.toPx()
+            val slotW = w / projection.values.size
             val pts = projection.values.mapIndexed { idx, v ->
-                val x = if (projection.values.size == 1) w / 2f else w * (idx.toFloat() / (projection.values.size - 1))
+                val x = slotW * idx + slotW / 2f
                 val normY = ((v - minV) / span).toFloat()
                 val y = h - (normY * (h - 24.dp.toPx())) - 12.dp.toPx()
                 Offset(x, y)
@@ -368,7 +405,7 @@ fun ProjectionLineChart(
                 drawPath(
                     path = fillPath,
                     brush = Brush.verticalGradient(
-                        colors = listOf(c.primary.copy(alpha = 0.30f), Color.Transparent),
+                        colors = listOf(c.primary.copy(alpha = 0.28f), Color.Transparent),
                         startY = 0f,
                         endY = h
                     )
@@ -405,12 +442,14 @@ fun ProjectionLineChart(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text(text = label, color = c.textMuted, fontSize = 11.sp)
+                    Text(text = label, color = c.textMuted, fontSize = 11.sp, maxLines = 1)
                     Text(
                         text = FinanceEngine.formatMaskedCurrency(v, hideValues, signed = true),
                         color = if (v >= 0) c.success else c.danger,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

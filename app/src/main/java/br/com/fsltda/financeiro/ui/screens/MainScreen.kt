@@ -24,10 +24,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
@@ -188,7 +190,12 @@ private fun BiometricLockScreen(
             .padding(24.dp),
         contentAlignment = Alignment.Center
     ) {
-        GlassCard(modifier = Modifier.fillMaxWidth(), padding = 28.dp) {
+        GlassCard(
+            modifier = Modifier
+                .widthIn(max = 460.dp)
+                .fillMaxWidth(),
+            padding = 28.dp
+        ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -297,90 +304,96 @@ private fun AuthenticatedDashboardShell(
         viewModel.filteredMonthTransactions(state)
     }
 
-    Scaffold(
-        containerColor = c.bgApp,
-        topBar = {
-            Column {
-                AppTopHeader(
-                    user = state.user!!,
-                    isDemoMode = state.isDemoMode,
-                    avatarUri = state.avatarUri,
-                    isDarkTheme = state.isDarkTheme,
-                    isPrivacyMode = state.isPrivacyMode,
-                    notificationsGranted = state.notificationsGranted,
-                    hasAvailableUpdate = state.availableUpdate != null,
-                    onAvatarClick = { showAvatarDialog = true },
-                    onPrivacyToggle = viewModel::togglePrivacyMode,
-                    onAndroidSettingsClick = { showAndroidSettingsSheet = true },
-                    onExportClick = { showExportDialog = true },
-                    onCheckUpdateClick = viewModel::openUpdateDialog,
-                    onThemeToggle = viewModel::toggleTheme,
-                    onLogoutClick = { showLogoutConfirm = true }
-                )
-                if (state.isLoading) {
-                    LinearProgressIndicator(
-                        color = c.primary,
-                        trackColor = Color.Transparent,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(2.5.dp)
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            containerColor = c.bgApp,
+            topBar = {
+                Column {
+                    AppTopHeader(
+                        user = state.user!!,
+                        isDemoMode = state.isDemoMode,
+                        avatarUri = state.avatarUri,
+                        isDarkTheme = state.isDarkTheme,
+                        isPrivacyMode = state.isPrivacyMode,
+                        notificationsGranted = state.notificationsGranted,
+                        hasAvailableUpdate = state.availableUpdate != null,
+                        onAvatarClick = { showAvatarDialog = true },
+                        onPrivacyToggle = viewModel::togglePrivacyMode,
+                        onAndroidSettingsClick = { showAndroidSettingsSheet = true },
+                        onExportClick = { showExportDialog = true },
+                        onCheckUpdateClick = viewModel::openUpdateDialog,
+                        onThemeToggle = viewModel::toggleTheme,
+                        onLogoutClick = { showLogoutConfirm = true }
                     )
-                }
-            }
-        },
-        floatingActionButton = {
-            if (state.activeTab == DashboardTab.OVERVIEW || state.activeTab == DashboardTab.TRANSACTIONS) {
-                FloatingActionButton(
-                    onClick = {
-                        editingTransaction = null
-                        activeExternalDraft = null
-                        showTransactionModal = true
-                    },
-                    containerColor = c.primary,
-                    contentColor = Color.White,
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.size(54.dp)
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = "Novo lançamento")
-                }
-            }
-        },
-        bottomBar = {
-            NavigationBar(
-                containerColor = c.bgCard,
-                tonalElevation = 0.dp
-            ) {
-                DashboardTab.entries.forEach { tab ->
-                    val selected = state.activeTab == tab
-                    val icon = when (tab) {
-                        DashboardTab.OVERVIEW -> Icons.Rounded.BarChart
-                        DashboardTab.TRANSACTIONS -> Icons.AutoMirrored.Rounded.ReceiptLong
-                        DashboardTab.MONTHLY -> Icons.Rounded.AccountBalanceWallet
-                        DashboardTab.NOTES -> Icons.AutoMirrored.Rounded.StickyNote2
-                    }
-                    NavigationBarItem(
-                        selected = selected,
-                        onClick = { viewModel.selectTab(tab) },
-                        icon = { Icon(icon, contentDescription = tab.label) },
-                        label = {
-                            Text(
-                                text = tab.label,
-                                fontSize = 11.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
-                            )
-                        },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = c.primary,
-                            selectedTextColor = c.primary,
-                            indicatorColor = c.primarySoft,
-                            unselectedIconColor = c.textMuted,
-                            unselectedTextColor = c.textMuted
+                    if (state.isLoading) {
+                        LinearProgressIndicator(
+                            color = c.primary,
+                            trackColor = Color.Transparent,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(2.5.dp)
                         )
-                    )
+                    }
+                }
+            },
+            floatingActionButton = {
+                if (state.activeTab == DashboardTab.OVERVIEW || state.activeTab == DashboardTab.TRANSACTIONS) {
+                    FloatingActionButton(
+                        onClick = {
+                            editingTransaction = null
+                            activeExternalDraft = null
+                            showTransactionModal = true
+                        },
+                        containerColor = c.primary,
+                        contentColor = Color.White,
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier.size(54.dp)
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = "Novo lançamento")
+                    }
+                }
+            },
+            bottomBar = {
+                Column {
+                    HorizontalDivider(color = c.border, thickness = 1.dp)
+                    NavigationBar(
+                        containerColor = c.bgCard,
+                        tonalElevation = 0.dp
+                    ) {
+                        DashboardTab.entries.forEach { tab ->
+                            val selected = state.activeTab == tab
+                            val icon = when (tab) {
+                                DashboardTab.OVERVIEW -> Icons.Rounded.BarChart
+                                DashboardTab.TRANSACTIONS -> Icons.AutoMirrored.Rounded.ReceiptLong
+                                DashboardTab.MONTHLY -> Icons.Rounded.AccountBalanceWallet
+                                DashboardTab.NOTES -> Icons.AutoMirrored.Rounded.StickyNote2
+                            }
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = { viewModel.selectTab(tab) },
+                                icon = { Icon(icon, contentDescription = tab.label) },
+                                label = {
+                                    Text(
+                                        text = tab.label,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = c.primary,
+                                    selectedTextColor = c.primary,
+                                    indicatorColor = c.primarySoft,
+                                    unselectedIconColor = c.textMuted,
+                                    unselectedTextColor = c.textMuted
+                                )
+                            )
+                        }
+                    }
                 }
             }
-        }
-    ) { innerPadding ->
+        ) { innerPadding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -441,34 +454,37 @@ private fun AuthenticatedDashboardShell(
         }
     }
 
-    if (showTransactionModal) {
-        val currentReceipt = editingTransaction?.id?.let { state.receiptAttachments[it] }
-        TransactionFormDialog(
-            initialTransaction = editingTransaction,
-            initialDraft = activeExternalDraft,
-            initialReceiptPath = currentReceipt,
-            selectedYear = state.selectedYear,
-            selectedMonthZeroBased = state.selectedMonth,
-            isSubmitting = state.isSubmitting,
-            onDismiss = {
-                showTransactionModal = false
-                editingTransaction = null
-                activeExternalDraft = null
-            },
-            onSave = { editId, input, installmentsCount, amountIsTotal, receiptPath ->
-                viewModel.saveTransaction(
-                    editId = editId,
-                    input = input,
-                    installmentsCount = installmentsCount,
-                    amountIsTotal = amountIsTotal,
-                    receiptPath = receiptPath
-                ) {
-                    showTransactionModal = false
-                    editingTransaction = null
-                    activeExternalDraft = null
-                }
+        if (showTransactionModal) {
+            val currentReceipt = editingTransaction?.id?.let { state.receiptAttachments[it] }
+            key(editingTransaction?.id, activeExternalDraft) {
+                TransactionFormDialog(
+                    initialTransaction = editingTransaction,
+                    initialDraft = activeExternalDraft,
+                    initialReceiptPath = currentReceipt,
+                    selectedYear = state.selectedYear,
+                    selectedMonthZeroBased = state.selectedMonth,
+                    isSubmitting = state.isSubmitting,
+                    onDismiss = {
+                        showTransactionModal = false
+                        editingTransaction = null
+                        activeExternalDraft = null
+                    },
+                    onSave = { editId, input, installmentsCount, amountIsTotal, receiptPath ->
+                        viewModel.saveTransaction(
+                            editId = editId,
+                            input = input,
+                            installmentsCount = installmentsCount,
+                            amountIsTotal = amountIsTotal,
+                            receiptPath = receiptPath
+                        ) {
+                            showTransactionModal = false
+                            editingTransaction = null
+                            activeExternalDraft = null
+                        }
+                    }
+                )
             }
-        )
+        }
     }
 
     if (showAndroidSettingsSheet) {
@@ -514,6 +530,7 @@ private fun AuthenticatedDashboardShell(
     if (showExportDialog) {
         AlertDialog(
             onDismissRequest = { showExportDialog = false },
+            containerColor = c.bgCard,
             title = { Text("Exportar para CSV (Excel)", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -567,6 +584,7 @@ private fun AuthenticatedDashboardShell(
         var customUrl by remember { mutableStateOf(state.avatarUri.orEmpty()) }
         AlertDialog(
             onDismissRequest = { showAvatarDialog = false },
+            containerColor = c.bgCard,
             title = { Text("Foto de Perfil", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -584,12 +602,14 @@ private fun AuthenticatedDashboardShell(
                         onValueChange = { customUrl = it },
                         label = { Text("Ou link de imagem (https://...)") },
                         singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
             },
             confirmButton = {
                 Button(
+                    shape = RoundedCornerShape(12.dp),
                     onClick = {
                         viewModel.updateAvatar(customUrl.trim().takeIf { it.isNotBlank() })
                         showAvatarDialog = false
@@ -621,6 +641,7 @@ private fun AuthenticatedDashboardShell(
     if (showLogoutConfirm) {
         AlertDialog(
             onDismissRequest = { showLogoutConfirm = false },
+            containerColor = c.bgCard,
             title = { Text("Sair da conta?") },
             text = {
                 Text(
@@ -697,8 +718,9 @@ private fun AndroidSettingsBottomSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
                 .padding(horizontal = 18.dp)
-                .padding(bottom = 28.dp),
+                .padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
@@ -724,7 +746,10 @@ private fun AndroidSettingsBottomSheet(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                        ) {
                             Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = c.primary)
                             Spacer(modifier = Modifier.width(8.dp))
                             Column {
@@ -898,7 +923,7 @@ private fun AndroidSettingsBottomSheet(
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = if (state.availableUpdate != null) c.success else c.primary,
-                            contentColor = Color.White
+                            contentColor = if (state.availableUpdate != null) c.onSuccess else Color.White
                         ),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                     ) {
@@ -988,9 +1013,12 @@ private fun AppUpdateDialog(
                             progress = { progress.coerceIn(0f, 1f) },
                             color = c.primary,
                             trackColor = c.bgInput,
+                            gapSize = 0.dp,
+                            drawStopIndicator = {},
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(8.dp)
+                                .clip(RoundedCornerShape(999.dp))
                         )
                         Text(
                             text = if (pct > 0) "Baixando atualização... $pct%" else "Conectando ao servidor...",

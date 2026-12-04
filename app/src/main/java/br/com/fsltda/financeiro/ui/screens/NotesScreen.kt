@@ -42,11 +42,14 @@ fun NotesScreen(
         else state.notes.filter { it.content.lowercase(FinanceEngine.LOCALE_PT_BR).contains(q) }
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 92.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        LazyColumn(
+            modifier = Modifier
+                .widthIn(max = 760.dp)
+                .fillMaxSize(),
+            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
         item {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Row(
@@ -238,11 +241,13 @@ fun NotesScreen(
                 }
             }
         }
+        }
     }
 
     notePendingDelete?.let { target ->
         AlertDialog(
             onDismissRequest = { notePendingDelete = null },
+            containerColor = c.bgCard,
             title = { Text("Excluir anotação?") },
             text = { Text("Deseja excluir esta anotação permanentemente?") },
             confirmButton = {

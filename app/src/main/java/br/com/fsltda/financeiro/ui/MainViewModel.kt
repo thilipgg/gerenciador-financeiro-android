@@ -118,6 +118,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
     private var accountsSaveJob: Job? = null
+    private var monthChangeJob: Job? = null
+    private val togglingTransactionIds = mutableSetOf<String>()
 
     init {
         soundManager.enabled = repository.isSoundEnabled()
@@ -379,20 +381,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val nextM0 = next.monthValue - 1
         _uiState.update { it.copy(selectedYear = nextY, selectedMonth = nextM0) }
 
-        viewModelScope.launch {
+        monthChangeJob?.cancel()
+        monthChangeJob = viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
             try {
                 val created = repository.materializeRecurrences(nextY, nextM0, null)
                 val tx = if (created.isNotEmpty()) repository.fetchTransactions() else _uiState.value.transactions
                 val budgets = repository.fetchBudgets(FinanceEngine.getMonthKey(nextY, nextM0))
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        transactions = tx,
-                        budgets = budgets
-                    )
+                if (_uiState.value.selectedYear == nextY && _uiState.value.selectedMonth == nextM0) {
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            transactions = tx,
+                            budgets = budgets
+                        )
+                    }
+                    syncWidgetSnapshot(transactions = tx)
                 }
-                syncWidgetSnapshot(transactions = tx)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(isLoading = false) }
                 showToast("Falha ao atualizar mês: ${e.message}", isError = true)
@@ -591,19 +598,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun togglePaidStatus(tx: Transaction) {
+        if (!togglingTransactionIds.add(tx.id)) return
+        // Resolve sempre a versão mais atual em memória para evitar toggle obsoleto ao deslizar várias vezes
+        val latest = _uiState.value.transactions.find { it.id == tx.id } ?: tx
+        val nextStatus = if (FinanceEngine.normalizeStatus(latest.paidStatus) == "paid") "pending" else "paid"
+        val optimistic = latest.copy(paidStatus = nextStatus)
+
+        soundManager.playClick()
+        _uiState.update { st ->
+            st.copy(transactions = st.transactions.map { if (it.id == latest.id) optimistic else it })
+        }
+
         viewModelScope.launch {
             try {
-                val updated = repository.toggleTransactionPaidStatus(tx)
-                soundManager.playClick()
+                val updated = repository.toggleTransactionPaidStatus(latest)
                 val nextList = if (updated != null) {
-                    _uiState.value.transactions.map { if (it.id == tx.id) updated else it }
+                    _uiState.value.transactions.map { if (it.id == latest.id) updated else it }
                 } else {
                     repository.fetchTransactions()
                 }
                 _uiState.update { it.copy(transactions = nextList) }
                 syncWidgetSnapshot(transactions = nextList)
             } catch (e: Exception) {
+                // Reverte o status otimista em caso de erro de rede
+                _uiState.update { st ->
+                    st.copy(transactions = st.transactions.map { if (it.id == latest.id) latest else it })
+                }
                 showToast("Erro ao alterar status: ${e.message}", isError = true)
+            } finally {
+                togglingTransactionIds.remove(tx.id)
             }
         }
     }
@@ -635,20 +658,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Exclusão rápida por gesto (deslizar). Remove só este lançamento e oferece "Desfazer". */
     fun deleteTransactionWithUndo(tx: Transaction) {
-        val receipt = _uiState.value.receiptAttachments[tx.id]
-        _uiState.update { st -> st.copy(transactions = st.transactions.filterNot { it.id == tx.id }) }
+        val latest = _uiState.value.transactions.find { it.id == tx.id } ?: tx
+        val receipt = _uiState.value.receiptAttachments[latest.id]
+        _uiState.update { st -> st.copy(transactions = st.transactions.filterNot { it.id == latest.id }) }
         viewModelScope.launch {
             try {
-                repository.removeTransaction(tx.id)
-                repository.setReceiptAttachment(tx.id, null)
+                repository.removeTransaction(latest.id)
+                repository.setReceiptAttachment(latest.id, null)
                 soundManager.playDelete()
                 val fresh = repository.fetchTransactions()
                 _uiState.update {
                     it.copy(transactions = fresh, receiptAttachments = repository.getReceiptAttachments())
                 }
                 syncWidgetSnapshot(transactions = fresh)
-                showUndoToast("\"${tx.description}\" excluído.", "Desfazer") {
-                    restoreTransaction(tx, receipt)
+                var undoConsumed = false
+                showUndoToast("\"${latest.description}\" excluído.", "Desfazer") {
+                    if (!undoConsumed) {
+                        undoConsumed = true
+                        restoreTransaction(latest, receipt)
+                    }
                 }
             } catch (e: Exception) {
                 runCatching { repository.fetchTransactions() }.getOrNull()?.let { list ->
@@ -824,7 +852,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             runCatching { repository.fetchGoalContributions(goal.id) }
                 .onSuccess { list ->
-                    _uiState.update { it.copy(activeGoalContributions = list) }
+                    if (_uiState.value.activeGoalForDeposits?.id == goal.id) {
+                        _uiState.update { it.copy(activeGoalContributions = list) }
+                    }
                 }
         }
     }
@@ -914,19 +944,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             showToast("Informe o nome da conta.", isError = true)
             return
         }
+        accountsSaveJob?.cancel()
         viewModelScope.launch {
-            val next = _uiState.value.accounts + BankAccount(
-                id = "acc-${System.currentTimeMillis()}",
-                name = cleanName,
-                icon = icon,
-                balance = balance
-            )
-            val saved = repository.saveAccounts(next)
-            soundManager.playSuccess()
-            _uiState.update { it.copy(accounts = saved) }
-            syncWidgetSnapshot(accounts = saved)
-            showToast("Conta \"$cleanName\" adicionada.")
-            onComplete()
+            try {
+                val next = _uiState.value.accounts + BankAccount(
+                    id = "acc-${System.currentTimeMillis()}",
+                    name = cleanName,
+                    icon = icon,
+                    balance = balance
+                )
+                val saved = repository.saveAccounts(next)
+                soundManager.playSuccess()
+                _uiState.update { it.copy(accounts = saved) }
+                syncWidgetSnapshot(accounts = saved)
+                showToast("Conta \"$cleanName\" adicionada.")
+                onComplete()
+            } catch (e: Exception) {
+                showToast("Erro ao adicionar conta: ${e.message}", isError = true)
+            }
         }
     }
 
@@ -936,13 +971,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             showToast("Mantenha pelo menos uma conta cadastrada.", isError = true)
             return
         }
+        accountsSaveJob?.cancel()
         viewModelScope.launch {
-            val next = current.filterNot { it.id == accountId }
-            val saved = repository.saveAccounts(next)
-            soundManager.playDelete()
-            _uiState.update { it.copy(accounts = saved) }
-            syncWidgetSnapshot(accounts = saved)
-            showToast("Conta removida.")
+            try {
+                val next = current.filterNot { it.id == accountId }
+                val saved = repository.saveAccounts(next)
+                soundManager.playDelete()
+                _uiState.update { it.copy(accounts = saved) }
+                syncWidgetSnapshot(accounts = saved)
+                showToast("Conta removida.")
+            } catch (e: Exception) {
+                showToast("Erro ao remover conta: ${e.message}", isError = true)
+            }
         }
     }
 
@@ -1126,7 +1166,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         // Se já baixou este APK, só abre o instalador
         val existing = _uiState.value.downloadedUpdateFilePath?.let { File(it) }
-        if (existing != null && existing.exists() && existing.name.contains(remote.versionName)) {
+        if (existing != null && existing.exists() && existing.name == "FS-LTDA-${remote.versionName}.apk") {
             installDownloadedUpdate()
             return
         }

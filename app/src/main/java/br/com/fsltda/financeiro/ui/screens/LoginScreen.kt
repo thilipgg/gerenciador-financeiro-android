@@ -47,12 +47,12 @@ fun LoginScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(
-                Brush.radialGradient(
+                Brush.verticalGradient(
                     colors = listOf(
-                        c.primary.copy(alpha = 0.22f),
+                        c.primary.copy(alpha = 0.18f),
+                        c.bgApp,
                         c.bgApp
-                    ),
-                    radius = 950f
+                    )
                 )
             )
             .systemBarsPadding()
@@ -67,7 +67,9 @@ fun LoginScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             GlassCard(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .widthIn(max = 460.dp)
+                    .fillMaxWidth(),
                 padding = 24.dp
             ) {
                 Column(

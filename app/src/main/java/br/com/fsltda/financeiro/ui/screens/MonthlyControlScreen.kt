@@ -7,6 +7,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -64,98 +65,119 @@ fun MonthlyControlScreen(
     var accountPendingDelete by remember { mutableStateOf<BankAccount?>(null) }
     var showPaydaySelector by remember { mutableStateOf(false) }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 92.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        item {
-            MonthSelectorBar(
-                year = state.selectedYear,
-                monthZeroBased = state.selectedMonth,
-                onPrevMonth = onPrevMonth,
-                onNextMonth = onNextMonth
-            )
-        }
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        LazyColumn(
+            modifier = Modifier
+                .widthIn(max = 760.dp)
+                .fillMaxSize(),
+            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            item {
+                MonthSelectorBar(
+                    year = state.selectedYear,
+                    monthZeroBased = state.selectedMonth,
+                    onPrevMonth = onPrevMonth,
+                    onNextMonth = onNextMonth
+                )
+            }
 
-        // Resumo de Fechamento Mensal
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    GlassCard(modifier = Modifier.weight(1f), padding = 14.dp) {
-                        Text("Total em Contas", color = c.textMuted, fontSize = 11.sp)
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = FinanceEngine.formatMaskedCurrency(totalBanks, state.isPrivacyMode, signed = true),
-                            color = if (totalBanks >= 0) c.success else c.danger,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp
-                        )
+            // Resumo de Fechamento Mensal
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Max),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        GlassCard(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                            padding = 14.dp
+                        ) {
+                            Text("Total em Contas", color = c.textMuted, fontSize = 11.sp)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = FinanceEngine.formatMaskedCurrency(totalBanks, state.isPrivacyMode, signed = true),
+                                color = if (totalBanks >= 0) c.success else c.danger,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                            )
+                        }
+                        GlassCard(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                            padding = 14.dp
+                        ) {
+                            Text("Pendências do Mês", color = c.textMuted, fontSize = 11.sp)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = FinanceEngine.formatMaskedCurrency(pendingExpensesThisMonth, state.isPrivacyMode),
+                                color = if (pendingExpensesThisMonth > 0) c.danger else c.success,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                            )
+                        }
                     }
-                    GlassCard(modifier = Modifier.weight(1f), padding = 14.dp) {
-                        Text("Pendências do Mês", color = c.textMuted, fontSize = 11.sp)
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = FinanceEngine.formatMaskedCurrency(pendingExpensesThisMonth, state.isPrivacyMode),
-                            color = if (pendingExpensesThisMonth > 0) c.danger else c.success,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp
-                        )
+
+                    GlassCard(modifier = Modifier.fillMaxWidth(), padding = 16.dp) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text("Saldo Livre após Pendências", color = c.textMuted, fontSize = 12.sp)
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = FinanceEngine.formatMaskedCurrency(finalBalance, state.isPrivacyMode, signed = true),
+                                    color = if (finalBalance >= 0) c.success else c.danger,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 22.sp,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Rounded.AccountBalanceWallet,
+                                contentDescription = null,
+                                tint = c.primary,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
                     }
                 }
+            }
 
-                GlassCard(modifier = Modifier.fillMaxWidth(), padding = 16.dp) {
+            // Saldos por Conta Bancária
+            item {
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Saldo Livre após Pendências", color = c.textMuted, fontSize = 12.sp)
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = FinanceEngine.formatMaskedCurrency(finalBalance, state.isPrivacyMode, signed = true),
-                                color = if (finalBalance >= 0) c.success else c.danger,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 22.sp
-                            )
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text("Saldos das Contas", color = c.textMain, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            Text("Sincronizado com sua conta na nuvem", color = c.textMuted, fontSize = 11.sp)
                         }
-                        Icon(
-                            imageVector = Icons.Rounded.AccountBalanceWallet,
-                            contentDescription = null,
-                            tint = c.primary,
-                            modifier = Modifier.size(28.dp)
-                        )
+                        FilledTonalButton(
+                            onClick = { showAddAccountDialog = true },
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Nova Conta", fontSize = 12.sp)
+                        }
                     }
-                }
-            }
-        }
-
-        // Saldos por Conta Bancária
-        item {
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text("Saldos das Contas", color = c.textMain, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                        Text("Sincronizado com sua conta na nuvem", color = c.textMuted, fontSize = 11.sp)
-                    }
-                    FilledTonalButton(
-                        onClick = { showAddAccountDialog = true },
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Nova Conta", fontSize = 12.sp)
-                    }
-                }
 
                 Spacer(modifier = Modifier.height(12.dp))
 
@@ -268,13 +290,17 @@ fun MonthlyControlScreen(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Max),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Surface(
                         color = c.bgInput,
                         shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
                     ) {
                         Column(modifier = Modifier.padding(12.dp)) {
                             Text("Limite Diário", color = c.textMuted, fontSize = 11.sp)
@@ -283,12 +309,16 @@ fun MonthlyControlScreen(
                                 text = FinanceEngine.formatMaskedCurrency(allowance.dailyAllowance, state.isPrivacyMode),
                                 color = if (allowance.isDeficit || allowance.safeBase == 0.0) c.danger else c.success,
                                 fontWeight = FontWeight.ExtraBold,
-                                fontSize = 16.sp
+                                fontSize = 16.sp,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "próximos ${allowance.daysUntilPayday} dias",
+                                text = "próximos ${allowance.daysUntilPayday} ${if (allowance.daysUntilPayday == 1) "dia" else "dias"}",
                                 color = c.textMuted,
-                                fontSize = 10.sp
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -296,7 +326,9 @@ fun MonthlyControlScreen(
                     Surface(
                         color = c.bgInput,
                         shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
                     ) {
                         Column(modifier = Modifier.padding(12.dp)) {
                             Text("Ritmo Semanal", color = c.textMuted, fontSize = 11.sp)
@@ -305,7 +337,9 @@ fun MonthlyControlScreen(
                                 text = FinanceEngine.formatMaskedCurrency(allowance.weeklyAllowance, state.isPrivacyMode),
                                 color = if (allowance.isDeficit || allowance.safeBase == 0.0) c.danger else c.primary,
                                 fontWeight = FontWeight.ExtraBold,
-                                fontSize = 16.sp
+                                fontSize = 16.sp,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                             )
                             Text(
                                 text = if (allowance.daysUntilPayday <= 7) {
@@ -314,7 +348,9 @@ fun MonthlyControlScreen(
                                     "por bloco de 7 dias"
                                 },
                                 color = c.textMuted,
-                                fontSize = 10.sp
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -343,6 +379,8 @@ fun MonthlyControlScreen(
                     progress = { (allowance.cycleElapsedPct / 100f).coerceIn(0f, 1f) },
                     color = c.primary,
                     trackColor = c.border,
+                    gapSize = 0.dp,
+                    drawStopIndicator = {},
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(7.dp)
@@ -366,7 +404,7 @@ fun MonthlyControlScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Column {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                         Text(
                                             text = "${slice.label} (${slice.days} ${if (slice.days == 1) "dia" else "dias"})",
                                             color = c.textMain,
@@ -388,6 +426,7 @@ fun MonthlyControlScreen(
                 }
             }
         }
+        }
     }
 
     if (showAddAccountDialog) {
@@ -402,6 +441,7 @@ fun MonthlyControlScreen(
     accountPendingDelete?.let { acc ->
         AlertDialog(
             onDismissRequest = { accountPendingDelete = null },
+            containerColor = c.bgCard,
             title = { Text("Remover conta?") },
             text = { Text("Deseja remover a conta \"${acc.name}\"?") },
             confirmButton = {
@@ -430,8 +470,14 @@ private fun BankAccountRow(
     onRemove: () -> Unit
 ) {
     val c = FsTheme.colors
-    var textValue by remember(account.id, account.balance) {
+    // Chaveado apenas por account.id para não resetar o cursor enquanto o usuário digita decimais
+    var textValue by remember(account.id) {
         mutableStateOf(if (account.balance == 0.0) "" else "%.2f".format(account.balance).replace('.', ','))
+    }
+    LaunchedEffect(account.id, account.balance) {
+        if (kotlin.math.abs(FinanceEngine.parseAmount(textValue) - account.balance) > 0.005) {
+            textValue = if (account.balance == 0.0) "" else "%.2f".format(account.balance).replace('.', ',')
+        }
     }
 
     Surface(
@@ -485,7 +531,7 @@ private fun BankAccountRow(
                 )
             }
             if (canRemove) {
-                IconButton(onClick = onRemove, modifier = Modifier.size(28.dp)) {
+                IconButton(onClick = onRemove, modifier = Modifier.size(34.dp)) {
                     Icon(Icons.Rounded.Close, contentDescription = "Remover", tint = c.textMuted, modifier = Modifier.size(16.dp))
                 }
             }
@@ -498,6 +544,7 @@ private fun AddAccountDialog(
     onDismiss: () -> Unit,
     onSave: (String, String, Double) -> Unit
 ) {
+    val c = FsTheme.colors
     val iconChoices = listOf(
         "ri-bank-line" to "Banco",
         "ri-wallet-3-line" to "Carteira",
@@ -511,14 +558,19 @@ private fun AddAccountDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = c.bgCard,
         title = { Text("Nova Conta", fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
                     label = { Text("Nome (ex.: C6 BANK)") },
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
@@ -527,9 +579,10 @@ private fun AddAccountDialog(
                     label = { Text("Saldo atual (R$)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
-                Text("Ícone:", fontSize = 12.sp)
+                Text("Ícone:", fontSize = 12.sp, color = c.textMuted)
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.horizontalScroll(rememberScrollState())
@@ -552,6 +605,7 @@ private fun AddAccountDialog(
         },
         confirmButton = {
             Button(
+                shape = RoundedCornerShape(12.dp),
                 onClick = {
                     onSave(name, selectedIcon, FinanceEngine.parseAmount(balanceText))
                 }
