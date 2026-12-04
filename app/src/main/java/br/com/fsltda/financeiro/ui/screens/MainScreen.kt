@@ -52,7 +52,7 @@ fun MainAppRoot(viewModel: MainViewModel) {
 
     LaunchedEffect(state.toast?.id) {
         if (state.toast != null) {
-            delay(3200)
+            delay(if (state.toast?.onAction != null) 6000 else 3200)
             viewModel.dismissToast()
         }
     }
@@ -131,8 +131,20 @@ fun MainAppRoot(viewModel: MainViewModel) {
                                 text = toast.message,
                                 color = if (toast.isError) Color.White else c.textMain,
                                 fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
+                            if (toast.onAction != null && toast.actionLabel != null) {
+                                Spacer(modifier = Modifier.width(8.dp))
+                                TextButton(
+                                    onClick = {
+                                        toast.onAction.invoke()
+                                        viewModel.dismissToast()
+                                    }
+                                ) {
+                                    Text(toast.actionLabel, color = c.primary, fontWeight = FontWeight.Bold)
+                                }
+                            }
                         }
                     }
                 }
@@ -401,6 +413,8 @@ private fun AuthenticatedDashboardShell(
                         showTransactionModal = true
                     },
                     onDeleteTransaction = viewModel::deleteTransaction,
+                    onQuickDelete = viewModel::deleteTransactionWithUndo,
+                    onDuplicate = viewModel::duplicateTransaction,
                     onReplicateNextMonth = viewModel::replicateCurrentMonthToNext
                 )
                 DashboardTab.MONTHLY -> MonthlyControlScreen(

@@ -1,6 +1,7 @@
 package br.com.fsltda.financeiro.util
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -61,6 +62,8 @@ object DueDateNotificationHelper {
         manager.createNotificationChannel(channel)
     }
 
+    // A permissão POST_NOTIFICATIONS é verificada na primeira linha (hasNotificationPermission).
+    @SuppressLint("MissingPermission")
     fun checkAndNotifyDueDates(
         context: Context,
         repository: FinanceRepository,

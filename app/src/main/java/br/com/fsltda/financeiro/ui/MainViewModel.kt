@@ -24,7 +24,9 @@ import java.time.YearMonth
 data class ToastBanner(
     val message: String,
     val isError: Boolean = false,
-    val id: Long = System.nanoTime()
+    val id: Long = System.nanoTime(),
+    val actionLabel: String? = null,
+    val onAction: (() -> Unit)? = null
 )
 
 data class MainUiState(
@@ -237,6 +239,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun showToast(message: String, isError: Boolean = false) {
         _uiState.update { it.copy(toast = ToastBanner(message = message, isError = isError)) }
+    }
+
+    fun showUndoToast(message: String, actionLabel: String, onAction: () -> Unit) {
+        _uiState.update {
+            it.copy(toast = ToastBanner(message = message, actionLabel = actionLabel, onAction = onAction))
+        }
     }
 
     fun dismissToast() {
@@ -612,6 +620,81 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
+
+    /** Exclusão rápida por gesto (deslizar). Remove só este lançamento e oferece "Desfazer". */
+    fun deleteTransactionWithUndo(tx: Transaction) {
+        val receipt = _uiState.value.receiptAttachments[tx.id]
+        _uiState.update { st -> st.copy(transactions = st.transactions.filterNot { it.id == tx.id }) }
+        viewModelScope.launch {
+            try {
+                repository.removeTransaction(tx.id)
+                repository.setReceiptAttachment(tx.id, null)
+                soundManager.playDelete()
+                val fresh = repository.fetchTransactions()
+                _uiState.update {
+                    it.copy(transactions = fresh, receiptAttachments = repository.getReceiptAttachments())
+                }
+                syncWidgetSnapshot(transactions = fresh)
+                showUndoToast("\"${tx.description}\" excluído.", "Desfazer") {
+                    restoreTransaction(tx, receipt)
+                }
+            } catch (e: Exception) {
+                runCatching { repository.fetchTransactions() }.getOrNull()?.let { list ->
+                    _uiState.update { it.copy(transactions = list) }
+                }
+                showToast("Erro ao excluir: ${e.message}", isError = true)
+            }
+        }
+    }
+
+    private fun restoreTransaction(tx: Transaction, receiptPath: String?) {
+        viewModelScope.launch {
+            try {
+                val created = repository.insertTransaction(tx.toInput(tx.paidStatus))
+                if (!receiptPath.isNullOrBlank() && created.id.isNotBlank()) {
+                    repository.setReceiptAttachment(created.id, receiptPath)
+                }
+                val fresh = repository.fetchTransactions()
+                _uiState.update {
+                    it.copy(transactions = fresh, receiptAttachments = repository.getReceiptAttachments())
+                }
+                syncWidgetSnapshot(transactions = fresh)
+                showToast("Lançamento restaurado!")
+            } catch (e: Exception) {
+                showToast("Erro ao restaurar: ${e.message}", isError = true)
+            }
+        }
+    }
+
+    fun duplicateTransaction(tx: Transaction) {
+        viewModelScope.launch {
+            try {
+                repository.insertTransaction(
+                    tx.toInput("pending").copy(recurrence = null, recurrenceEnd = null, parentId = null)
+                )
+                soundManager.playSuccess()
+                val fresh = repository.fetchTransactions()
+                _uiState.update { it.copy(transactions = fresh) }
+                syncWidgetSnapshot(transactions = fresh)
+                showToast("Lançamento duplicado como Pendente.")
+            } catch (e: Exception) {
+                showToast("Erro ao duplicar: ${e.message}", isError = true)
+            }
+        }
+    }
+
+    private fun Transaction.toInput(status: String) = TransactionInput(
+        description = description,
+        amount = amount,
+        type = type,
+        category = category,
+        date = date,
+        dueDate = dueDate,
+        paidStatus = status,
+        recurrence = recurrence,
+        recurrenceEnd = recurrenceEnd,
+        parentId = parentId
+    )
 
     fun replicateCurrentMonthToNext() {
         val state = _uiState.value

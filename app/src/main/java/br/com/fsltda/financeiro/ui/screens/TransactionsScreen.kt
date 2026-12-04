@@ -6,7 +6,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -25,6 +27,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -44,6 +48,8 @@ import coil.compose.AsyncImage
 import java.io.File
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.format.TextStyle as DateTextStyle
+import java.util.Locale
 
 @Composable
 fun TransactionsScreen(
@@ -58,12 +64,20 @@ fun TransactionsScreen(
     onTogglePaid: (Transaction) -> Unit,
     onEditTransaction: (Transaction) -> Unit,
     onDeleteTransaction: (Transaction, Boolean) -> Unit,
+    onQuickDelete: (Transaction) -> Unit,
+    onDuplicate: (Transaction) -> Unit,
     onReplicateNextMonth: () -> Unit
 ) {
     val c = FsTheme.colors
     var txPendingDelete by remember { mutableStateOf<Transaction?>(null) }
     var showReplicateConfirm by remember { mutableStateOf(false) }
     var viewingReceiptPath by remember { mutableStateOf<String?>(null) }
+    var actionsTx by remember { mutableStateOf<Transaction?>(null) }
+    val haptic = LocalHapticFeedback.current
+
+    val listEntries = remember(filteredTransactions, state.sortField) {
+        buildListEntries(filteredTransactions, grouped = state.sortField == SortField.DUE_DATE)
+    }
 
     val monthCount = remember(state.transactions, state.selectedYear, state.selectedMonth) {
         state.transactions.count {
@@ -231,19 +245,54 @@ fun TransactionsScreen(
                 }
             }
         } else {
-            items(filteredTransactions, key = { it.id }) { tx ->
-                val receiptPath = state.receiptAttachments[tx.id]?.takeIf { File(it).exists() }
-                TransactionItemCard(
-                    tx = tx,
-                    hideValues = state.isPrivacyMode,
-                    receiptPath = receiptPath,
-                    onViewReceipt = { if (receiptPath != null) viewingReceiptPath = receiptPath },
-                    onTogglePaid = { onTogglePaid(tx) },
-                    onEdit = { onEditTransaction(tx) },
-                    onDelete = { txPendingDelete = tx }
-                )
+            items(
+                items = listEntries,
+                key = { entry ->
+                    when (entry) {
+                        is ListEntry.Header -> "h_${entry.key}"
+                        is ListEntry.Item -> entry.tx.id
+                    }
+                }
+            ) { entry ->
+                when (entry) {
+                    is ListEntry.Header -> GroupHeader(entry, hideValues = state.isPrivacyMode)
+                    is ListEntry.Item -> {
+                        val tx = entry.tx
+                        val receiptPath = state.receiptAttachments[tx.id]?.takeIf { File(it).exists() }
+                        SwipeableTransactionCard(
+                            tx = tx,
+                            onQuickDelete = { onQuickDelete(tx) },
+                            onTogglePaid = { onTogglePaid(tx) }
+                        ) {
+                            TransactionItemCard(
+                                tx = tx,
+                                hideValues = state.isPrivacyMode,
+                                receiptPath = receiptPath,
+                                onViewReceipt = { if (receiptPath != null) viewingReceiptPath = receiptPath },
+                                onTogglePaid = { onTogglePaid(tx) },
+                                onEdit = { onEditTransaction(tx) },
+                                onLongPress = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    actionsTx = tx
+                                }
+                            )
+                        }
+                    }
+                }
             }
         }
+    }
+
+    actionsTx?.let { target ->
+        TransactionActionsSheet(
+            tx = target,
+            hideValues = state.isPrivacyMode,
+            onDismiss = { actionsTx = null },
+            onEdit = { actionsTx = null; onEditTransaction(target) },
+            onTogglePaid = { actionsTx = null; onTogglePaid(target) },
+            onDuplicate = { actionsTx = null; onDuplicate(target) },
+            onDelete = { actionsTx = null; txPendingDelete = target }
+        )
     }
 
     viewingReceiptPath?.let { path ->
@@ -340,6 +389,7 @@ fun TransactionsScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TransactionItemCard(
     tx: Transaction,
@@ -348,7 +398,7 @@ private fun TransactionItemCard(
     onViewReceipt: () -> Unit,
     onTogglePaid: () -> Unit,
     onEdit: () -> Unit,
-    onDelete: () -> Unit
+    onLongPress: () -> Unit
 ) {
     val c = FsTheme.colors
     val isIncome = FinanceEngine.normalizeTransactionType(tx.type) == "income"
@@ -357,7 +407,6 @@ private fun TransactionItemCard(
     val recurrenceLabel = FinanceEngine.describeRecurrence(tx.recurrence, tx.recurrenceEnd)
 
     Surface(
-        onClick = onEdit,
         shape = RoundedCornerShape(18.dp),
         color = c.bgCard,
         border = BorderStroke(
@@ -366,7 +415,11 @@ private fun TransactionItemCard(
         ),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(
+            modifier = Modifier
+                .combinedClickable(onClick = onEdit, onLongClick = onLongPress)
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -428,7 +481,7 @@ private fun TransactionItemCard(
                 )
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -535,18 +588,248 @@ private fun TransactionItemCard(
                     }
                 }
 
-                Row {
-                    IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
-                        Icon(
-                            Icons.Rounded.DeleteOutline,
-                            contentDescription = "Excluir",
-                            tint = c.danger,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
-                }
             }
         }
+    }
+}
+
+private sealed class ListEntry {
+    data class Header(
+        val key: String,
+        val label: String,
+        val count: Int,
+        val pendingExpenses: Double,
+        val isOverdue: Boolean,
+        val isToday: Boolean
+    ) : ListEntry()
+
+    data class Item(val tx: Transaction) : ListEntry()
+}
+
+private fun effectiveDueDate(tx: Transaction): LocalDate? {
+    val raw = tx.dueDate?.takeIf { it.isNotBlank() } ?: tx.date
+    return runCatching { LocalDate.parse(raw.take(10)) }.getOrNull()
+}
+
+private fun groupKeyFor(tx: Transaction, today: LocalDate): String {
+    val isPaid = FinanceEngine.normalizeStatus(tx.paidStatus) == "paid"
+    val due = effectiveDueDate(tx)
+    return when {
+        due == null -> "sem-data"
+        !isPaid && FinanceEngine.isOverdueTransaction(tx, today) -> "vencidas"
+        else -> due.toString()
+    }
+}
+
+private fun groupLabelFor(key: String, today: LocalDate): String {
+    return when (key) {
+        "vencidas" -> "Vencidas"
+        "sem-data" -> "Sem data"
+        else -> {
+            val d = LocalDate.parse(key)
+            val weekday = d.dayOfWeek.getDisplayName(DateTextStyle.SHORT, Locale("pt", "BR")).trimEnd('.')
+            val short = "$weekday, %02d/%02d".format(d.dayOfMonth, d.monthValue)
+            when (d) {
+                today -> "Hoje • $short"
+                today.plusDays(1) -> "Amanhã • $short"
+                today.minusDays(1) -> "Ontem • $short"
+                else -> short
+            }
+        }
+    }
+}
+
+private fun buildListEntries(txs: List<Transaction>, grouped: Boolean): List<ListEntry> {
+    if (!grouped) return txs.map { ListEntry.Item(it) }
+    val today = LocalDate.now()
+    val out = mutableListOf<ListEntry>()
+    var i = 0
+    while (i < txs.size) {
+        val key = groupKeyFor(txs[i], today)
+        var j = i
+        while (j < txs.size && groupKeyFor(txs[j], today) == key) j++
+        val chunk = txs.subList(i, j)
+        val pending = chunk.filter {
+            FinanceEngine.normalizeTransactionType(it.type) == "expense" &&
+                FinanceEngine.normalizeStatus(it.paidStatus) != "paid"
+        }.sumOf { it.amount }
+        out += ListEntry.Header(
+            key = key,
+            label = groupLabelFor(key, today),
+            count = chunk.size,
+            pendingExpenses = pending,
+            isOverdue = key == "vencidas",
+            isToday = key == today.toString()
+        )
+        chunk.forEach { out += ListEntry.Item(it) }
+        i = j
+    }
+    return out
+}
+
+@Composable
+private fun GroupHeader(header: ListEntry.Header, hideValues: Boolean) {
+    val c = FsTheme.colors
+    val tint = when {
+        header.isOverdue -> c.danger
+        header.isToday -> c.primary
+        else -> c.textMuted
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp, start = 4.dp, end = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "${header.label}  ·  ${header.count}",
+            color = tint,
+            fontWeight = FontWeight.Bold,
+            fontSize = 12.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        if (header.pendingExpenses > 0.0) {
+            Text(
+                text = "A pagar " + FinanceEngine.formatMaskedCurrency(header.pendingExpenses, hideValues),
+                color = c.textMuted,
+                fontSize = 11.sp,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SwipeableTransactionCard(
+    tx: Transaction,
+    onQuickDelete: () -> Unit,
+    onTogglePaid: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val c = FsTheme.colors
+    val isPaid = FinanceEngine.normalizeStatus(tx.paidStatus) == "paid"
+    val dismissState = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            when (value) {
+                SwipeToDismissBoxValue.EndToStart -> {
+                    onQuickDelete()
+                    true
+                }
+                SwipeToDismissBoxValue.StartToEnd -> {
+                    onTogglePaid()
+                    false
+                }
+                else -> false
+            }
+        }
+    )
+    SwipeToDismissBox(
+        state = dismissState,
+        backgroundContent = {
+            val dir = dismissState.dismissDirection
+            val toRight = dir == SwipeToDismissBoxValue.StartToEnd
+            val toLeft = dir == SwipeToDismissBoxValue.EndToStart
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(
+                        when {
+                            toLeft -> c.danger
+                            toRight -> c.success
+                            else -> Color.Transparent
+                        }
+                    )
+                    .padding(horizontal = 22.dp),
+                contentAlignment = if (toRight) Alignment.CenterStart else Alignment.CenterEnd
+            ) {
+                if (toLeft) {
+                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Excluir", tint = Color.White)
+                } else if (toRight) {
+                    Icon(
+                        if (isPaid) Icons.Rounded.Schedule else Icons.Rounded.CheckCircle,
+                        contentDescription = if (isPaid) "Marcar como pendente" else "Marcar como pago",
+                        tint = Color.White
+                    )
+                }
+            }
+        },
+        content = { content() }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TransactionActionsSheet(
+    tx: Transaction,
+    hideValues: Boolean,
+    onDismiss: () -> Unit,
+    onEdit: () -> Unit,
+    onTogglePaid: () -> Unit,
+    onDuplicate: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val c = FsTheme.colors
+    val isIncome = FinanceEngine.normalizeTransactionType(tx.type) == "income"
+    val isPaid = FinanceEngine.normalizeStatus(tx.paidStatus) == "paid"
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = c.bgCard) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp)
+                .padding(bottom = 24.dp)
+        ) {
+            Text(
+                text = tx.description,
+                color = c.textMain,
+                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = if (hideValues) FinanceEngine.MASKED_MONEY else
+                    "${if (isIncome) "+" else "-"}${FinanceEngine.formatCurrency(tx.amount)}",
+                color = if (isIncome) c.success else c.danger,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 14.sp
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            SheetActionRow(Icons.Rounded.EditNote, "Editar / anexar recibo", c.textMain, onEdit)
+            SheetActionRow(
+                if (isPaid) Icons.Rounded.Schedule else Icons.Rounded.CheckCircle,
+                if (isPaid) "Marcar como pendente" else if (isIncome) "Marcar como recebido" else "Marcar como pago",
+                c.textMain,
+                onTogglePaid
+            )
+            SheetActionRow(Icons.Rounded.ContentCopy, "Duplicar (como pendente)", c.textMain, onDuplicate)
+            SheetActionRow(Icons.Rounded.DeleteOutline, "Excluir…", c.danger, onDelete)
+        }
+    }
+}
+
+@Composable
+private fun SheetActionRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+        Spacer(modifier = Modifier.width(14.dp))
+        Text(label, color = tint, fontSize = 15.sp, fontWeight = FontWeight.Medium)
     }
 }
 
