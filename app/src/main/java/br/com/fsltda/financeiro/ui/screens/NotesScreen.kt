@@ -154,6 +154,12 @@ fun NotesScreen(
             items(filteredNotes, key = { it.id }) { note ->
                 val isEditing = editingId == note.id
                 Surface(
+                    onClick = {
+                        if (!isEditing) {
+                            editingId = note.id
+                            editingText = note.content
+                        }
+                    },
                     color = c.bgCard,
                     border = BorderStroke(1.dp, if (isEditing) c.primary else c.border),
                     shape = RoundedCornerShape(18.dp),
@@ -210,23 +216,10 @@ fun NotesScreen(
                                 Text(
                                     text = FinanceEngine.formatTimestampBR(note.createdAt),
                                     color = c.textMuted,
-                                    fontSize = 11.sp
+                                    fontSize = 11.sp,
+                                    modifier = Modifier.weight(1f)
                                 )
                                 Row {
-                                    IconButton(
-                                        onClick = {
-                                            editingId = note.id
-                                            editingText = note.content
-                                        },
-                                        modifier = Modifier.size(32.dp)
-                                    ) {
-                                        Icon(
-                                            Icons.Rounded.Edit,
-                                            contentDescription = "Editar",
-                                            tint = c.textMuted,
-                                            modifier = Modifier.size(17.dp)
-                                        )
-                                    }
                                     IconButton(
                                         onClick = { notePendingDelete = note },
                                         modifier = Modifier.size(32.dp)

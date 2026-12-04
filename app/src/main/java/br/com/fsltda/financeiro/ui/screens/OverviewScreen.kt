@@ -813,6 +813,11 @@ private fun GoalDepositsBottomSheet(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     contributions.take(8).forEach { ctr ->
                         Surface(
+                            onClick = {
+                                editingId = ctr.id
+                                amountText = ctr.amount.toString()
+                                dateText = ctr.date.take(10)
+                            },
                             color = c.bgInput,
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
@@ -838,16 +843,6 @@ private fun GoalDepositsBottomSheet(
                                     )
                                 }
                                 Row {
-                                    IconButton(
-                                        onClick = {
-                                            editingId = ctr.id
-                                            amountText = ctr.amount.toString()
-                                            dateText = ctr.date.take(10)
-                                        },
-                                        modifier = Modifier.size(32.dp)
-                                    ) {
-                                        Icon(Icons.Rounded.Edit, contentDescription = "Editar", tint = c.primary, modifier = Modifier.size(16.dp))
-                                    }
                                     IconButton(
                                         onClick = { onDeleteContribution(ctr.id) },
                                         modifier = Modifier.size(32.dp)

@@ -1,7 +1,9 @@
 package br.com.fsltda.financeiro.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -111,7 +113,7 @@ fun MonthlyControlScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text("Saldo Livre após Pendências", color = c.textMuted, fontSize = 12.sp)
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
@@ -223,7 +225,10 @@ fun MonthlyControlScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState())
+                ) {
                     FilterChip(
                         selected = state.paydayMode == PaydayMode.ACCOUNTS,
                         onClick = { onPaydayModeChange(PaydayMode.ACCOUNTS) },
@@ -453,15 +458,16 @@ private fun BankAccountRow(
                 color = c.textMain,
                 fontWeight = FontWeight.Bold,
                 fontSize = 13.sp,
-                modifier = Modifier.weight(0.9f)
+                maxLines = 2,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
             if (hideValues) {
                 Text(
                     text = FinanceEngine.MASKED_MONEY,
                     color = c.textMuted,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
-                    modifier = Modifier.weight(1.1f)
+                    fontSize = 13.sp
                 )
             } else {
                 OutlinedTextField(
@@ -471,10 +477,11 @@ private fun BankAccountRow(
                         onBalanceEdited(FinanceEngine.parseAmount(raw))
                     },
                     placeholder = { Text("R$ 0,00", fontSize = 12.sp) },
+                    textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.weight(1.1f)
+                    modifier = Modifier.width(128.dp)
                 )
             }
             if (canRemove) {
@@ -523,7 +530,10 @@ private fun AddAccountDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
                 Text("Ícone:", fontSize = 12.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState())
+                ) {
                     iconChoices.forEach { (remix, _) ->
                         FilterChip(
                             selected = selectedIcon == remix,

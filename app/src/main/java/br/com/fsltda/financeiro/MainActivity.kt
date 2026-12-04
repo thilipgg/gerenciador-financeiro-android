@@ -26,7 +26,16 @@ class MainActivity : FragmentActivity() {
             handleIncomingIntent(intent)
         }
         setContent {
-            MainAppRoot(viewModel = viewModel)
+            // Limita o tamanho de fonte do sistema para evitar quebra de layout em telas pequenas
+            val base = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(
+                    density = base.density,
+                    fontScale = base.fontScale.coerceAtMost(1.15f)
+                )
+            ) {
+                MainAppRoot(viewModel = viewModel)
+            }
         }
     }
 

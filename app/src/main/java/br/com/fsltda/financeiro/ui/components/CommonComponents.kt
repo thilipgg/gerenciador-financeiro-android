@@ -14,7 +14,7 @@ import androidx.compose.material.icons.automirrored.rounded.TrendingDown
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -244,24 +244,39 @@ fun AppTopHeader(
                         contentDescription = "Alertas de vencimento e biometria",
                         onClick = onAndroidSettingsClick
                     )
-                    HeaderIconButton(
-                        icon = Icons.Rounded.Download,
-                        tint = c.textMuted,
-                        contentDescription = "Exportar CSV",
-                        onClick = onExportClick
-                    )
-                    HeaderIconButton(
-                        icon = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                        tint = c.textMuted,
-                        contentDescription = "Alternar tema",
-                        onClick = onThemeToggle
-                    )
-                    HeaderIconButton(
-                        icon = Icons.AutoMirrored.Rounded.Logout,
-                        tint = c.danger,
-                        contentDescription = "Sair",
-                        onClick = onLogoutClick
-                    )
+                    var menuOpen by remember { mutableStateOf(false) }
+                    Box {
+                        HeaderIconButton(
+                            icon = Icons.Rounded.MoreVert,
+                            tint = c.textMain,
+                            contentDescription = "Mais opções",
+                            onClick = { menuOpen = true }
+                        )
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Exportar CSV") },
+                                leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
+                                onClick = { menuOpen = false; onExportClick() }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(if (isDarkTheme) "Tema claro" else "Tema escuro") },
+                                leadingIcon = {
+                                    Icon(
+                                        if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                        contentDescription = null
+                                    )
+                                },
+                                onClick = { menuOpen = false; onThemeToggle() }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Sair", color = c.danger) },
+                                leadingIcon = {
+                                    Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, tint = c.danger)
+                                },
+                                onClick = { menuOpen = false; onLogoutClick() }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -277,7 +292,7 @@ private fun HeaderIconButton(
 ) {
     IconButton(
         onClick = onClick,
-        modifier = Modifier.size(35.dp)
+        modifier = Modifier.size(40.dp)
     ) {
         Icon(
             imageVector = icon,

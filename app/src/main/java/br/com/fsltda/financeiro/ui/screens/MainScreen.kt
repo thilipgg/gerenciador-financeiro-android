@@ -315,7 +315,7 @@ private fun AuthenticatedDashboardShell(
         },
         floatingActionButton = {
             if (state.activeTab == DashboardTab.OVERVIEW || state.activeTab == DashboardTab.TRANSACTIONS) {
-                ExtendedFloatingActionButton(
+                FloatingActionButton(
                     onClick = {
                         editingTransaction = null
                         activeExternalDraft = null
@@ -323,10 +323,11 @@ private fun AuthenticatedDashboardShell(
                     },
                     containerColor = c.primary,
                     contentColor = Color.White,
-                    shape = RoundedCornerShape(16.dp),
-                    icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
-                    text = { Text("Lançar", fontWeight = FontWeight.Bold) }
-                )
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.size(54.dp)
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = "Novo lançamento")
+                }
             }
         },
         bottomBar = {

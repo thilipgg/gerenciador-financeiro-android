@@ -5,6 +5,7 @@ import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -16,6 +17,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -85,11 +87,13 @@ fun TransactionsScreen(
 
         // Busca, Filtros e Replicar Mês
         item {
-            GlassCard(modifier = Modifier.fillMaxWidth(), padding = 14.dp) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = state.searchQuery,
                     onValueChange = onSearchChange,
-                    placeholder = { Text("Buscar descrição ou categoria...") },
+                    placeholder = {
+                        Text("Buscar lançamento...", maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
+                    },
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = c.primary) },
                     trailingIcon = {
                         if (state.searchQuery.isNotEmpty()) {
@@ -99,27 +103,33 @@ fun TransactionsScreen(
                         }
                     },
                     singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
-
-                Spacer(modifier = Modifier.height(10.dp))
 
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     listOf("all" to "Todos", "expense" to "Despesas", "income" to "Receitas").forEach { (k, label) ->
                         FilterChip(
                             selected = state.typeFilter == k,
                             onClick = { onTypeFilterChange(k) },
-                            label = { Text(label, fontSize = 12.sp) }
+                            label = { Text(label, fontSize = 12.sp, maxLines = 1) }
                         )
                     }
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .height(20.dp)
+                            .background(c.border)
+                    )
                     listOf(
-                        "all" to "Qualquer status",
+                        "all" to "Todos status",
                         "pending" to "Pendentes",
                         "paid" to "Pagos",
                         "overdue" to "Vencidos"
@@ -127,54 +137,66 @@ fun TransactionsScreen(
                         FilterChip(
                             selected = state.statusFilter == k,
                             onClick = { onStatusFilterChange(k) },
-                            label = { Text(label, fontSize = 12.sp) }
+                            label = { Text(label, fontSize = 12.sp, maxLines = 1) }
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(6.dp))
-
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Ordenar:", color = c.textMuted, fontSize = 11.sp)
-                        SortField.entries.forEach { field ->
-                            val selected = state.sortField == field
-                            AssistChip(
-                                onClick = { onSortChange(field) },
-                                label = {
-                                    Text(
-                                        text = if (selected) {
-                                            "${field.label} ${if (state.sortAscending) "↑" else "↓"}"
-                                        } else field.label,
-                                        fontSize = 11.sp
-                                    )
-                                }
+                    var sortMenuOpen by remember { mutableStateOf(false) }
+                    Box(modifier = Modifier.weight(1f)) {
+                        OutlinedButton(
+                            onClick = { sortMenuOpen = true },
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(38.dp)
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "${state.sortField.label} ${if (state.sortAscending) "↑" else "↓"}",
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
+                        DropdownMenu(expanded = sortMenuOpen, onDismissRequest = { sortMenuOpen = false }) {
+                            SortField.entries.forEach { field ->
+                                val selected = state.sortField == field
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = if (selected) "${field.label} ${if (state.sortAscending) "↑" else "↓"}" else field.label,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                                        )
+                                    },
+                                    onClick = {
+                                        onSortChange(field)
+                                        sortMenuOpen = false
+                                    }
+                                )
+                            }
+                        }
                     }
-
-                    Spacer(modifier = Modifier.width(6.dp))
 
                     OutlinedButton(
                         onClick = { showReplicateConfirm = true },
                         enabled = monthCount > 0 && !state.isSubmitting,
-                        shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.height(34.dp)
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(38.dp)
                     ) {
-                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Próx. mês", fontSize = 11.sp)
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Replicar mês", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -201,7 +223,7 @@ fun TransactionsScreen(
                             fontSize = 14.sp
                         )
                         Text(
-                            text = "Toque no botão + para registrar uma receita, despesa ou compra parcelada.",
+                            text = "Toque em + para registrar. Toque em um lançamento para editá-lo.",
                             color = c.textMuted,
                             fontSize = 12.sp
                         )
@@ -335,6 +357,7 @@ private fun TransactionItemCard(
     val recurrenceLabel = FinanceEngine.describeRecurrence(tx.recurrence, tx.recurrenceEnd)
 
     Surface(
+        onClick = onEdit,
         shape = RoundedCornerShape(18.dp),
         color = c.bgCard,
         border = BorderStroke(
@@ -363,7 +386,7 @@ private fun TransactionItemCard(
                         }
                     }
                     Spacer(modifier = Modifier.width(10.dp))
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = tx.description,
                             color = c.textMain,
@@ -382,7 +405,9 @@ private fun TransactionItemCard(
                                 }
                             },
                             color = c.textMuted,
-                            fontSize = 11.sp
+                            fontSize = 11.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -397,7 +422,9 @@ private fun TransactionItemCard(
                     },
                     color = if (isIncome) c.success else c.danger,
                     fontWeight = FontWeight.ExtraBold,
-                    fontSize = 15.sp
+                    fontSize = 15.sp,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
 
@@ -509,20 +536,12 @@ private fun TransactionItemCard(
                 }
 
                 Row {
-                    IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
-                        Icon(
-                            Icons.Rounded.Edit,
-                            contentDescription = "Editar",
-                            tint = c.textMuted,
-                            modifier = Modifier.size(17.dp)
-                        )
-                    }
-                    IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
+                    IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
                         Icon(
                             Icons.Rounded.DeleteOutline,
                             contentDescription = "Excluir",
                             tint = c.danger,
-                            modifier = Modifier.size(17.dp)
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                 }
@@ -854,7 +873,7 @@ fun TransactionFormDialog(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Categoria: ${FinanceEngine.categoryEmoji(category)} $category")
+                        Text("Categoria: ${FinanceEngine.categoryEmoji(category)} $category", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     DropdownMenu(expanded = catMenuExpanded, onDismissRequest = { catMenuExpanded = false }) {
                         presetCategories.forEach { opt ->
@@ -934,7 +953,7 @@ fun TransactionFormDialog(
                         ) {
                             Icon(Icons.Rounded.Repeat, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Repetição: $recLabel")
+                            Text("Repetição: $recLabel", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         DropdownMenu(expanded = recMenuExpanded, onDismissRequest = { recMenuExpanded = false }) {
                             FinanceEngine.RECURRENCE_OPTIONS.forEach { (valKey, label) ->
