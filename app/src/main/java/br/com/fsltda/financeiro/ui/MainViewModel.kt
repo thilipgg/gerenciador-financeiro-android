@@ -1,0 +1,822 @@
+package br.com.fsltda.financeiro.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import br.com.fsltda.financeiro.data.FinanceRepository
+import br.com.fsltda.financeiro.domain.FinanceEngine
+import br.com.fsltda.financeiro.model.*
+import br.com.fsltda.financeiro.util.CsvExporter
+import br.com.fsltda.financeiro.util.DueDateNotificationHelper
+import br.com.fsltda.financeiro.util.SoundManager
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.YearMonth
+
+data class ToastBanner(
+    val message: String,
+    val isError: Boolean = false,
+    val id: Long = System.nanoTime()
+)
+
+data class MainUiState(
+    val isBootstrapping: Boolean = true,
+    val isLoading: Boolean = false,
+    val isSubmitting: Boolean = false,
+    val user: AppUser? = null,
+    val isDemoMode: Boolean = false,
+    val isDarkTheme: Boolean = true,
+    val isSoundEnabled: Boolean = true,
+    val avatarUri: String? = null,
+    val notificationsGranted: Boolean = false,
+
+    val activeTab: DashboardTab = DashboardTab.OVERVIEW,
+    val selectedYear: Int = LocalDate.now().year,
+    val selectedMonth: Int = LocalDate.now().monthValue - 1, // 0..11
+
+    val transactions: List<Transaction> = emptyList(),
+    val budgets: List<Budget> = emptyList(),
+    val goals: List<Goal> = emptyList(),
+    val accounts: List<BankAccount> = FinanceEngine.DEFAULT_ACCOUNTS,
+    val notes: List<Note> = emptyList(),
+
+    // Filtros de Lançamentos
+    val searchQuery: String = "",
+    val typeFilter: String = "all", // "all" | "income" | "expense"
+    val statusFilter: String = "all", // "all" | "paid" | "pending" | "overdue"
+    val sortField: SortField = SortField.DUE_DATE,
+    val sortAscending: Boolean = true,
+
+    // Controle Mensal — Pagamento
+    val paydayDay: Int = 5,
+    val paydayMode: PaydayMode = PaydayMode.ACCOUNTS,
+
+    // Modal de Aportes de Meta
+    val activeGoalForDeposits: Goal? = null,
+    val activeGoalContributions: List<GoalContribution> = emptyList(),
+
+    // Anotações
+    val notesSearchQuery: String = "",
+
+    // Feedback
+    val toast: ToastBanner? = null
+)
+
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+
+    val repository = FinanceRepository(application)
+    val soundManager = SoundManager(application)
+
+    private val _uiState = MutableStateFlow(
+        MainUiState(
+            isDarkTheme = repository.isDarkTheme(),
+            isSoundEnabled = repository.isSoundEnabled(),
+            paydayDay = repository.getPaydayDay(),
+            paydayMode = repository.getPaydayMode(),
+            notificationsGranted = DueDateNotificationHelper.hasNotificationPermission(application)
+        )
+    )
+    val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
+
+    private var accountsSaveJob: Job? = null
+
+    init {
+        soundManager.enabled = repository.isSoundEnabled()
+        DueDateNotificationHelper.scheduleDailyWork(application)
+        bootstrapSession()
+    }
+
+    private fun bootstrapSession() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBootstrapping = true) }
+            val savedUser = runCatching { repository.restoreSessionUser() }.getOrNull()
+            if (savedUser != null) {
+                val avatar = repository.getSavedAvatar(savedUser.id)
+                _uiState.update {
+                    it.copy(
+                        isBootstrapping = false,
+                        user = savedUser,
+                        isDemoMode = repository.isDemoMode,
+                        avatarUri = avatar
+                    )
+                }
+                loadAllDashboardData()
+            } else {
+                _uiState.update { it.copy(isBootstrapping = false, user = null) }
+            }
+        }
+    }
+
+    fun refreshNotificationPermissionState() {
+        val granted = DueDateNotificationHelper.hasNotificationPermission(getApplication())
+        _uiState.update { it.copy(notificationsGranted = granted) }
+        if (granted) {
+            DueDateNotificationHelper.checkAndNotifyDueDates(
+                getApplication(),
+                repository,
+                _uiState.value.transactions,
+                force = true
+            )
+        }
+    }
+
+    fun showToast(message: String, isError: Boolean = false) {
+        _uiState.update { it.copy(toast = ToastBanner(message = message, isError = isError)) }
+    }
+
+    fun dismissToast() {
+        _uiState.update { it.copy(toast = null) }
+    }
+
+    // =========================================================
+    // AUTENTICAÇÃO
+    // =========================================================
+
+    fun loginWithEmail(email: String, password: String) {
+        if (email.isBlank() || password.isBlank()) {
+            showToast("Preencha e-mail e senha.", isError = true)
+            return
+        }
+        if (_uiState.value.isSubmitting) return
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSubmitting = true) }
+            try {
+                val user = repository.loginWithEmail(email, password)
+                soundManager.playSuccess()
+                _uiState.update {
+                    it.copy(
+                        isSubmitting = false,
+                        user = user,
+                        isDemoMode = false,
+                        avatarUri = repository.getSavedAvatar(user.id)
+                    )
+                }
+                loadAllDashboardData()
+            } catch (e: Exception) {
+                val msg = e.message?.lowercase().orEmpty()
+                val friendly = if (msg.contains("unable to resolve") || msg.contains("timeout") || msg.contains("network")) {
+                    "Sem conexão com o Supabase. Verifique sua internet."
+                } else {
+                    e.message ?: "E-mail ou senha incorretos."
+                }
+                _uiState.update { it.copy(isSubmitting = false) }
+                showToast(friendly, isError = true)
+            }
+        }
+    }
+
+    fun enterVisitorMode() {
+        val demoUser = repository.enterDemoMode()
+        soundManager.playClick()
+        _uiState.update {
+            it.copy(
+                user = demoUser,
+                isDemoMode = true,
+                avatarUri = repository.getSavedAvatar(demoUser.id)
+            )
+        }
+        loadAllDashboardData()
+        showToast("Modo Visitante ativado com dados locais.")
+    }
+
+    fun logout() {
+        viewModelScope.launch {
+            soundManager.playClick()
+            repository.logout()
+            _uiState.update {
+                it.copy(
+                    user = null,
+                    isDemoMode = false,
+                    transactions = emptyList(),
+                    budgets = emptyList(),
+                    goals = emptyList(),
+                    notes = emptyList(),
+                    activeTab = DashboardTab.OVERVIEW
+                )
+            }
+        }
+    }
+
+    // =========================================================
+    // PREFERÊNCIAS & NAVEGAÇÃO
+    // =========================================================
+
+    fun toggleTheme() {
+        soundManager.playClick()
+        val next = !_uiState.value.isDarkTheme
+        repository.setDarkTheme(next)
+        _uiState.update { it.copy(isDarkTheme = next) }
+    }
+
+    fun toggleSound() {
+        val next = !_uiState.value.isSoundEnabled
+        repository.setSoundEnabled(next)
+        soundManager.enabled = next
+        if (next) soundManager.playClick()
+        _uiState.update { it.copy(isSoundEnabled = next) }
+        showToast(if (next) "Efeitos sonoros ativados." else "Efeitos sonoros silenciados.")
+    }
+
+    fun updateAvatar(uriOrUrl: String?) {
+        val uid = _uiState.value.user?.id
+        repository.setSavedAvatar(uid, uriOrUrl)
+        soundManager.playSuccess()
+        _uiState.update { it.copy(avatarUri = uriOrUrl) }
+        showToast("Foto de perfil atualizada.")
+    }
+
+    fun selectTab(tab: DashboardTab) {
+        if (_uiState.value.activeTab != tab) {
+            soundManager.playClick()
+            _uiState.update { it.copy(activeTab = tab) }
+        }
+    }
+
+    fun changeMonth(offset: Int) {
+        soundManager.playClick()
+        val current = YearMonth.of(_uiState.value.selectedYear, _uiState.value.selectedMonth + 1)
+        val next = current.plusMonths(offset.toLong())
+        val nextY = next.year
+        val nextM0 = next.monthValue - 1
+        _uiState.update { it.copy(selectedYear = nextY, selectedMonth = nextM0) }
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true) }
+            try {
+                val created = repository.materializeRecurrences(nextY, nextM0, null)
+                val tx = if (created.isNotEmpty()) repository.fetchTransactions() else _uiState.value.transactions
+                val budgets = repository.fetchBudgets(FinanceEngine.getMonthKey(nextY, nextM0))
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        transactions = tx,
+                        budgets = budgets
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.update { it.copy(isLoading = false) }
+                showToast("Falha ao atualizar mês: ${e.message}", isError = true)
+            }
+        }
+    }
+
+    fun loadAllDashboardData() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true) }
+            try {
+                val y = _uiState.value.selectedYear
+                val m0 = _uiState.value.selectedMonth
+
+                val lastSeen = repository.getLastMaterializedMonth()
+                val sinceYm = lastSeen?.let {
+                    val parts = it.split("-")
+                    if (parts.size == 2) {
+                        val ly = parts[0].toIntOrNull()
+                        val lm = parts[1].toIntOrNull()
+                        if (ly != null && lm != null) YearMonth.of(ly, lm) else null
+                    } else null
+                } ?: YearMonth.of(y, m0 + 1).minusMonths(1)
+
+                runCatching { repository.materializeRecurrences(y, m0, sinceYm) }
+                val monthKey = FinanceEngine.getMonthKey(y, m0)
+                repository.setLastMaterializedMonth(monthKey)
+
+                val tx = repository.fetchTransactions()
+                val notes = repository.fetchNotes()
+                val budgets = repository.fetchBudgets(monthKey)
+                val goals = repository.fetchGoals()
+                val accounts = repository.fetchAccounts()
+
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        transactions = tx,
+                        notes = notes,
+                        budgets = budgets,
+                        goals = goals,
+                        accounts = accounts
+                    )
+                }
+
+                DueDateNotificationHelper.checkAndNotifyDueDates(getApplication(), repository, tx)
+            } catch (e: Exception) {
+                _uiState.update { it.copy(isLoading = false) }
+                showToast("Não foi possível carregar os dados: ${e.message}", isError = true)
+            }
+        }
+    }
+
+    // =========================================================
+    // FILTROS E ORDENAÇÃO DE LANÇAMENTOS
+    // =========================================================
+
+    fun setSearchQuery(q: String) {
+        _uiState.update { it.copy(searchQuery = q) }
+    }
+
+    fun setTypeFilter(type: String) {
+        soundManager.playClick()
+        _uiState.update { it.copy(typeFilter = type) }
+    }
+
+    fun setStatusFilter(status: String) {
+        soundManager.playClick()
+        _uiState.update { it.copy(statusFilter = status) }
+    }
+
+    fun setSorting(field: SortField) {
+        soundManager.playClick()
+        _uiState.update { state ->
+            if (state.sortField == field) {
+                state.copy(sortAscending = !state.sortAscending)
+            } else {
+                state.copy(sortField = field, sortAscending = true)
+            }
+        }
+    }
+
+    fun filteredMonthTransactions(state: MainUiState = _uiState.value): List<Transaction> {
+        val monthTx = state.transactions.filter {
+            FinanceEngine.isTransactionInMonth(it, state.selectedYear, state.selectedMonth)
+        }
+        val q = state.searchQuery.trim().lowercase(FinanceEngine.LOCALE_PT_BR)
+        val filtered = monthTx.filter { tx ->
+            val matchQuery = q.isEmpty() ||
+                tx.description.lowercase(FinanceEngine.LOCALE_PT_BR).contains(q) ||
+                tx.category.lowercase(FinanceEngine.LOCALE_PT_BR).contains(q)
+
+            val normType = FinanceEngine.normalizeTransactionType(tx.type)
+            val matchType = state.typeFilter == "all" || normType == state.typeFilter
+
+            val normStatus = FinanceEngine.normalizeStatus(tx.paidStatus)
+            val isOverdue = FinanceEngine.isOverdueTransaction(tx)
+            val matchStatus = when (state.statusFilter) {
+                "paid" -> normStatus == "paid"
+                "pending" -> normStatus == "pending"
+                "overdue" -> isOverdue
+                else -> true
+            }
+
+            matchQuery && matchType && matchStatus
+        }
+
+        val comparator = Comparator<Transaction> { a, b ->
+            val cmp = when (state.sortField) {
+                SortField.AMOUNT -> a.amount.compareTo(b.amount)
+                SortField.DATE -> a.date.compareTo(b.date)
+                SortField.DUE_DATE -> {
+                    val da = a.dueDate?.takeIf { it.isNotBlank() } ?: "9999-12-31"
+                    val db = b.dueDate?.takeIf { it.isNotBlank() } ?: "9999-12-31"
+                    val primary = da.compareTo(db)
+                    if (primary != 0) primary else a.date.compareTo(b.date)
+                }
+                SortField.DESCRIPTION -> a.description.lowercase(FinanceEngine.LOCALE_PT_BR)
+                    .compareTo(b.description.lowercase(FinanceEngine.LOCALE_PT_BR))
+            }
+            if (state.sortAscending) cmp else -cmp
+        }
+
+        return filtered.sortedWith(comparator)
+    }
+
+    // =========================================================
+    // CRUD DE LANÇAMENTOS
+    // =========================================================
+
+    fun saveTransaction(editId: String?, input: TransactionInput, onComplete: () -> Unit) {
+        if (input.description.isBlank() || input.amount <= 0.0) {
+            showToast("Preencha descrição e valor maior que zero.", isError = true)
+            return
+        }
+        if (_uiState.value.isSubmitting) return
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSubmitting = true) }
+            try {
+                if (!editId.isNullOrBlank()) {
+                    repository.updateTransaction(editId, input)
+                    showToast("Transação atualizada!")
+                } else {
+                    repository.insertTransaction(input)
+                    showToast("Lançamento realizado!")
+                }
+                soundManager.playSuccess()
+                val y = _uiState.value.selectedYear
+                val m0 = _uiState.value.selectedMonth
+                runCatching { repository.materializeRecurrences(y, m0, null) }
+                val fresh = repository.fetchTransactions()
+                _uiState.update { it.copy(isSubmitting = false, transactions = fresh) }
+                onComplete()
+            } catch (e: Exception) {
+                _uiState.update { it.copy(isSubmitting = false) }
+                showToast("Erro ao salvar: ${e.message}", isError = true)
+            }
+        }
+    }
+
+    fun togglePaidStatus(tx: Transaction) {
+        viewModelScope.launch {
+            try {
+                val updated = repository.toggleTransactionPaidStatus(tx)
+                soundManager.playClick()
+                if (updated != null) {
+                    _uiState.update { state ->
+                        state.copy(
+                            transactions = state.transactions.map { if (it.id == tx.id) updated else it }
+                        )
+                    }
+                } else {
+                    _uiState.update { it.copy(transactions = repository.fetchTransactions()) }
+                }
+            } catch (e: Exception) {
+                showToast("Erro ao alterar status: ${e.message}", isError = true)
+            }
+        }
+    }
+
+    fun deleteTransaction(tx: Transaction, deleteFutureRecurrences: Boolean) {
+        viewModelScope.launch {
+            try {
+                if (deleteFutureRecurrences) {
+                    repository.removeTransactionAndFuture(tx)
+                } else {
+                    repository.removeTransaction(tx.id)
+                }
+                soundManager.playDelete()
+                val fresh = repository.fetchTransactions()
+                _uiState.update { it.copy(transactions = fresh) }
+                showToast("Lançamento excluído.")
+            } catch (e: Exception) {
+                showToast("Erro ao excluir: ${e.message}", isError = true)
+            }
+        }
+    }
+
+    fun replicateCurrentMonthToNext() {
+        val state = _uiState.value
+        val monthTx = state.transactions.filter {
+            FinanceEngine.isTransactionInMonth(it, state.selectedYear, state.selectedMonth)
+        }
+        if (monthTx.isEmpty()) {
+            showToast("Não há lançamentos neste mês para replicar.", isError = true)
+            return
+        }
+        if (state.isSubmitting) return
+
+        val nextYm = YearMonth.of(state.selectedYear, state.selectedMonth + 1).plusMonths(1)
+        val targetY = nextYm.year
+        val targetM0 = nextYm.monthValue - 1
+        val targetMonthName = FinanceEngine.FULL_MONTHS_PT[targetM0]
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSubmitting = true) }
+            try {
+                repository.replicateTransactionsToNextMonth(monthTx, targetY, targetM0)
+                soundManager.playSuccess()
+                val fresh = repository.fetchTransactions()
+                _uiState.update { it.copy(isSubmitting = false, transactions = fresh) }
+                showToast("Lançamentos replicados em $targetMonthName/$targetY!")
+            } catch (e: Exception) {
+                _uiState.update { it.copy(isSubmitting = false) }
+                showToast("Erro ao replicar: ${e.message}", isError = true)
+            }
+        }
+    }
+
+    // =========================================================
+    // ORÇAMENTOS
+    // =========================================================
+
+    fun saveBudget(category: String, amount: Double, onComplete: () -> Unit) {
+        if (category.isBlank() || amount <= 0.0) {
+            showToast("Informe categoria e limite maior que zero.", isError = true)
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val mk = FinanceEngine.getMonthKey(_uiState.value.selectedYear, _uiState.value.selectedMonth)
+                repository.upsertBudget(category, amount, mk)
+                soundManager.playSuccess()
+                val budgets = repository.fetchBudgets(mk)
+                _uiState.update { it.copy(budgets = budgets) }
+                showToast("Orçamento salvo.")
+                onComplete()
+            } catch (e: Exception) {
+                showToast("Erro ao salvar orçamento: ${e.message}", isError = true)
+            }
+        }
+    }
+
+    fun deleteBudget(id: String) {
+        viewModelScope.launch {
+            try {
+                repository.removeBudget(id)
+                soundManager.playDelete()
+                val mk = FinanceEngine.getMonthKey(_uiState.value.selectedYear, _uiState.value.selectedMonth)
+                _uiState.update { it.copy(budgets = repository.fetchBudgets(mk)) }
+                showToast("Orçamento removido.")
+            } catch (e: Exception) {
+                showToast("Erro ao remover orçamento: ${e.message}", isError = true)
+            }
+        }
+    }
+
+    // =========================================================
+    // METAS E APORTES
+    // =========================================================
+
+    fun createGoal(name: String, target: Double, initial: Double, deadline: String?, onComplete: () -> Unit) {
+        if (name.isBlank() || target <= 0.0) {
+            showToast("Informe nome e valor alvo da meta.", isError = true)
+            return
+        }
+        viewModelScope.launch {
+            try {
+                repository.insertGoal(name, target, initial, deadline)
+                soundManager.playSuccess()
+                _uiState.update { it.copy(goals = repository.fetchGoals()) }
+                showToast("Meta criada!")
+                onComplete()
+            } catch (e: Exception) {
+                showToast("Erro ao criar meta: ${e.message}", isError = true)
+            }
+        }
+    }
+
+    fun deleteGoal(id: String) {
+        viewModelScope.launch {
+            try {
+                repository.removeGoal(id)
+                soundManager.playDelete()
+                _uiState.update {
+                    it.copy(
+                        goals = repository.fetchGoals(),
+                        activeGoalForDeposits = if (it.activeGoalForDeposits?.id == id) null else it.activeGoalForDeposits
+                    )
+                }
+                showToast("Meta removida.")
+            } catch (e: Exception) {
+                showToast("Erro ao remover meta: ${e.message}", isError = true)
+            }
+        }
+    }
+
+    fun openGoalDeposits(goal: Goal) {
+        soundManager.playClick()
+        _uiState.update { it.copy(activeGoalForDeposits = goal, activeGoalContributions = emptyList()) }
+        viewModelScope.launch {
+            runCatching { repository.fetchGoalContributions(goal.id) }
+                .onSuccess { list ->
+                    _uiState.update { it.copy(activeGoalContributions = list) }
+                }
+        }
+    }
+
+    fun closeGoalDeposits() {
+        _uiState.update { it.copy(activeGoalForDeposits = null, activeGoalContributions = emptyList()) }
+    }
+
+    fun saveGoalContribution(editId: String?, amount: Double, date: String) {
+        val goal = _uiState.value.activeGoalForDeposits ?: return
+        if (amount <= 0.0 || date.isBlank()) {
+            showToast("Informe valor e data válidos.", isError = true)
+            return
+        }
+        viewModelScope.launch {
+            try {
+                if (!editId.isNullOrBlank()) {
+                    repository.updateGoalContribution(editId, amount, date)
+                    showToast("Aporte atualizado!")
+                } else {
+                    repository.insertGoalContribution(goal.id, amount, date)
+                    showToast("Aporte registrado!")
+                }
+                soundManager.playSuccess()
+                repository.recalculateGoalTotal(goal.id)
+                val goals = repository.fetchGoals()
+                val contribs = repository.fetchGoalContributions(goal.id)
+                val updatedGoal = goals.find { it.id == goal.id }
+                _uiState.update {
+                    it.copy(
+                        goals = goals,
+                        activeGoalForDeposits = updatedGoal,
+                        activeGoalContributions = contribs
+                    )
+                }
+            } catch (e: Exception) {
+                showToast("Erro ao salvar aporte: ${e.message}", isError = true)
+            }
+        }
+    }
+
+    fun deleteGoalContribution(contributionId: String) {
+        val goal = _uiState.value.activeGoalForDeposits ?: return
+        viewModelScope.launch {
+            try {
+                repository.removeGoalContribution(contributionId)
+                soundManager.playDelete()
+                repository.recalculateGoalTotal(goal.id)
+                val goals = repository.fetchGoals()
+                val contribs = repository.fetchGoalContributions(goal.id)
+                val updatedGoal = goals.find { it.id == goal.id }
+                _uiState.update {
+                    it.copy(
+                        goals = goals,
+                        activeGoalForDeposits = updatedGoal,
+                        activeGoalContributions = contribs
+                    )
+                }
+                showToast("Aporte excluído.")
+            } catch (e: Exception) {
+                showToast("Erro ao excluir aporte: ${e.message}", isError = true)
+            }
+        }
+    }
+
+    // =========================================================
+    // CONTAS BANCÁRIAS E LIMITE ATÉ O PAGAMENTO
+    // =========================================================
+
+    fun updateAccountBalance(accountId: String, newBalance: Double) {
+        val next = _uiState.value.accounts.map {
+            if (it.id == accountId) it.copy(balance = newBalance) else it
+        }
+        _uiState.update { it.copy(accounts = next) }
+
+        accountsSaveJob?.cancel()
+        accountsSaveJob = viewModelScope.launch {
+            delay(450)
+            runCatching { repository.saveAccounts(next) }
+        }
+    }
+
+    fun addAccount(name: String, icon: String, balance: Double, onComplete: () -> Unit) {
+        val cleanName = name.trim().uppercase(FinanceEngine.LOCALE_PT_BR)
+        if (cleanName.isEmpty()) {
+            showToast("Informe o nome da conta.", isError = true)
+            return
+        }
+        viewModelScope.launch {
+            val next = _uiState.value.accounts + BankAccount(
+                id = "acc-${System.currentTimeMillis()}",
+                name = cleanName,
+                icon = icon,
+                balance = balance
+            )
+            val saved = repository.saveAccounts(next)
+            soundManager.playSuccess()
+            _uiState.update { it.copy(accounts = saved) }
+            showToast("Conta \"$cleanName\" adicionada.")
+            onComplete()
+        }
+    }
+
+    fun removeAccount(accountId: String) {
+        val current = _uiState.value.accounts
+        if (current.size <= 1) {
+            showToast("Mantenha pelo menos uma conta cadastrada.", isError = true)
+            return
+        }
+        viewModelScope.launch {
+            val next = current.filterNot { it.id == accountId }
+            val saved = repository.saveAccounts(next)
+            soundManager.playDelete()
+            _uiState.update { it.copy(accounts = saved) }
+            showToast("Conta removida.")
+        }
+    }
+
+    fun updatePaydayDay(day: Int) {
+        val safe = day.coerceIn(1, 28)
+        repository.setPaydayDay(safe)
+        soundManager.playClick()
+        _uiState.update { it.copy(paydayDay = safe) }
+    }
+
+    fun updatePaydayMode(mode: PaydayMode) {
+        repository.setPaydayMode(mode)
+        soundManager.playClick()
+        _uiState.update { it.copy(paydayMode = mode) }
+    }
+
+    // =========================================================
+    // ANOTAÇÕES
+    // =========================================================
+
+    fun setNotesSearchQuery(q: String) {
+        _uiState.update { it.copy(notesSearchQuery = q) }
+    }
+
+    fun addNote(content: String, onComplete: () -> Unit) {
+        if (content.isBlank()) {
+            showToast("Digite uma anotação antes de salvar.", isError = true)
+            return
+        }
+        viewModelScope.launch {
+            try {
+                repository.insertNote(content)
+                soundManager.playSuccess()
+                _uiState.update { it.copy(notes = repository.fetchNotes()) }
+                showToast("Anotação salva!")
+                onComplete()
+            } catch (e: Exception) {
+                showToast("Erro ao salvar nota: ${e.message}", isError = true)
+            }
+        }
+    }
+
+    fun editNote(id: String, content: String, onComplete: () -> Unit) {
+        if (content.isBlank()) {
+            showToast("A anotação não pode ficar vazia.", isError = true)
+            return
+        }
+        viewModelScope.launch {
+            try {
+                repository.updateNote(id, content)
+                soundManager.playSuccess()
+                _uiState.update { it.copy(notes = repository.fetchNotes()) }
+                showToast("Anotação atualizada!")
+                onComplete()
+            } catch (e: Exception) {
+                showToast("Erro ao atualizar nota: ${e.message}", isError = true)
+            }
+        }
+    }
+
+    fun deleteNote(id: String) {
+        viewModelScope.launch {
+            try {
+                repository.removeNote(id)
+                soundManager.playDelete()
+                _uiState.update { it.copy(notes = repository.fetchNotes()) }
+                showToast("Anotação excluída.")
+            } catch (e: Exception) {
+                showToast("Erro ao excluir nota: ${e.message}", isError = true)
+            }
+        }
+    }
+
+    // =========================================================
+    // EXPORTAÇÃO CSV
+    // =========================================================
+
+    fun exportMonthCsv() {
+        val state = _uiState.value
+        val list = state.transactions.filter {
+            FinanceEngine.isTransactionInMonth(it, state.selectedYear, state.selectedMonth)
+        }
+        if (list.isEmpty()) {
+            showToast("Não há lançamentos no mês selecionado.", isError = true)
+            return
+        }
+        val mk = FinanceEngine.getMonthKey(state.selectedYear, state.selectedMonth)
+        val csv = FinanceEngine.buildTransactionsCSV(list)
+        if (CsvExporter.shareCsvFile(getApplication(), "fs-ltda-transacoes-$mk.csv", csv)) {
+            soundManager.playSuccess()
+        } else {
+            showToast("Não foi possível exportar o arquivo CSV.", isError = true)
+        }
+    }
+
+    fun exportAllTransactionsCsv() {
+        val list = _uiState.value.transactions
+        if (list.isEmpty()) {
+            showToast("Nada para exportar.", isError = true)
+            return
+        }
+        val csv = FinanceEngine.buildTransactionsCSV(list)
+        val today = FinanceEngine.formatDateISO()
+        if (CsvExporter.shareCsvFile(getApplication(), "fs-ltda-transacoes-completo-$today.csv", csv)) {
+            soundManager.playSuccess()
+        } else {
+            showToast("Não foi possível exportar o arquivo CSV.", isError = true)
+        }
+    }
+
+    fun exportNotesCsv() {
+        val list = _uiState.value.notes
+        if (list.isEmpty()) {
+            showToast("Não há anotações para exportar.", isError = true)
+            return
+        }
+        val csv = FinanceEngine.buildNotesCSV(list)
+        val today = FinanceEngine.formatDateISO()
+        if (CsvExporter.shareCsvFile(getApplication(), "fs-ltda-notas-$today.csv", csv)) {
+            soundManager.playSuccess()
+        } else {
+            showToast("Não foi possível exportar as anotações.", isError = true)
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        soundManager.release()
+    }
+}

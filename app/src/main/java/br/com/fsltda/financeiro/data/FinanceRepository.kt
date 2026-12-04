@@ -1,0 +1,1491 @@
+package br.com.fsltda.financeiro.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import br.com.fsltda.financeiro.BuildConfig
+import br.com.fsltda.financeiro.domain.*
+import br.com.fsltda.financeiro.model.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.*
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
+import java.net.URLEncoder
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+
+class ApiException(message: String, val statusCode: Int = 0) : IOException(message)
+
+class FinanceRepository(context: Context) {
+
+    private val prefs: SharedPreferences =
+        context.applicationContext.getSharedPreferences("fs_ltda_prefs", Context.MODE_PRIVATE)
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+        encodeDefaults = true
+        explicitNulls = false
+    }
+
+    private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+
+    // HTTP/1.1 evita falhas de stream HTTP/2 em proxies/redes móveis com PostgREST
+    private val httpClient: OkHttpClient = OkHttpClient.Builder()
+        .protocols(listOf(Protocol.HTTP_1_1))
+        .retryOnConnectionFailure(true)
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
+        .writeTimeout(25, TimeUnit.SECONDS)
+        .build()
+
+    private val baseUrl: String = BuildConfig.SUPABASE_URL.trimEnd('/')
+    private val anonKey: String = BuildConfig.SUPABASE_ANON_KEY
+
+    private val authMutex = Mutex()
+    private val demoMutex = Mutex()
+
+    @Volatile
+    var isDemoMode: Boolean = prefs.getBoolean(KEY_DEMO_MODE, false)
+        private set
+
+    fun setDemoModeEnabled(enabled: Boolean) {
+        isDemoMode = enabled
+        prefs.edit().putBoolean(KEY_DEMO_MODE, enabled).apply()
+    }
+
+    // =========================================================
+    // PREFERÊNCIAS DO USUÁRIO (Tema, Som, Pagamento, Avatar)
+    // =========================================================
+
+    fun isDarkTheme(): Boolean = prefs.getBoolean(KEY_DARK_THEME, true)
+
+    fun setDarkTheme(dark: Boolean) {
+        prefs.edit().putBoolean(KEY_DARK_THEME, dark).apply()
+    }
+
+    fun isSoundEnabled(): Boolean = prefs.getBoolean(KEY_SOUND_ENABLED, true)
+
+    fun setSoundEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SOUND_ENABLED, enabled).apply()
+    }
+
+    fun getPaydayDay(): Int = prefs.getInt(KEY_PAYDAY_DAY, 5).coerceIn(1, 28)
+
+    fun setPaydayDay(day: Int) {
+        prefs.edit().putInt(KEY_PAYDAY_DAY, day.coerceIn(1, 28)).apply()
+    }
+
+    fun getPaydayMode(): PaydayMode =
+        PaydayMode.fromStorage(prefs.getString(KEY_PAYDAY_MODE, PaydayMode.ACCOUNTS.storageValue))
+
+    fun setPaydayMode(mode: PaydayMode) {
+        prefs.edit().putString(KEY_PAYDAY_MODE, mode.storageValue).apply()
+    }
+
+    fun getSavedAvatar(userId: String?): String? {
+        val key = if (!userId.isNullOrBlank()) "vaulta-avatar-$userId" else "vaulta-avatar-guest"
+        return prefs.getString(key, null)
+    }
+
+    fun setSavedAvatar(userId: String?, uriOrUrl: String?) {
+        val key = if (!userId.isNullOrBlank()) "vaulta-avatar-$userId" else "vaulta-avatar-guest"
+        if (uriOrUrl.isNullOrBlank()) {
+            prefs.edit().remove(key).apply()
+        } else {
+            prefs.edit().putString(key, uriOrUrl).apply()
+        }
+    }
+
+    fun getLastMaterializedMonth(): String? {
+        val key = if (isDemoMode) "vaulta-last-materialized-demo" else "vaulta-last-materialized"
+        return prefs.getString(key, null)
+    }
+
+    fun setLastMaterializedMonth(monthKey: String) {
+        val key = if (isDemoMode) "vaulta-last-materialized-demo" else "vaulta-last-materialized"
+        prefs.edit().putString(key, monthKey).apply()
+    }
+
+    fun getLastNotificationDate(): String? = prefs.getString(KEY_LAST_NOTIFICATION_DATE, null)
+
+    fun setLastNotificationDate(isoDate: String) {
+        prefs.edit().putString(KEY_LAST_NOTIFICATION_DATE, isoDate).apply()
+    }
+
+    // =========================================================
+    // MODO VISITANTE (DEMO LOCAL — Idêntico a db.js)
+    // =========================================================
+
+    private fun generateLocalId(prefix: String): String =
+        "$prefix-${UUID.randomUUID()}"
+
+    private fun createInitialDemoStore(): DemoStoreData {
+        val today = LocalDate.now()
+        val curYm = YearMonth.from(today)
+        val prevYm = curYm.minusMonths(1)
+
+        val curY = curYm.year
+        val curM0 = curYm.monthValue - 1
+        val prevY = prevYm.year
+        val prevM0 = prevYm.monthValue - 1
+
+        val curMK = FinanceEngine.getMonthKey(curY, curM0)
+        fun clampCur(d: Int) = "%s-%02d".format(curMK, FinanceEngine.clampDayToMonth(curY, curM0, d))
+        fun clampPrev(d: Int) =
+            "%s-%02d".format(
+                FinanceEngine.getMonthKey(prevY, prevM0),
+                FinanceEngine.clampDayToMonth(prevY, prevM0, d)
+            )
+
+        val deadline = today.plusMonths(6).withDayOfMonth(15)
+        val goalId = generateLocalId("goal")
+        val nowIso = Instant.now().toString()
+
+        return DemoStoreData(
+            transactions = listOf(
+                Transaction(
+                    id = generateLocalId("tx"),
+                    description = "Salário Mensal",
+                    amount = 6500.0,
+                    type = "income",
+                    category = "Salário",
+                    date = clampPrev(5),
+                    dueDate = clampPrev(5),
+                    paidStatus = "paid",
+                    recurrence = "monthly",
+                    createdAt = nowIso
+                ),
+                Transaction(
+                    id = generateLocalId("tx"),
+                    description = "Aluguel",
+                    amount = 1950.0,
+                    type = "expense",
+                    category = "Moradia",
+                    date = clampPrev(10),
+                    dueDate = clampPrev(10),
+                    paidStatus = "paid",
+                    recurrence = "monthly",
+                    createdAt = nowIso
+                ),
+                Transaction(
+                    id = generateLocalId("tx"),
+                    description = "Supermercado do Mês",
+                    amount = 820.50,
+                    type = "expense",
+                    category = "Alimentação",
+                    date = clampCur(8),
+                    dueDate = clampCur(8),
+                    paidStatus = "paid",
+                    createdAt = nowIso
+                ),
+                Transaction(
+                    id = generateLocalId("tx"),
+                    description = "Conta de Energia",
+                    amount = 245.90,
+                    type = "expense",
+                    category = "Moradia",
+                    date = clampCur(22),
+                    dueDate = clampCur(22),
+                    paidStatus = "pending",
+                    createdAt = nowIso
+                ),
+                Transaction(
+                    id = generateLocalId("tx"),
+                    description = "Transporte e Combustível",
+                    amount = 380.0,
+                    type = "expense",
+                    category = "Transporte",
+                    date = clampCur(12),
+                    dueDate = clampCur(12),
+                    paidStatus = "paid",
+                    createdAt = nowIso
+                ),
+                Transaction(
+                    id = generateLocalId("tx"),
+                    description = "Cinema e Jantar",
+                    amount = 210.0,
+                    type = "expense",
+                    category = "Lazer",
+                    date = clampCur(15),
+                    dueDate = clampCur(15),
+                    paidStatus = "paid",
+                    createdAt = nowIso
+                )
+            ),
+            notes = listOf(
+                Note(
+                    id = generateLocalId("note"),
+                    content = "Modo visitante ativo: suas alterações ficam salvas neste aparelho para você testar todos os recursos.",
+                    createdAt = nowIso
+                )
+            ),
+            budgets = listOf(
+                Budget(id = generateLocalId("bgt"), category = "Alimentação", amount = 1200.0, month = curMK),
+                Budget(id = generateLocalId("bgt"), category = "Moradia", amount = 2500.0, month = curMK),
+                Budget(id = generateLocalId("bgt"), category = "Lazer", amount = 400.0, month = curMK)
+            ),
+            goals = listOf(
+                Goal(
+                    id = goalId,
+                    name = "Reserva de Emergência",
+                    targetAmount = 15000.0,
+                    currentAmount = 5500.0,
+                    deadline = FinanceEngine.formatDateISO(deadline),
+                    createdAt = nowIso
+                )
+            ),
+            goalContributions = listOf(
+                GoalContribution(id = generateLocalId("ctr"), goalId = goalId, amount = 3500.0, date = clampPrev(15)),
+                GoalContribution(id = generateLocalId("ctr"), goalId = goalId, amount = 2000.0, date = clampCur(5))
+            ),
+            accounts = FinanceEngine.DEFAULT_ACCOUNTS.map { acc ->
+                when (acc.id) {
+                    "nubank" -> acc.copy(balance = 2850.0)
+                    "itau" -> acc.copy(balance = 1420.0)
+                    "carteira" -> acc.copy(balance = 230.0)
+                    else -> acc
+                }
+            }
+        )
+    }
+
+    private fun readDemoStoreUnlocked(): DemoStoreData {
+        val raw = prefs.getString(KEY_DEMO_STORE, null)
+        if (!raw.isNullOrBlank()) {
+            runCatching {
+                val parsed = json.decodeFromString<DemoStoreData>(raw)
+                return if (parsed.accounts.isEmpty()) {
+                    parsed.copy(accounts = FinanceEngine.DEFAULT_ACCOUNTS)
+                } else {
+                    parsed
+                }
+            }
+        }
+        val seed = createInitialDemoStore()
+        writeDemoStoreUnlocked(seed)
+        return seed
+    }
+
+    private fun writeDemoStoreUnlocked(store: DemoStoreData) {
+        prefs.edit().putString(KEY_DEMO_STORE, json.encodeToString(store)).apply()
+    }
+
+    // =========================================================
+    // AUTENTICAÇÃO SUPABASE
+    // =========================================================
+
+    private fun readStoredSession(): AuthSession? {
+        val raw = prefs.getString(KEY_AUTH_SESSION, null) ?: return null
+        return runCatching { json.decodeFromString<AuthSession>(raw) }.getOrNull()
+    }
+
+    private fun saveSession(session: AuthSession?) {
+        if (session == null) {
+            prefs.edit().remove(KEY_AUTH_SESSION).apply()
+        } else {
+            prefs.edit().putString(KEY_AUTH_SESSION, json.encodeToString(session)).apply()
+        }
+    }
+
+    suspend fun loginWithEmail(email: String, password: String): AppUser = withContext(Dispatchers.IO) {
+        setDemoModeEnabled(false)
+        val bodyJson = buildJsonObject {
+            put("email", email.trim())
+            put("password", password)
+        }.toString()
+
+        val req = Request.Builder()
+            .url("$baseUrl/auth/v1/token?grant_type=password")
+            .addHeader("apikey", anonKey)
+            .addHeader("Content-Type", "application/json")
+            .post(bodyJson.toRequestBody(jsonMediaType))
+            .build()
+
+        httpClient.newCall(req).execute().use { resp ->
+            val respBody = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) {
+                throw ApiException(parseSupabaseError(respBody, "E-mail ou senha incorretos."), resp.code)
+            }
+            val session = json.decodeFromString<AuthSession>(respBody)
+            saveSession(session)
+            session.user
+        }
+    }
+
+    fun enterDemoMode(): AppUser {
+        setDemoModeEnabled(true)
+        return AppUser(
+            id = "demo-user",
+            email = "demo@demo.com",
+            userMetadata = UserMetadata(fullName = "Visitante")
+        )
+    }
+
+    suspend fun restoreSessionUser(): AppUser? = withContext(Dispatchers.IO) {
+        if (isDemoMode) {
+            return@withContext enterDemoMode()
+        }
+        val session = getValidSessionOrNull() ?: return@withContext null
+        // Atualiza user_metadata (ex.: contas sincronizadas na web) quando houver internet
+        runCatching { fetchRemoteAuthUser(session.accessToken) }
+            .onSuccess { freshUser ->
+                saveSession(session.copy(user = freshUser))
+                return@withContext freshUser
+            }
+        session.user
+    }
+
+    suspend fun logout() = withContext(Dispatchers.IO) {
+        if (isDemoMode) {
+            setDemoModeEnabled(false)
+            return@withContext
+        }
+        val session = readStoredSession()
+        saveSession(null)
+        if (session != null) {
+            runCatching {
+                val req = Request.Builder()
+                    .url("$baseUrl/auth/v1/logout")
+                    .addHeader("apikey", anonKey)
+                    .addHeader("Authorization", "Bearer ${session.accessToken}")
+                    .post("{}".toRequestBody(jsonMediaType))
+                    .build()
+                httpClient.newCall(req).execute().close()
+            }
+        }
+    }
+
+    private suspend fun getValidSessionOrNull(forceRefresh: Boolean = false): AuthSession? =
+        authMutex.withLock {
+            val current = readStoredSession() ?: return@withLock null
+            val nowSec = Instant.now().epochSecond
+            val needsRefresh = forceRefresh ||
+                (current.expiresAt != null && nowSec >= current.expiresAt - 90)
+
+            if (!needsRefresh || current.refreshToken.isBlank()) {
+                return@withLock current
+            }
+
+            runCatching {
+                val payload = buildJsonObject {
+                    put("refresh_token", current.refreshToken)
+                }.toString()
+                val req = Request.Builder()
+                    .url("$baseUrl/auth/v1/token?grant_type=refresh_token")
+                    .addHeader("apikey", anonKey)
+                    .addHeader("Content-Type", "application/json")
+                    .post(payload.toRequestBody(jsonMediaType))
+                    .build()
+
+                httpClient.newCall(req).execute().use { resp ->
+                    val body = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        if (resp.code in listOf(400, 401, 403)) {
+                            saveSession(null)
+                            return@use null
+                        }
+                        return@use current
+                    }
+                    val refreshed = json.decodeFromString<AuthSession>(body)
+                    saveSession(refreshed)
+                    refreshed
+                }
+            }.getOrElse { current }
+        }
+
+    private fun fetchRemoteAuthUser(accessToken: String): AppUser {
+        val req = Request.Builder()
+            .url("$baseUrl/auth/v1/user")
+            .addHeader("apikey", anonKey)
+            .addHeader("Authorization", "Bearer $accessToken")
+            .get()
+            .build()
+
+        httpClient.newCall(req).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) {
+                throw ApiException(parseSupabaseError(body, "Sessão expirada"), resp.code)
+            }
+            return json.decodeFromString<AppUser>(body)
+        }
+    }
+
+    private suspend fun requireSession(): AuthSession =
+        getValidSessionOrNull() ?: throw ApiException("Usuário não autenticado.", 401)
+
+    private suspend fun executeAuthenticatedRequest(
+        buildRequest: (AuthSession) -> Request
+    ): String {
+        var session = requireSession()
+        httpClient.newCall(buildRequest(session)).execute().use { firstResp ->
+            val firstBody = firstResp.body?.string().orEmpty()
+            if (firstResp.isSuccessful) return firstBody
+
+            if (firstResp.code == 401 && session.refreshToken.isNotBlank()) {
+                session = getValidSessionOrNull(forceRefresh = true)
+                    ?: throw ApiException("Sessão expirada. Faça login novamente.", 401)
+                httpClient.newCall(buildRequest(session)).execute().use { retryResp ->
+                    val retryBody = retryResp.body?.string().orEmpty()
+                    if (retryResp.isSuccessful) return retryBody
+                    throw ApiException(parseSupabaseError(retryBody, "Erro na requisição."), retryResp.code)
+                }
+            }
+
+            throw ApiException(parseSupabaseError(firstBody, "Erro ao comunicar com o servidor."), firstResp.code)
+        }
+    }
+
+    private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
+
+    private fun parseSupabaseError(rawBody: String, fallback: String): String {
+        if (rawBody.isBlank()) return fallback
+        return runCatching {
+            val obj = json.parseToJsonElement(rawBody).jsonObject
+            obj["msg"]?.jsonPrimitive?.contentOrNull
+                ?: obj["error_description"]?.jsonPrimitive?.contentOrNull
+                ?: obj["message"]?.jsonPrimitive?.contentOrNull
+                ?: fallback
+        }.getOrDefault(fallback)
+    }
+
+    // =========================================================
+    // TRANSAÇÕES
+    // =========================================================
+
+    suspend fun fetchTransactions(): List<Transaction> = withContext(Dispatchers.IO) {
+        if (isDemoMode) {
+            return@withContext demoMutex.withLock {
+                readDemoStoreUnlocked().transactions.sortedByDescending { it.date }
+            }
+        }
+
+        val raw = executeAuthenticatedRequest { session ->
+            Request.Builder()
+                .url("$baseUrl/rest/v1/transactions?select=*&user_id=eq.${enc(session.user.id)}&order=date.desc")
+                .addHeader("apikey", anonKey)
+                .addHeader("Authorization", "Bearer ${session.accessToken}")
+                .get()
+                .build()
+        }
+        json.decodeFromString<List<Transaction>>(raw)
+    }
+
+    suspend fun insertTransaction(input: TransactionInput): Transaction = withContext(Dispatchers.IO) {
+        val cleanDesc = input.description.trim()
+        val cleanCat = input.category.ifBlank { "Outros" }
+        val cleanType = FinanceEngine.normalizeTransactionType(input.type)
+        val cleanStatus = FinanceEngine.normalizeStatus(input.paidStatus)
+
+        if (isDemoMode) {
+            return@withContext demoMutex.withLock {
+                val store = readDemoStoreUnlocked()
+                val created = Transaction(
+                    id = generateLocalId("tx"),
+                    description = cleanDesc,
+                    amount = input.amount,
+                    type = cleanType,
+                    category = cleanCat,
+                    date = input.date,
+                    dueDate = input.dueDate?.takeIf { it.isNotBlank() },
+                    paidStatus = cleanStatus,
+                    recurrence = input.recurrence?.takeIf { it.isNotBlank() },
+                    recurrenceEnd = input.recurrenceEnd?.takeIf { it.isNotBlank() },
+                    parentId = input.parentId?.takeIf { it.isNotBlank() },
+                    createdAt = Instant.now().toString()
+                )
+                writeDemoStoreUnlocked(store.copy(transactions = listOf(created) + store.transactions))
+                created
+            }
+        }
+
+        val raw = executeAuthenticatedRequest { session ->
+            val payload = buildJsonArray {
+                add(buildJsonObject {
+                    put("user_id", session.user.id)
+                    put("description", cleanDesc)
+                    put("amount", input.amount)
+                    put("type", cleanType)
+                    put("category", cleanCat)
+                    put("date", input.date)
+                    put("paid_status", cleanStatus)
+                    putNullable("due_date", input.dueDate)
+                    putNullable("recurrence", input.recurrence)
+                    putNullable("recurrence_end", input.recurrenceEnd)
+                    putNullable("parent_id", input.parentId)
+                })
+            }.toString()
+
+            Request.Builder()
+                .url("$baseUrl/rest/v1/transactions")
+                .addHeader("apikey", anonKey)
+                .addHeader("Authorization", "Bearer ${session.accessToken}")
+                .addHeader("Content-Type", "application/json")
+                .addHeader("Prefer", "return=representation")
+                .post(payload.toRequestBody(jsonMediaType))
+                .build()
+        }
+        json.decodeFromString<List<Transaction>>(raw).first()
+    }
+
+    suspend fun updateTransaction(id: String, input: TransactionInput): Transaction? =
+        withContext(Dispatchers.IO) {
+            val cleanDesc = input.description.trim()
+            val cleanCat = input.category.ifBlank { "Outros" }
+            val cleanType = FinanceEngine.normalizeTransactionType(input.type)
+            val cleanStatus = FinanceEngine.normalizeStatus(input.paidStatus)
+
+            if (isDemoMode) {
+                return@withContext demoMutex.withLock {
+                    val store = readDemoStoreUnlocked()
+                    var updatedItem: Transaction? = null
+                    val nextList = store.transactions.map { t ->
+                        if (t.id == id) {
+                            t.copy(
+                                description = cleanDesc,
+                                amount = input.amount,
+                                type = cleanType,
+                                category = cleanCat,
+                                date = input.date,
+                                dueDate = input.dueDate?.takeIf { it.isNotBlank() },
+                                paidStatus = cleanStatus,
+                                recurrence = input.recurrence?.takeIf { it.isNotBlank() },
+                                recurrenceEnd = input.recurrenceEnd?.takeIf { it.isNotBlank() }
+                            ).also { updatedItem = it }
+                        } else t
+                    }
+                    writeDemoStoreUnlocked(store.copy(transactions = nextList))
+                    updatedItem
+                }
+            }
+
+            val raw = executeAuthenticatedRequest { session ->
+                val payload = buildJsonObject {
+                    put("description", cleanDesc)
+                    put("amount", input.amount)
+                    put("type", cleanType)
+                    put("category", cleanCat)
+                    put("date", input.date)
+                    put("paid_status", cleanStatus)
+                    putNullable("due_date", input.dueDate)
+                    putNullable("recurrence", input.recurrence)
+                    putNullable("recurrence_end", input.recurrenceEnd)
+                }.toString()
+
+                Request.Builder()
+                    .url("$baseUrl/rest/v1/transactions?id=eq.${enc(id)}&user_id=eq.${enc(session.user.id)}")
+                    .addHeader("apikey", anonKey)
+                    .addHeader("Authorization", "Bearer ${session.accessToken}")
+                    .addHeader("Content-Type", "application/json")
+                    .addHeader("Prefer", "return=representation")
+                    .patch(payload.toRequestBody(jsonMediaType))
+                    .build()
+            }
+            json.decodeFromString<List<Transaction>>(raw).firstOrNull()
+        }
+
+    suspend fun toggleTransactionPaidStatus(tx: Transaction): Transaction? =
+        withContext(Dispatchers.IO) {
+            val nextStatus = if (FinanceEngine.normalizeStatus(tx.paidStatus) == "paid") "pending" else "paid"
+            if (isDemoMode) {
+                return@withContext demoMutex.withLock {
+                    val store = readDemoStoreUnlocked()
+                    var updated: Transaction? = null
+                    val next = store.transactions.map {
+                        if (it.id == tx.id) it.copy(paidStatus = nextStatus).also { u -> updated = u } else it
+                    }
+                    writeDemoStoreUnlocked(store.copy(transactions = next))
+                    updated
+                }
+            }
+
+            val raw = executeAuthenticatedRequest { session ->
+                val payload = buildJsonObject { put("paid_status", nextStatus) }.toString()
+                Request.Builder()
+                    .url("$baseUrl/rest/v1/transactions?id=eq.${enc(tx.id)}&user_id=eq.${enc(session.user.id)}")
+                    .addHeader("apikey", anonKey)
+                    .addHeader("Authorization", "Bearer ${session.accessToken}")
+                    .addHeader("Content-Type", "application/json")
+                    .addHeader("Prefer", "return=representation")
+                    .patch(payload.toRequestBody(jsonMediaType))
+                    .build()
+            }
+            json.decodeFromString<List<Transaction>>(raw).firstOrNull()
+        }
+
+    suspend fun removeTransaction(id: String) = withContext(Dispatchers.IO) {
+        if (isDemoMode) {
+            demoMutex.withLock {
+                val store = readDemoStoreUnlocked()
+                writeDemoStoreUnlocked(store.copy(transactions = store.transactions.filterNot { it.id == id }))
+            }
+            return@withContext
+        }
+
+        executeAuthenticatedRequest { session ->
+            Request.Builder()
+                .url("$baseUrl/rest/v1/transactions?id=eq.${enc(id)}&user_id=eq.${enc(session.user.id)}")
+                .addHeader("apikey", anonKey)
+                .addHeader("Authorization", "Bearer ${session.accessToken}")
+                .delete()
+                .build()
+        }
+    }
+
+    suspend fun removeTransactionAndFuture(target: Transaction) = withContext(Dispatchers.IO) {
+        if (isDemoMode) {
+            demoMutex.withLock {
+                val store = readDemoStoreUnlocked()
+                if (!target.recurrence.isNullOrBlank() && target.parentId.isNullOrBlank()) {
+                    val filtered = store.transactions.filterNot { t ->
+                        t.id == target.id || (t.parentId == target.id && t.date >= target.date)
+                    }
+                    writeDemoStoreUnlocked(store.copy(transactions = filtered))
+                } else if (!target.parentId.isNullOrBlank()) {
+                    val pid = target.parentId
+                    val targetDate = target.date.take(10)
+                    val stopStr = FinanceEngine.parseIsoDate(targetDate)
+                        ?.minusDays(1)
+                        ?.let { FinanceEngine.formatDateISO(it) }
+
+                    val next = store.transactions
+                        .filterNot { t -> t.parentId == pid && t.date >= targetDate }
+                        .mapNotNull { t ->
+                            if (t.id == pid && stopStr != null) {
+                                if (stopStr >= t.date.take(10)) t.copy(recurrenceEnd = stopStr) else null
+                            } else t
+                        }
+                    writeDemoStoreUnlocked(store.copy(transactions = next))
+                } else {
+                    writeDemoStoreUnlocked(store.copy(transactions = store.transactions.filterNot { it.id == target.id }))
+                }
+            }
+            return@withContext
+        }
+
+        if (!target.recurrence.isNullOrBlank() && target.parentId.isNullOrBlank()) {
+            executeAuthenticatedRequest { session ->
+                Request.Builder()
+                    .url(
+                        "$baseUrl/rest/v1/transactions?user_id=eq.${enc(session.user.id)}" +
+                            "&parent_id=eq.${enc(target.id)}&date=gte.${enc(target.date.take(10))}"
+                    )
+                    .addHeader("apikey", anonKey)
+                    .addHeader("Authorization", "Bearer ${session.accessToken}")
+                    .delete()
+                    .build()
+            }
+            removeTransaction(target.id)
+            return@withContext
+        }
+
+        if (!target.parentId.isNullOrBlank()) {
+            val pid = target.parentId
+            val targetDate = target.date.take(10)
+            val tplRaw = executeAuthenticatedRequest { session ->
+                Request.Builder()
+                    .url("$baseUrl/rest/v1/transactions?select=*&id=eq.${enc(pid)}&user_id=eq.${enc(session.user.id)}")
+                    .addHeader("apikey", anonKey)
+                    .addHeader("Authorization", "Bearer ${session.accessToken}")
+                    .get()
+                    .build()
+            }
+            val template = json.decodeFromString<List<Transaction>>(tplRaw).firstOrNull()
+
+            executeAuthenticatedRequest { session ->
+                Request.Builder()
+                    .url(
+                        "$baseUrl/rest/v1/transactions?user_id=eq.${enc(session.user.id)}" +
+                            "&parent_id=eq.${enc(pid)}&date=gte.${enc(targetDate)}"
+                    )
+                    .addHeader("apikey", anonKey)
+                    .addHeader("Authorization", "Bearer ${session.accessToken}")
+                    .delete()
+                    .build()
+            }
+
+            if (template != null) {
+                val stopStr = FinanceEngine.parseIsoDate(targetDate)
+                    ?.minusDays(1)
+                    ?.let { FinanceEngine.formatDateISO(it) }
+                if (stopStr != null && stopStr >= template.date.take(10)) {
+                    executeAuthenticatedRequest { session ->
+                        val payload = buildJsonObject { put("recurrence_end", stopStr) }.toString()
+                        Request.Builder()
+                            .url("$baseUrl/rest/v1/transactions?id=eq.${enc(template.id)}&user_id=eq.${enc(session.user.id)}")
+                            .addHeader("apikey", anonKey)
+                            .addHeader("Authorization", "Bearer ${session.accessToken}")
+                            .addHeader("Content-Type", "application/json")
+                            .patch(payload.toRequestBody(jsonMediaType))
+                            .build()
+                    }
+                } else {
+                    removeTransaction(template.id)
+                }
+            }
+            return@withContext
+        }
+
+        removeTransaction(target.id)
+    }
+
+    suspend fun replicateTransactionsToNextMonth(
+        monthTransactions: List<Transaction>,
+        targetYear: Int,
+        targetMonthZeroBased: Int
+    ): List<Transaction> = withContext(Dispatchers.IO) {
+        if (monthTransactions.isEmpty()) return@withContext emptyList()
+
+        if (isDemoMode) {
+            return@withContext demoMutex.withLock {
+                val store = readDemoStoreUnlocked()
+                val created = monthTransactions.map { t ->
+                    val nextDate = FinanceEngine.getNextMonthDateString(t.date, targetYear, targetMonthZeroBased)
+                    val nextDue = t.dueDate?.let {
+                        FinanceEngine.getNextMonthDateString(it, targetYear, targetMonthZeroBased)
+                    }
+                    Transaction(
+                        id = generateLocalId("tx"),
+                        description = t.description,
+                        amount = t.amount,
+                        category = t.category,
+                        type = t.type,
+                        paidStatus = "pending",
+                        date = nextDate,
+                        dueDate = nextDue,
+                        createdAt = "${nextDate}T12:00:00.000Z"
+                    )
+                }
+                writeDemoStoreUnlocked(store.copy(transactions = created + store.transactions))
+                created
+            }
+        }
+
+        val raw = executeAuthenticatedRequest { session ->
+            val payload = buildJsonArray {
+                for (t in monthTransactions) {
+                    val nextDate = FinanceEngine.getNextMonthDateString(t.date, targetYear, targetMonthZeroBased)
+                    val nextDue = t.dueDate?.let {
+                        FinanceEngine.getNextMonthDateString(it, targetYear, targetMonthZeroBased)
+                    }
+                    add(buildJsonObject {
+                        put("user_id", session.user.id)
+                        put("description", t.description)
+                        put("amount", t.amount)
+                        put("category", t.category)
+                        put("type", t.type)
+                        put("paid_status", "pending")
+                        put("date", nextDate)
+                        putNullable("due_date", nextDue)
+                        put("created_at", "${nextDate}T12:00:00.000Z")
+                    })
+                }
+            }.toString()
+
+            Request.Builder()
+                .url("$baseUrl/rest/v1/transactions")
+                .addHeader("apikey", anonKey)
+                .addHeader("Authorization", "Bearer ${session.accessToken}")
+                .addHeader("Content-Type", "application/json")
+                .addHeader("Prefer", "return=representation")
+                .post(payload.toRequestBody(jsonMediaType))
+                .build()
+        }
+        json.decodeFromString<List<Transaction>>(raw)
+    }
+
+    suspend fun materializeRecurrences(
+        targetYear: Int,
+        targetMonthZeroBased: Int,
+        sinceYearMonth: YearMonth? = null
+    ): List<Transaction> = withContext(Dispatchers.IO) {
+        val targetYm = YearMonth.of(targetYear, targetMonthZeroBased + 1)
+        val monthsToEvaluate = mutableListOf<YearMonth>()
+        if (sinceYearMonth != null) {
+            var cursor = sinceYearMonth.plusMonths(1)
+            while (!cursor.isAfter(targetYm)) {
+                monthsToEvaluate.add(cursor)
+                cursor = cursor.plusMonths(1)
+            }
+            if (!monthsToEvaluate.contains(targetYm)) {
+                monthsToEvaluate.add(targetYm)
+            }
+        } else {
+            monthsToEvaluate.add(targetYm)
+        }
+
+        if (isDemoMode) {
+            return@withContext demoMutex.withLock {
+                val store = readDemoStoreUnlocked()
+                val templates = store.transactions.filter {
+                    !it.recurrence.isNullOrBlank() && it.parentId.isNullOrBlank()
+                }
+                if (templates.isEmpty()) return@withLock emptyList()
+
+                val existingKeys = store.transactions
+                    .filter { !it.parentId.isNullOrBlank() && it.date.isNotBlank() }
+                    .map { "${it.parentId}:${it.date.take(10)}" }
+                    .toMutableSet()
+
+                val allCreated = mutableListOf<Transaction>()
+                for (ym in monthsToEvaluate) {
+                    val y = ym.year
+                    val m0 = ym.monthValue - 1
+                    for (tpl in templates) {
+                        val occs = FinanceEngine.generateOccurrencesForMonth(tpl, y, m0)
+                        for (occ in occs) {
+                            val key = "${tpl.id}:${occ.date}"
+                            if (!existingKeys.add(key)) continue
+                            allCreated.add(
+                                Transaction(
+                                    id = generateLocalId("tx"),
+                                    description = tpl.description,
+                                    amount = tpl.amount,
+                                    type = tpl.type,
+                                    category = tpl.category,
+                                    paidStatus = "pending",
+                                    date = occ.date,
+                                    dueDate = occ.dueDate,
+                                    parentId = tpl.id,
+                                    createdAt = Instant.now().toString()
+                                )
+                            )
+                        }
+                    }
+                }
+                if (allCreated.isNotEmpty()) {
+                    writeDemoStoreUnlocked(store.copy(transactions = allCreated + store.transactions))
+                }
+                allCreated
+            }
+        }
+
+        val tplRaw = executeAuthenticatedRequest { session ->
+            Request.Builder()
+                .url(
+                    "$baseUrl/rest/v1/transactions?select=*&user_id=eq.${enc(session.user.id)}" +
+                        "&recurrence=not.is.null&parent_id=is.null"
+                )
+                .addHeader("apikey", anonKey)
+                .addHeader("Authorization", "Bearer ${session.accessToken}")
+                .get()
+                .build()
+        }
+        val templates = json.decodeFromString<List<Transaction>>(tplRaw)
+        if (templates.isEmpty()) return@withContext emptyList()
+
+        val allCreated = mutableListOf<Transaction>()
+        for (ym in monthsToEvaluate) {
+            val y = ym.year
+            val m0 = ym.monthValue - 1
+            val mk = FinanceEngine.getMonthKey(y, m0)
+            val firstDay = "$mk-01"
+            val lastDay = "%s-%02d".format(mk, FinanceEngine.getDaysInMonth(y, m0))
+
+            val existingRaw = executeAuthenticatedRequest { session ->
+                Request.Builder()
+                    .url(
+                        "$baseUrl/rest/v1/transactions?select=id,parent_id,date&user_id=eq.${enc(session.user.id)}" +
+                            "&parent_id=not.is.null&date=gte.$firstDay&date=lte.$lastDay"
+                    )
+                    .addHeader("apikey", anonKey)
+                    .addHeader("Authorization", "Bearer ${session.accessToken}")
+                    .get()
+                    .build()
+            }
+            val existing = json.decodeFromString<List<Transaction>>(existingRaw)
+            val existingKeys = existing.map { "${it.parentId}:${it.date.take(10)}" }.toMutableSet()
+
+            val payloads = mutableListOf<Pair<Transaction, OccurrenceDate>>()
+            for (tpl in templates) {
+                val occs = FinanceEngine.generateOccurrencesForMonth(tpl, y, m0)
+                for (occ in occs) {
+                    val key = "${tpl.id}:${occ.date}"
+                    if (existingKeys.add(key)) {
+                        payloads.add(tpl to occ)
+                    }
+                }
+            }
+
+            if (payloads.isNotEmpty()) {
+                val createdRaw = executeAuthenticatedRequest { session ->
+                    val arr = buildJsonArray {
+                        for ((tpl, occ) in payloads) {
+                            add(buildJsonObject {
+                                put("user_id", session.user.id)
+                                put("description", tpl.description)
+                                put("amount", tpl.amount)
+                                put("type", tpl.type)
+                                put("category", tpl.category)
+                                put("paid_status", "pending")
+                                put("date", occ.date)
+                                put("due_date", occ.dueDate)
+                                put("parent_id", tpl.id)
+                            })
+                        }
+                    }.toString()
+
+                    Request.Builder()
+                        .url("$baseUrl/rest/v1/transactions")
+                        .addHeader("apikey", anonKey)
+                        .addHeader("Authorization", "Bearer ${session.accessToken}")
+                        .addHeader("Content-Type", "application/json")
+                        .addHeader("Prefer", "return=representation")
+                        .post(arr.toRequestBody(jsonMediaType))
+                        .build()
+                }
+                allCreated.addAll(json.decodeFromString<List<Transaction>>(createdRaw))
+            }
+        }
+
+        allCreated
+    }
+
+    // =========================================================
+    // ANOTAÇÕES
+    // =========================================================
+
+    suspend fun fetchNotes(): List<Note> = withContext(Dispatchers.IO) {
+        if (isDemoMode) {
+            return@withContext demoMutex.withLock { readDemoStoreUnlocked().notes }
+        }
+        val raw = executeAuthenticatedRequest { session ->
+            Request.Builder()
+                .url("$baseUrl/rest/v1/notes?select=*&user_id=eq.${enc(session.user.id)}&order=created_at.desc")
+                .addHeader("apikey", anonKey)
+                .addHeader("Authorization", "Bearer ${session.accessToken}")
+                .get()
+                .build()
+        }
+        json.decodeFromString<List<Note>>(raw)
+    }
+
+    suspend fun insertNote(content: String): Note = withContext(Dispatchers.IO) {
+        val clean = content.trim()
+        if (isDemoMode) {
+            return@withContext demoMutex.withLock {
+                val store = readDemoStoreUnlocked()
+                val note = Note(
+                    id = generateLocalId("note"),
+                    content = clean,
+                    createdAt = Instant.now().toString()
+                )
+                writeDemoStoreUnlocked(store.copy(notes = listOf(note) + store.notes))
+                note
+            }
+        }
+        val raw = executeAuthenticatedRequest { session ->
+            val payload = buildJsonArray {
+                add(buildJsonObject {
+                    put("user_id", session.user.id)
+                    put("content", clean)
+                })
+            }.toString()
+            Request.Builder()
+                .url("$baseUrl/rest/v1/notes")
+                .addHeader("apikey", anonKey)
+                .addHeader("Authorization", "Bearer ${session.accessToken}")
+                .addHeader("Content-Type", "application/json")
+                .addHeader("Prefer", "return=representation")
+                .post(payload.toRequestBody(jsonMediaType))
+                .build()
+        }
+        json.decodeFromString<List<Note>>(raw).first()
+    }
+
+    suspend fun updateNote(id: String, content: String): Note? = withContext(Dispatchers.IO) {
+        val clean = content.trim()
+        if (isDemoMode) {
+            return@withContext demoMutex.withLock {
+                val store = readDemoStoreUnlocked()
+                var updated: Note? = null
+                val next = store.notes.map {
+                    if (it.id == id) it.copy(content = clean).also { u -> updated = u } else it
+                }
+                writeDemoStoreUnlocked(store.copy(notes = next))
+                updated
+            }
+        }
+        val raw = executeAuthenticatedRequest { session ->
+            val payload = buildJsonObject { put("content", clean) }.toString()
+            Request.Builder()
+                .url("$baseUrl/rest/v1/notes?id=eq.${enc(id)}&user_id=eq.${enc(session.user.id)}")
+                .addHeader("apikey", anonKey)
+                .addHeader("Authorization", "Bearer ${session.accessToken}")
+                .addHeader("Content-Type", "application/json")
+                .addHeader("Prefer", "return=representation")
+                .patch(payload.toRequestBody(jsonMediaType))
+                .build()
+        }
+        json.decodeFromString<List<Note>>(raw).firstOrNull()
+    }
+
+    suspend fun removeNote(id: String) = withContext(Dispatchers.IO) {
+        if (isDemoMode) {
+            demoMutex.withLock {
+                val store = readDemoStoreUnlocked()
+                writeDemoStoreUnlocked(store.copy(notes = store.notes.filterNot { it.id == id }))
+            }
+            return@withContext
+        }
+        executeAuthenticatedRequest { session ->
+            Request.Builder()
+                .url("$baseUrl/rest/v1/notes?id=eq.${enc(id)}&user_id=eq.${enc(session.user.id)}")
+                .addHeader("apikey", anonKey)
+                .addHeader("Authorization", "Bearer ${session.accessToken}")
+                .delete()
+                .build()
+        }
+    }
+
+    // =========================================================
+    // ORÇAMENTOS
+    // =========================================================
+
+    suspend fun fetchBudgets(monthKey: String): List<Budget> = withContext(Dispatchers.IO) {
+        if (isDemoMode) {
+            return@withContext demoMutex.withLock {
+                readDemoStoreUnlocked().budgets.filter { it.month == monthKey }
+            }
+        }
+        val raw = executeAuthenticatedRequest { session ->
+            Request.Builder()
+                .url(
+                    "$baseUrl/rest/v1/budgets?select=*&user_id=eq.${enc(session.user.id)}" +
+                        "&month=eq.${enc(monthKey)}"
+                )
+                .addHeader("apikey", anonKey)
+                .addHeader("Authorization", "Bearer ${session.accessToken}")
+                .get()
+                .build()
+        }
+        json.decodeFromString<List<Budget>>(raw)
+    }
+
+    suspend fun upsertBudget(category: String, amount: Double, monthKey: String): Budget? =
+        withContext(Dispatchers.IO) {
+            val cleanCat = category.trim()
+            if (isDemoMode) {
+                return@withContext demoMutex.withLock {
+                    val store = readDemoStoreUnlocked()
+                    val existing = store.budgets.find { it.category == cleanCat && it.month == monthKey }
+                    if (existing != null) {
+                        val updated = existing.copy(amount = amount)
+                        val next = store.budgets.map { if (it.id == existing.id) updated else it }
+                        writeDemoStoreUnlocked(store.copy(budgets = next))
+                        updated
+                    } else {
+                        val created = Budget(
+                            id = generateLocalId("bgt"),
+                            category = cleanCat,
+                            amount = amount,
+                            month = monthKey
+                        )
+                        writeDemoStoreUnlocked(store.copy(budgets = store.budgets + created))
+                        created
+                    }
+                }
+            }
+
+            val raw = executeAuthenticatedRequest { session ->
+                val payload = buildJsonObject {
+                    put("user_id", session.user.id)
+                    put("category", cleanCat)
+                    put("amount", amount)
+                    put("month", monthKey)
+                }.toString()
+
+                Request.Builder()
+                    .url("$baseUrl/rest/v1/budgets?on_conflict=user_id,category,month")
+                    .addHeader("apikey", anonKey)
+                    .addHeader("Authorization", "Bearer ${session.accessToken}")
+                    .addHeader("Content-Type", "application/json")
+                    .addHeader("Prefer", "resolution=merge-duplicates,return=representation")
+                    .post(payload.toRequestBody(jsonMediaType))
+                    .build()
+            }
+            json.decodeFromString<List<Budget>>(raw).firstOrNull()
+        }
+
+    suspend fun removeBudget(id: String) = withContext(Dispatchers.IO) {
+        if (isDemoMode) {
+            demoMutex.withLock {
+                val store = readDemoStoreUnlocked()
+                writeDemoStoreUnlocked(store.copy(budgets = store.budgets.filterNot { it.id == id }))
+            }
+            return@withContext
+        }
+        executeAuthenticatedRequest { session ->
+            Request.Builder()
+                .url("$baseUrl/rest/v1/budgets?id=eq.${enc(id)}&user_id=eq.${enc(session.user.id)}")
+                .addHeader("apikey", anonKey)
+                .addHeader("Authorization", "Bearer ${session.accessToken}")
+                .delete()
+                .build()
+        }
+    }
+
+    // =========================================================
+    // METAS E APORTES
+    // =========================================================
+
+    suspend fun fetchGoals(): List<Goal> = withContext(Dispatchers.IO) {
+        if (isDemoMode) {
+            return@withContext demoMutex.withLock { readDemoStoreUnlocked().goals }
+        }
+        val raw = executeAuthenticatedRequest { session ->
+            Request.Builder()
+                .url("$baseUrl/rest/v1/goals?select=*&user_id=eq.${enc(session.user.id)}&order=created_at.desc")
+                .addHeader("apikey", anonKey)
+                .addHeader("Authorization", "Bearer ${session.accessToken}")
+                .get()
+                .build()
+        }
+        json.decodeFromString<List<Goal>>(raw)
+    }
+
+    suspend fun insertGoal(
+        name: String,
+        targetAmount: Double,
+        initialAmount: Double,
+        deadline: String?
+    ): Goal = withContext(Dispatchers.IO) {
+        val cleanName = name.trim()
+        val cleanDeadline = deadline?.takeIf { it.isNotBlank() }
+
+        if (isDemoMode) {
+            return@withContext demoMutex.withLock {
+                val store = readDemoStoreUnlocked()
+                val goalId = generateLocalId("goal")
+                val goal = Goal(
+                    id = goalId,
+                    name = cleanName,
+                    targetAmount = targetAmount,
+                    currentAmount = initialAmount.coerceAtLeast(0.0),
+                    deadline = cleanDeadline,
+                    createdAt = Instant.now().toString()
+                )
+                val extraContrib = if (initialAmount > 0.0) {
+                    listOf(
+                        GoalContribution(
+                            id = generateLocalId("ctr"),
+                            goalId = goalId,
+                            amount = initialAmount,
+                            date = FinanceEngine.formatDateISO()
+                        )
+                    )
+                } else emptyList()
+
+                writeDemoStoreUnlocked(
+                    store.copy(
+                        goals = listOf(goal) + store.goals,
+                        goalContributions = extraContrib + store.goalContributions
+                    )
+                )
+                goal
+            }
+        }
+
+        val raw = executeAuthenticatedRequest { session ->
+            val payload = buildJsonArray {
+                add(buildJsonObject {
+                    put("user_id", session.user.id)
+                    put("name", cleanName)
+                    put("target_amount", targetAmount)
+                    put("current_amount", 0.0)
+                    putNullable("deadline", cleanDeadline)
+                })
+            }.toString()
+            Request.Builder()
+                .url("$baseUrl/rest/v1/goals")
+                .addHeader("apikey", anonKey)
+                .addHeader("Authorization", "Bearer ${session.accessToken}")
+                .addHeader("Content-Type", "application/json")
+                .addHeader("Prefer", "return=representation")
+                .post(payload.toRequestBody(jsonMediaType))
+                .build()
+        }
+        val created = json.decodeFromString<List<Goal>>(raw).first()
+        if (initialAmount > 0.0) {
+            insertGoalContribution(created.id, initialAmount, FinanceEngine.formatDateISO())
+            recalculateGoalTotal(created.id)
+            return@withContext created.copy(currentAmount = initialAmount)
+        }
+        created
+    }
+
+    suspend fun removeGoal(id: String) = withContext(Dispatchers.IO) {
+        if (isDemoMode) {
+            demoMutex.withLock {
+                val store = readDemoStoreUnlocked()
+                writeDemoStoreUnlocked(
+                    store.copy(
+                        goals = store.goals.filterNot { it.id == id },
+                        goalContributions = store.goalContributions.filterNot { it.goalId == id }
+                    )
+                )
+            }
+            return@withContext
+        }
+        executeAuthenticatedRequest { session ->
+            Request.Builder()
+                .url("$baseUrl/rest/v1/goals?id=eq.${enc(id)}&user_id=eq.${enc(session.user.id)}")
+                .addHeader("apikey", anonKey)
+                .addHeader("Authorization", "Bearer ${session.accessToken}")
+                .delete()
+                .build()
+        }
+    }
+
+    suspend fun fetchGoalContributions(goalId: String): List<GoalContribution> =
+        withContext(Dispatchers.IO) {
+            if (isDemoMode) {
+                return@withContext demoMutex.withLock {
+                    readDemoStoreUnlocked()
+                        .goalContributions
+                        .filter { it.goalId == goalId }
+                        .sortedByDescending { it.date }
+                }
+            }
+            val raw = executeAuthenticatedRequest { session ->
+                Request.Builder()
+                    .url(
+                        "$baseUrl/rest/v1/goal_contributions?select=*&goal_id=eq.${enc(goalId)}" +
+                            "&user_id=eq.${enc(session.user.id)}&order=date.desc"
+                    )
+                    .addHeader("apikey", anonKey)
+                    .addHeader("Authorization", "Bearer ${session.accessToken}")
+                    .get()
+                    .build()
+            }
+            json.decodeFromString<List<GoalContribution>>(raw)
+        }
+
+    suspend fun insertGoalContribution(goalId: String, amount: Double, date: String): GoalContribution =
+        withContext(Dispatchers.IO) {
+            if (isDemoMode) {
+                return@withContext demoMutex.withLock {
+                    val store = readDemoStoreUnlocked()
+                    val ctr = GoalContribution(
+                        id = generateLocalId("ctr"),
+                        goalId = goalId,
+                        amount = amount,
+                        date = date
+                    )
+                    writeDemoStoreUnlocked(store.copy(goalContributions = listOf(ctr) + store.goalContributions))
+                    ctr
+                }
+            }
+            val raw = executeAuthenticatedRequest { session ->
+                val payload = buildJsonArray {
+                    add(buildJsonObject {
+                        put("user_id", session.user.id)
+                        put("goal_id", goalId)
+                        put("amount", amount)
+                        put("date", date)
+                    })
+                }.toString()
+                Request.Builder()
+                    .url("$baseUrl/rest/v1/goal_contributions")
+                    .addHeader("apikey", anonKey)
+                    .addHeader("Authorization", "Bearer ${session.accessToken}")
+                    .addHeader("Content-Type", "application/json")
+                    .addHeader("Prefer", "return=representation")
+                    .post(payload.toRequestBody(jsonMediaType))
+                    .build()
+            }
+            json.decodeFromString<List<GoalContribution>>(raw).first()
+        }
+
+    suspend fun updateGoalContribution(id: String, amount: Double, date: String): GoalContribution? =
+        withContext(Dispatchers.IO) {
+            if (isDemoMode) {
+                return@withContext demoMutex.withLock {
+                    val store = readDemoStoreUnlocked()
+                    var updated: GoalContribution? = null
+                    val next = store.goalContributions.map {
+                        if (it.id == id) it.copy(amount = amount, date = date).also { u -> updated = u } else it
+                    }
+                    writeDemoStoreUnlocked(store.copy(goalContributions = next))
+                    updated
+                }
+            }
+            val raw = executeAuthenticatedRequest { session ->
+                val payload = buildJsonObject {
+                    put("amount", amount)
+                    put("date", date)
+                }.toString()
+                Request.Builder()
+                    .url("$baseUrl/rest/v1/goal_contributions?id=eq.${enc(id)}&user_id=eq.${enc(session.user.id)}")
+                    .addHeader("apikey", anonKey)
+                    .addHeader("Authorization", "Bearer ${session.accessToken}")
+                    .addHeader("Content-Type", "application/json")
+                    .addHeader("Prefer", "return=representation")
+                    .patch(payload.toRequestBody(jsonMediaType))
+                    .build()
+            }
+            json.decodeFromString<List<GoalContribution>>(raw).firstOrNull()
+        }
+
+    suspend fun removeGoalContribution(id: String) = withContext(Dispatchers.IO) {
+        if (isDemoMode) {
+            demoMutex.withLock {
+                val store = readDemoStoreUnlocked()
+                writeDemoStoreUnlocked(
+                    store.copy(goalContributions = store.goalContributions.filterNot { it.id == id })
+                )
+            }
+            return@withContext
+        }
+        executeAuthenticatedRequest { session ->
+            Request.Builder()
+                .url("$baseUrl/rest/v1/goal_contributions?id=eq.${enc(id)}&user_id=eq.${enc(session.user.id)}")
+                .addHeader("apikey", anonKey)
+                .addHeader("Authorization", "Bearer ${session.accessToken}")
+                .delete()
+                .build()
+        }
+    }
+
+    suspend fun recalculateGoalTotal(goalId: String): Double = withContext(Dispatchers.IO) {
+        val contribs = fetchGoalContributions(goalId)
+        val total = contribs.sumOf { it.amount }
+        if (isDemoMode) {
+            demoMutex.withLock {
+                val store = readDemoStoreUnlocked()
+                val nextGoals = store.goals.map {
+                    if (it.id == goalId) it.copy(currentAmount = total) else it
+                }
+                writeDemoStoreUnlocked(store.copy(goals = nextGoals))
+            }
+            return@withContext total
+        }
+
+        executeAuthenticatedRequest { session ->
+            val payload = buildJsonObject { put("current_amount", total) }.toString()
+            Request.Builder()
+                .url("$baseUrl/rest/v1/goals?id=eq.${enc(goalId)}&user_id=eq.${enc(session.user.id)}")
+                .addHeader("apikey", anonKey)
+                .addHeader("Authorization", "Bearer ${session.accessToken}")
+                .addHeader("Content-Type", "application/json")
+                .patch(payload.toRequestBody(jsonMediaType))
+                .build()
+        }
+        total
+    }
+
+    // =========================================================
+    // CONTAS BANCÁRIAS (Sincronizadas com user_metadata.monthly_accounts)
+    // =========================================================
+
+    private fun sanitizeAccounts(list: List<BankAccount>?): List<BankAccount> {
+        if (list.isNullOrEmpty()) return FinanceEngine.DEFAULT_ACCOUNTS
+        val valid = list.filter { it.name.isNotBlank() }.mapIndexed { idx, acc ->
+            BankAccount(
+                id = acc.id.ifBlank { "acc-$idx-${System.currentTimeMillis()}" },
+                name = acc.name.trim().take(32),
+                icon = if (acc.icon.startsWith("ri-")) acc.icon else "ri-bank-line",
+                balance = if (acc.balance.isFinite()) acc.balance else 0.0
+            )
+        }
+        return valid.ifEmpty { FinanceEngine.DEFAULT_ACCOUNTS }
+    }
+
+    suspend fun fetchAccounts(): List<BankAccount> = withContext(Dispatchers.IO) {
+        if (isDemoMode) {
+            return@withContext demoMutex.withLock {
+                sanitizeAccounts(readDemoStoreUnlocked().accounts)
+            }
+        }
+
+        val session = getValidSessionOrNull()
+        val userId = session?.user?.id ?: "anon"
+        val localKey = "vaulta-accounts-v2:$userId"
+
+        val remoteUser = session?.let {
+            runCatching { fetchRemoteAuthUser(it.accessToken) }.getOrNull() ?: it.user
+        }
+        val remoteAccounts = remoteUser?.userMetadata?.monthlyAccounts
+        if (!remoteAccounts.isNullOrEmpty()) {
+            val normalized = sanitizeAccounts(remoteAccounts)
+            prefs.edit().putString(localKey, json.encodeToString(normalized)).apply()
+            return@withContext normalized
+        }
+
+        val localRaw = prefs.getString(localKey, null)
+        if (!localRaw.isNullOrBlank()) {
+            runCatching {
+                return@withContext sanitizeAccounts(json.decodeFromString<List<BankAccount>>(localRaw))
+            }
+        }
+
+        FinanceEngine.DEFAULT_ACCOUNTS
+    }
+
+    suspend fun saveAccounts(accounts: List<BankAccount>): List<BankAccount> =
+        withContext(Dispatchers.IO) {
+            val normalized = sanitizeAccounts(accounts)
+            if (isDemoMode) {
+                demoMutex.withLock {
+                    val store = readDemoStoreUnlocked()
+                    writeDemoStoreUnlocked(store.copy(accounts = normalized))
+                }
+                return@withContext normalized
+            }
+
+            val session = getValidSessionOrNull()
+            val userId = session?.user?.id ?: "anon"
+            val localKey = "vaulta-accounts-v2:$userId"
+            prefs.edit().putString(localKey, json.encodeToString(normalized)).apply()
+
+            if (session != null) {
+                runCatching {
+                    executeAuthenticatedRequest { activeSession ->
+                        val payload = buildJsonObject {
+                            put("data", buildJsonObject {
+                                put("monthly_accounts", json.encodeToJsonElement(normalized))
+                            })
+                        }.toString()
+                        Request.Builder()
+                            .url("$baseUrl/auth/v1/user")
+                            .addHeader("apikey", anonKey)
+                            .addHeader("Authorization", "Bearer ${activeSession.accessToken}")
+                            .addHeader("Content-Type", "application/json")
+                            .put(payload.toRequestBody(jsonMediaType))
+                            .build()
+                    }
+                }
+            }
+
+            normalized
+        }
+
+    private fun JsonObjectBuilder.putNullable(key: String, value: String?) {
+        if (value.isNullOrBlank()) {
+            put(key, JsonNull)
+        } else {
+            put(key, value)
+        }
+    }
+
+    companion object {
+        private const val KEY_DEMO_MODE = "vaulta_demo_mode"
+        private const val KEY_DEMO_STORE = "vaulta-demo-store-v1"
+        private const val KEY_AUTH_SESSION = "vaulta_supabase_session"
+        private const val KEY_DARK_THEME = "vaulta_dark_theme"
+        private const val KEY_SOUND_ENABLED = "vaulta_sound_enabled"
+        private const val KEY_PAYDAY_DAY = "vaulta-payday-day"
+        private const val KEY_PAYDAY_MODE = "vaulta-payday-mode"
+        private const val KEY_LAST_NOTIFICATION_DATE = "vaulta-last-notification-date"
+    }
+}

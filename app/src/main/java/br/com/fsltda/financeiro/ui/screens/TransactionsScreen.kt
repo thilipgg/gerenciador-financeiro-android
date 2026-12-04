@@ -1,0 +1,755 @@
+package br.com.fsltda.financeiro.ui.screens
+
+import android.app.DatePickerDialog
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import br.com.fsltda.financeiro.domain.FinanceEngine
+import br.com.fsltda.financeiro.model.*
+import br.com.fsltda.financeiro.ui.MainUiState
+import br.com.fsltda.financeiro.ui.components.GlassCard
+import br.com.fsltda.financeiro.ui.components.MonthSelectorBar
+import br.com.fsltda.financeiro.ui.theme.FsTheme
+import java.time.LocalDate
+import java.time.YearMonth
+
+@Composable
+fun TransactionsScreen(
+    state: MainUiState,
+    filteredTransactions: List<Transaction>,
+    onPrevMonth: () -> Unit,
+    onNextMonth: () -> Unit,
+    onSearchChange: (String) -> Unit,
+    onTypeFilterChange: (String) -> Unit,
+    onStatusFilterChange: (String) -> Unit,
+    onSortChange: (SortField) -> Unit,
+    onTogglePaid: (Transaction) -> Unit,
+    onEditTransaction: (Transaction) -> Unit,
+    onDeleteTransaction: (Transaction, Boolean) -> Unit,
+    onReplicateNextMonth: () -> Unit
+) {
+    val c = FsTheme.colors
+    var txPendingDelete by remember { mutableStateOf<Transaction?>(null) }
+    var showReplicateConfirm by remember { mutableStateOf(false) }
+
+    val monthCount = remember(state.transactions, state.selectedYear, state.selectedMonth) {
+        state.transactions.count {
+            FinanceEngine.isTransactionInMonth(it, state.selectedYear, state.selectedMonth)
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 92.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item {
+            MonthSelectorBar(
+                year = state.selectedYear,
+                monthZeroBased = state.selectedMonth,
+                onPrevMonth = onPrevMonth,
+                onNextMonth = onNextMonth
+            )
+        }
+
+        // Busca, Filtros e Replicar Mês
+        item {
+            GlassCard(modifier = Modifier.fillMaxWidth(), padding = 14.dp) {
+                OutlinedTextField(
+                    value = state.searchQuery,
+                    onValueChange = onSearchChange,
+                    placeholder = { Text("Buscar descrição ou categoria...") },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = c.primary) },
+                    trailingIcon = {
+                        if (state.searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { onSearchChange("") }) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Limpar")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf("all" to "Todos", "expense" to "Despesas", "income" to "Receitas").forEach { (k, label) ->
+                        FilterChip(
+                            selected = state.typeFilter == k,
+                            onClick = { onTypeFilterChange(k) },
+                            label = { Text(label, fontSize = 12.sp) }
+                        )
+                    }
+                    listOf(
+                        "all" to "Qualquer status",
+                        "pending" to "Pendentes",
+                        "paid" to "Pagos",
+                        "overdue" to "Vencidos"
+                    ).forEach { (k, label) ->
+                        FilterChip(
+                            selected = state.statusFilter == k,
+                            onClick = { onStatusFilterChange(k) },
+                            label = { Text(label, fontSize = 12.sp) }
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Ordenar:", color = c.textMuted, fontSize = 11.sp)
+                        SortField.entries.forEach { field ->
+                            val selected = state.sortField == field
+                            AssistChip(
+                                onClick = { onSortChange(field) },
+                                label = {
+                                    Text(
+                                        text = if (selected) {
+                                            "${field.label} ${if (state.sortAscending) "↑" else "↓"}"
+                                        } else field.label,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(6.dp))
+
+                    OutlinedButton(
+                        onClick = { showReplicateConfirm = true },
+                        enabled = monthCount > 0 && !state.isSubmitting,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Próx. mês", fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+
+        if (filteredTransactions.isEmpty()) {
+            item {
+                GlassCard(modifier = Modifier.fillMaxWidth(), padding = 26.dp) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.ReceiptLong,
+                            contentDescription = null,
+                            tint = c.textMuted,
+                            modifier = Modifier.size(38.dp)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "Nenhum lançamento encontrado",
+                            color = c.textMain,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp
+                        )
+                        Text(
+                            text = "Toque no botão + para registrar uma receita ou despesa.",
+                            color = c.textMuted,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            }
+        } else {
+            items(filteredTransactions, key = { it.id }) { tx ->
+                TransactionItemCard(
+                    tx = tx,
+                    onTogglePaid = { onTogglePaid(tx) },
+                    onEdit = { onEditTransaction(tx) },
+                    onDelete = { txPendingDelete = tx }
+                )
+            }
+        }
+    }
+
+    if (showReplicateConfirm) {
+        val nextYm = YearMonth.of(state.selectedYear, state.selectedMonth + 1).plusMonths(1)
+        val nextName = "${FinanceEngine.FULL_MONTHS_PT[nextYm.monthValue - 1]} de ${nextYm.year}"
+        AlertDialog(
+            onDismissRequest = { showReplicateConfirm = false },
+            title = { Text("Replicar no próximo mês?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text("Deseja copiar $monthCount lançamento(s) deste mês para $nextName com status Pendente?")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showReplicateConfirm = false
+                        onReplicateNextMonth()
+                    }
+                ) {
+                    Text("Replicar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showReplicateConfirm = false }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+
+    txPendingDelete?.let { target ->
+        val isRecurring = !target.recurrence.isNullOrBlank() || !target.parentId.isNullOrBlank()
+        AlertDialog(
+            onDismissRequest = { txPendingDelete = null },
+            title = {
+                Text(
+                    text = if (isRecurring) "Excluir lançamento recorrente" else "Excluir lançamento?",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = if (isRecurring) {
+                        "\"${target.description}\" faz parte de uma recorrência. Como deseja excluir?"
+                    } else {
+                        "Tem certeza que deseja excluir \"${target.description}\"?"
+                    }
+                )
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (isRecurring) {
+                        OutlinedButton(
+                            onClick = {
+                                onDeleteTransaction(target, false)
+                                txPendingDelete = null
+                            }
+                        ) {
+                            Text("Só este", fontSize = 12.sp)
+                        }
+                        Button(
+                            colors = ButtonDefaults.buttonColors(containerColor = c.danger, contentColor = Color.White),
+                            onClick = {
+                                onDeleteTransaction(target, true)
+                                txPendingDelete = null
+                            }
+                        ) {
+                            Text("Este e próximos", fontSize = 12.sp)
+                        }
+                    } else {
+                        TextButton(
+                            onClick = {
+                                onDeleteTransaction(target, false)
+                                txPendingDelete = null
+                            }
+                        ) {
+                            Text("Excluir", color = c.danger, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { txPendingDelete = null }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun TransactionItemCard(
+    tx: Transaction,
+    onTogglePaid: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val c = FsTheme.colors
+    val isIncome = FinanceEngine.normalizeTransactionType(tx.type) == "income"
+    val isPaid = FinanceEngine.normalizeStatus(tx.paidStatus) == "paid"
+    val isOverdue = FinanceEngine.isOverdueTransaction(tx)
+    val recurrenceLabel = FinanceEngine.describeRecurrence(tx.recurrence, tx.recurrenceEnd)
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = c.bgCard,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (isOverdue) c.danger.copy(alpha = 0.55f) else c.border
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        color = if (isIncome) c.successSoft else c.primarySoft,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(text = FinanceEngine.categoryEmoji(tx.category), fontSize = 18.sp)
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = tx.description,
+                            color = c.textMain,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = buildString {
+                                append(tx.category)
+                                append(" • ")
+                                append(FinanceEngine.formatDateBR(tx.date))
+                                if (!tx.dueDate.isNullOrBlank() && tx.dueDate != tx.date) {
+                                    append(" (Venc. ${FinanceEngine.formatDateBR(tx.dueDate)})")
+                                }
+                            },
+                            color = c.textMuted,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Text(
+                    text = "${if (isIncome) "+" else "-"}${FinanceEngine.formatCurrency(tx.amount)}",
+                    color = if (isIncome) c.success else c.danger,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 15.sp
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        onClick = onTogglePaid,
+                        color = when {
+                            isPaid -> c.successSoft
+                            isOverdue -> c.dangerSoft
+                            else -> c.warningSoft
+                        },
+                        shape = RoundedCornerShape(999.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (isPaid) Icons.Rounded.CheckCircle else Icons.Rounded.Schedule,
+                                contentDescription = null,
+                                tint = when {
+                                    isPaid -> c.success
+                                    isOverdue -> c.danger
+                                    else -> c.warning
+                                },
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = when {
+                                    isPaid -> "Pago"
+                                    isOverdue -> "Vencido"
+                                    else -> "Pendente"
+                                },
+                                color = when {
+                                    isPaid -> c.success
+                                    isOverdue -> c.danger
+                                    else -> c.warning
+                                },
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+
+                    if (recurrenceLabel.isNotBlank() || !tx.parentId.isNullOrBlank()) {
+                        Surface(
+                            color = c.primarySoft,
+                            shape = RoundedCornerShape(999.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Repeat,
+                                    contentDescription = null,
+                                    tint = c.primary,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Text(
+                                    text = recurrenceLabel.ifBlank { "Recorrente" },
+                                    color = c.primary,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Row {
+                    IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            Icons.Rounded.Edit,
+                            contentDescription = "Editar",
+                            tint = c.textMuted,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                    IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            Icons.Rounded.DeleteOutline,
+                            contentDescription = "Excluir",
+                            tint = c.danger,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun TransactionFormDialog(
+    initialTransaction: Transaction?,
+    selectedYear: Int,
+    selectedMonthZeroBased: Int,
+    isSubmitting: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (String?, TransactionInput) -> Unit
+) {
+    val c = FsTheme.colors
+    val context = LocalContext.current
+
+    val defaultDate = remember(selectedYear, selectedMonthZeroBased) {
+        val today = LocalDate.now()
+        val day = FinanceEngine.clampDayToMonth(selectedYear, selectedMonthZeroBased, today.dayOfMonth)
+        "%04d-%02d-%02d".format(selectedYear, selectedMonthZeroBased + 1, day)
+    }
+
+    var type by remember {
+        mutableStateOf(
+            initialTransaction?.let { FinanceEngine.normalizeTransactionType(it.type) } ?: "expense"
+        )
+    }
+    var description by remember { mutableStateOf(initialTransaction?.description.orEmpty()) }
+    var amountText by remember {
+        mutableStateOf(initialTransaction?.amount?.let { "%.2f".format(it) }.orEmpty())
+    }
+
+    val presetCategories = if (type == "income") FinanceEngine.INCOME_CATEGORIES else FinanceEngine.EXPENSE_CATEGORIES
+    val initCat = initialTransaction?.category
+    var category by remember(type) {
+        mutableStateOf(
+            when {
+                initCat != null && presetCategories.contains(initCat) -> initCat
+                initCat != null -> "Outros"
+                type == "expense" -> "Moradia"
+                else -> "Salário"
+            }
+        )
+    }
+    var customCategory by remember {
+        mutableStateOf(
+            if (initCat != null && !presetCategories.contains(initCat)) initCat else ""
+        )
+    }
+
+    var dateStr by remember { mutableStateOf(initialTransaction?.date?.take(10) ?: defaultDate) }
+    var dueDateStr by remember {
+        mutableStateOf(initialTransaction?.dueDate?.take(10) ?: initialTransaction?.date?.take(10) ?: defaultDate)
+    }
+    var paidStatus by remember {
+        mutableStateOf(initialTransaction?.let { FinanceEngine.normalizeStatus(it.paidStatus) } ?: "pending")
+    }
+    var recurrence by remember { mutableStateOf(initialTransaction?.recurrence.orEmpty()) }
+    var recurrenceEnd by remember { mutableStateOf(initialTransaction?.recurrenceEnd?.take(10).orEmpty()) }
+
+    var catMenuExpanded by remember { mutableStateOf(false) }
+    var recMenuExpanded by remember { mutableStateOf(false) }
+
+    fun pickDate(currentIso: String, onPicked: (String) -> Unit) {
+        val base = FinanceEngine.parseIsoDate(currentIso) ?: LocalDate.now()
+        DatePickerDialog(
+            context,
+            { _, y, m, d ->
+                onPicked("%04d-%02d-%02d".format(y, m + 1, d))
+            },
+            base.year,
+            base.monthValue - 1,
+            base.dayOfMonth
+        ).show()
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = if (initialTransaction != null) "Editar Lançamento" else "Novo Lançamento",
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = { type = "expense" },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (type == "expense") c.danger else c.bgInput,
+                            contentColor = if (type == "expense") Color.White else c.textMuted
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Despesa", fontWeight = FontWeight.Bold)
+                    }
+                    Button(
+                        onClick = { type = "income" },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (type == "income") c.success else c.bgInput,
+                            contentColor = if (type == "income") Color.White else c.textMuted
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Receita", fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { description = it },
+                    label = { Text("Descrição") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                OutlinedTextField(
+                    value = amountText,
+                    onValueChange = { amountText = it },
+                    label = { Text("Valor (R$)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                // Categoria
+                Box {
+                    OutlinedButton(
+                        onClick = { catMenuExpanded = true },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Categoria: ${FinanceEngine.categoryEmoji(category)} $category")
+                    }
+                    DropdownMenu(expanded = catMenuExpanded, onDismissRequest = { catMenuExpanded = false }) {
+                        presetCategories.forEach { opt ->
+                            DropdownMenuItem(
+                                text = { Text("${FinanceEngine.categoryEmoji(opt)} $opt") },
+                                onClick = {
+                                    category = opt
+                                    catMenuExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+
+                if (category == "Outros") {
+                    OutlinedTextField(
+                        value = customCategory,
+                        onValueChange = { customCategory = it },
+                        label = { Text("Nome da categoria (opcional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                // Datas
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { pickDate(dateStr) { dateStr = it } },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("Data", fontSize = 10.sp, color = c.textMuted)
+                            Text(FinanceEngine.formatDateBR(dateStr), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { pickDate(dueDateStr.ifBlank { dateStr }) { dueDateStr = it } },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("Vencimento", fontSize = 10.sp, color = c.textMuted)
+                            Text(
+                                FinanceEngine.formatDateBR(dueDateStr.ifBlank { dateStr }),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+
+                // Status Pago / Pendente
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = paidStatus == "paid",
+                        onClick = { paidStatus = "paid" },
+                        label = { Text("Pago / Recebido") },
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilterChip(
+                        selected = paidStatus == "pending",
+                        onClick = { paidStatus = "pending" },
+                        label = { Text("Pendente") },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                // Recorrência
+                Box {
+                    val recLabel = FinanceEngine.RECURRENCE_OPTIONS.find { it.first == recurrence }?.second ?: "Não repetir"
+                    OutlinedButton(
+                        onClick = { recMenuExpanded = true },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.Repeat, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Repetição: $recLabel")
+                    }
+                    DropdownMenu(expanded = recMenuExpanded, onDismissRequest = { recMenuExpanded = false }) {
+                        FinanceEngine.RECURRENCE_OPTIONS.forEach { (valKey, label) ->
+                            DropdownMenuItem(
+                                text = { Text(label) },
+                                onClick = {
+                                    recurrence = valKey
+                                    recMenuExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+
+                if (recurrence.isNotBlank()) {
+                    OutlinedTextField(
+                        value = recurrenceEnd,
+                        onValueChange = { recurrenceEnd = it },
+                        label = { Text("Repetir até AAAA-MM-DD (opcional)") },
+                        placeholder = { Text("Deixe vazio para contínuo") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !isSubmitting,
+                onClick = {
+                    val finalCategory = if (category == "Outros" && customCategory.isNotBlank()) {
+                        customCategory.trim()
+                    } else category
+
+                    onSave(
+                        initialTransaction?.id,
+                        TransactionInput(
+                            description = description,
+                            amount = FinanceEngine.parseAmount(amountText),
+                            type = type,
+                            category = finalCategory,
+                            date = dateStr,
+                            dueDate = dueDateStr.takeIf { it.isNotBlank() },
+                            paidStatus = paidStatus,
+                            recurrence = recurrence.takeIf { it.isNotBlank() },
+                            recurrenceEnd = recurrenceEnd.takeIf { recurrence.isNotBlank() && it.isNotBlank() }
+                        )
+                    )
+                }
+            ) {
+                Text(if (isSubmitting) "Salvando..." else "Salvar")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancelar")
+            }
+        }
+    )
+}

@@ -1,0 +1,787 @@
+package br.com.fsltda.financeiro.domain
+
+import br.com.fsltda.financeiro.model.*
+import java.text.Normalizer
+import java.text.NumberFormat
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+data class OccurrenceDate(
+    val date: String,
+    val dueDate: String
+)
+
+object FinanceEngine {
+
+    val LOCALE_PT_BR: Locale = Locale("pt", "BR")
+
+    val SHORT_MONTHS_PT = listOf(
+        "Jan", "Fev", "Mar", "Abr", "Mai", "Jun",
+        "Jul", "Ago", "Set", "Out", "Nov", "Dez"
+    )
+
+    val FULL_MONTHS_PT = listOf(
+        "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
+        "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"
+    )
+
+    val DEFAULT_ACCOUNTS = listOf(
+        BankAccount(id = "carteira", name = "CARTEIRA", icon = "ri-wallet-3-line", balance = 0.0),
+        BankAccount(id = "itau", name = "ITAU", icon = "ri-bank-line", balance = 0.0),
+        BankAccount(id = "nubank", name = "NUBANK", icon = "ri-bank-line", balance = 0.0),
+        BankAccount(id = "merc-pg", name = "MERC. PG", icon = "ri-smartphone-line", balance = 0.0),
+        BankAccount(id = "inter", name = "INTER", icon = "ri-bank-line", balance = 0.0),
+        BankAccount(id = "bradesco", name = "BRADESCO", icon = "ri-bank-line", balance = 0.0)
+    )
+
+    val INCOME_CATEGORIES = listOf("Salário", "Outros")
+    val EXPENSE_CATEGORIES = listOf("Alimentação", "Moradia", "Transporte", "Lazer", "Outros")
+
+    val RECURRENCE_OPTIONS = listOf(
+        "" to "Não repetir",
+        "daily" to "Diariamente",
+        "weekly" to "Semanalmente",
+        "monthly" to "Mensalmente",
+        "yearly" to "Anualmente"
+    )
+
+    fun categoryEmoji(category: String?): String = when (category?.trim()) {
+        "Alimentação" -> "🍔"
+        "Moradia" -> "🏠"
+        "Transporte" -> "🚗"
+        "Lazer" -> "🎉"
+        "Salário" -> "💼"
+        else -> "🏷️"
+    }
+
+    fun normalizeTransactionType(type: String?): String {
+        val norm = type?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        return if (norm == "income" || norm == "receita") "income" else "expense"
+    }
+
+    fun normalizeStatus(status: String?): String {
+        val norm = status?.trim()?.lowercase(Locale.ROOT) ?: "paid"
+        return if (norm == "pending") "pending" else "paid"
+    }
+
+    fun parseAmount(raw: String?): Double {
+        val str = raw?.trim().orEmpty()
+        if (str.isEmpty()) return 0.0
+
+        var cleaned = str.replace(Regex("[^\\d,.-]"), "")
+        cleaned = if (cleaned.contains(',') && cleaned.contains('.')) {
+            cleaned.replace(".", "").replace(',', '.')
+        } else if (cleaned.contains(',')) {
+            cleaned.replace(',', '.')
+        } else {
+            cleaned
+        }
+
+        val parsed = cleaned.toDoubleOrNull() ?: return 0.0
+        return if (parsed.isFinite()) parsed else 0.0
+    }
+
+    fun formatCurrency(value: Double): String {
+        val safe = if (value.isFinite()) abs(value) else 0.0
+        return NumberFormat.getCurrencyInstance(LOCALE_PT_BR).format(safe)
+    }
+
+    fun formatSignedCurrency(value: Double): String {
+        val safe = if (value.isFinite()) value else 0.0
+        return NumberFormat.getCurrencyInstance(LOCALE_PT_BR).format(safe)
+    }
+
+    fun formatDateISO(date: LocalDate = LocalDate.now()): String =
+        date.format(DateTimeFormatter.ISO_LOCAL_DATE)
+
+    fun parseIsoDate(isoDate: String?): LocalDate? {
+        if (isoDate.isNullOrBlank()) return null
+        val slice = isoDate.trim().take(10)
+        return runCatching { LocalDate.parse(slice, DateTimeFormatter.ISO_LOCAL_DATE) }.getOrNull()
+    }
+
+    fun formatDateBR(isoDate: String?): String {
+        val parsed = parseIsoDate(isoDate) ?: return isoDate.orEmpty()
+        return "%02d/%02d/%04d".format(parsed.dayOfMonth, parsed.monthValue, parsed.year)
+    }
+
+    fun formatTimestampBR(isoTimestamp: String?): String {
+        if (isoTimestamp.isNullOrBlank()) return ""
+        return runCatching {
+            val instant = Instant.parse(isoTimestamp)
+            val zdt = instant.atZone(ZoneId.systemDefault())
+            "%02d/%02d/%04d %02d:%02d".format(
+                zdt.dayOfMonth,
+                zdt.monthValue,
+                zdt.year,
+                zdt.hour,
+                zdt.minute
+            )
+        }.getOrElse {
+            formatDateBR(isoTimestamp)
+        }
+    }
+
+    fun getDaysInMonth(year: Int, monthZeroBased: Int): Int {
+        val ym = YearMonth.of(year, monthZeroBased + 1)
+        return ym.lengthOfMonth()
+    }
+
+    fun clampDayToMonth(year: Int, monthZeroBased: Int, day: Int): Int {
+        val maxDay = getDaysInMonth(year, monthZeroBased)
+        return day.coerceAtLeast(1).coerceAtMost(maxDay)
+    }
+
+    fun getMonthKey(year: Int, monthZeroBased: Int): String =
+        "%04d-%02d".format(year, monthZeroBased + 1)
+
+    fun formatMonthYearTitle(year: Int, monthZeroBased: Int): String =
+        "${FULL_MONTHS_PT[monthZeroBased.coerceIn(0, 11)]} de $year"
+
+    fun getNextMonthDateString(isoDate: String?, targetYear: Int, targetMonthZeroBased: Int): String {
+        val originalDay = parseIsoDate(isoDate)?.dayOfMonth ?: 1
+        val clamped = clampDayToMonth(targetYear, targetMonthZeroBased, originalDay)
+        return "%04d-%02d-%02d".format(targetYear, targetMonthZeroBased + 1, clamped)
+    }
+
+    fun isTransactionInMonth(tx: Transaction, year: Int, monthZeroBased: Int): Boolean {
+        val d = parseIsoDate(tx.date) ?: return false
+        return d.year == year && (d.monthValue - 1) == monthZeroBased
+    }
+
+    fun isOverdueTransaction(tx: Transaction, today: LocalDate = LocalDate.now()): Boolean {
+        if (normalizeStatus(tx.paidStatus) == "paid") return false
+        val cmp = parseIsoDate(tx.dueDate) ?: parseIsoDate(tx.date) ?: return false
+        return cmp.isBefore(today)
+    }
+
+    fun describeRecurrence(recurrence: String?, endDate: String?): String {
+        val freq = recurrence?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        if (freq.isEmpty()) return ""
+        val label = when (freq) {
+            "daily" -> "Diária"
+            "weekly" -> "Semanal"
+            "monthly" -> "Mensal"
+            "yearly" -> "Anual"
+            else -> freq
+        }
+        if (endDate.isNullOrBlank()) return label
+        return "$label até ${formatDateBR(endDate)}"
+    }
+
+    // =========================================================
+    // RECORRÊNCIAS (Idêntico a recurrence.js)
+    // =========================================================
+
+    fun generateOccurrencesForMonth(
+        template: Transaction,
+        targetYear: Int,
+        targetMonthZeroBased: Int
+    ): List<OccurrenceDate> {
+        val freq = template.recurrence?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        if (freq.isEmpty()) return emptyList()
+
+        val startDate = parseIsoDate(template.date) ?: return emptyList()
+        val startStr = formatDateISO(startDate)
+        val endDate = parseIsoDate(template.recurrenceEnd)
+
+        val ym = YearMonth.of(targetYear, targetMonthZeroBased + 1)
+        val firstDay = ym.atDay(1)
+        val lastDay = ym.atEndOfMonth()
+
+        if (endDate != null && endDate.isBefore(firstDay)) return emptyList()
+        if (startDate.isAfter(lastDay)) return emptyList()
+
+        val effectiveEnd = if (endDate != null && endDate.isBefore(lastDay)) endDate else lastDay
+        val dueOffsetDays = parseIsoDate(template.dueDate)?.let { due ->
+            ChronoUnit.DAYS.between(startDate, due)
+        } ?: 0L
+
+        val dates = mutableListOf<LocalDate>()
+
+        when (freq) {
+            "daily" -> {
+                var cursor = if (startDate.isAfter(firstDay)) startDate else firstDay
+                while (!cursor.isAfter(effectiveEnd)) {
+                    if (cursor != startDate) dates.add(cursor)
+                    cursor = cursor.plusDays(1)
+                }
+            }
+            "weekly" -> {
+                var cursor = startDate
+                if (cursor.isBefore(firstDay)) {
+                    val diffDays = ChronoUnit.DAYS.between(cursor, firstDay)
+                    val weeksToSkip = ceil(diffDays.toDouble() / 7.0).toLong()
+                    cursor = cursor.plusDays(weeksToSkip * 7L)
+                }
+                while (!cursor.isAfter(effectiveEnd)) {
+                    if (!cursor.isBefore(firstDay) && cursor != startDate) {
+                        dates.add(cursor)
+                    }
+                    cursor = cursor.plusDays(7)
+                }
+            }
+            "monthly" -> {
+                val startYm = YearMonth.from(startDate)
+                if (ym.isAfter(startYm)) {
+                    val day = clampDayToMonth(targetYear, targetMonthZeroBased, startDate.dayOfMonth)
+                    val candidate = LocalDate.of(targetYear, targetMonthZeroBased + 1, day)
+                    if (!candidate.isAfter(effectiveEnd) && candidate != startDate) {
+                        dates.add(candidate)
+                    }
+                }
+            }
+            "yearly" -> {
+                if (targetYear > startDate.year && (targetMonthZeroBased + 1) == startDate.monthValue) {
+                    val day = clampDayToMonth(targetYear, targetMonthZeroBased, startDate.dayOfMonth)
+                    val candidate = LocalDate.of(targetYear, targetMonthZeroBased + 1, day)
+                    if (!candidate.isAfter(effectiveEnd) && candidate != startDate) {
+                        dates.add(candidate)
+                    }
+                }
+            }
+        }
+
+        return dates.map { d ->
+            val occIso = formatDateISO(d)
+            val dueIso = formatDateISO(d.plusDays(dueOffsetDays))
+            OccurrenceDate(
+                date = if (occIso == startStr) occIso else occIso,
+                dueDate = dueIso
+            )
+        }
+    }
+
+    // =========================================================
+    // INSIGHTS E ESTATÍSTICAS (Idêntico a insights.js)
+    // =========================================================
+
+    fun generateInsights(
+        transactions: List<Transaction>,
+        year: Int,
+        monthZeroBased: Int
+    ): List<InsightItem> {
+        val insights = mutableListOf<InsightItem>()
+        val curYm = YearMonth.of(year, monthZeroBased + 1)
+        val prevYm = curYm.minusMonths(1)
+
+        val curExp = transactions.filter {
+            normalizeTransactionType(it.type) == "expense" && isTransactionInMonth(it, year, monthZeroBased)
+        }
+        val prevExp = transactions.filter {
+            normalizeTransactionType(it.type) == "expense" &&
+                isTransactionInMonth(it, prevYm.year, prevYm.monthValue - 1)
+        }
+
+        val curTotal = curExp.sumOf { it.amount }
+        val prevTotal = prevExp.sumOf { it.amount }
+
+        // 1. Comparativo com mês anterior
+        if (prevTotal > 0 && curTotal > 0) {
+            val diff = ((curTotal - prevTotal) / prevTotal) * 100.0
+            if (abs(diff) >= 10.0) {
+                insights.add(
+                    InsightItem(
+                        severity = if (diff > 0) InsightSeverity.WARNING else InsightSeverity.SUCCESS,
+                        title = if (diff > 0) "Gastos aumentaram" else "Gastos diminuíram",
+                        message = "${abs(diff).roundToInt()}% ${if (diff > 0) "a mais" else "a menos"} que no mês anterior."
+                    )
+                )
+            }
+        }
+
+        // 2. Maior categoria
+        val byCat = curExp.groupBy { it.category.ifBlank { "Outros" } }
+            .mapValues { (_, list) -> list.sumOf { it.amount } }
+        val topCat = byCat.entries.maxByOrNull { it.value }
+        if (topCat != null && topCat.value > 0) {
+            insights.add(
+                InsightItem(
+                    severity = InsightSeverity.INFO,
+                    title = "Maior categoria",
+                    message = "${topCat.key}: ${formatCurrency(topCat.value)}"
+                )
+            )
+        }
+
+        // 3. Maior despesa individual
+        val biggest = curExp.maxByOrNull { it.amount }
+        if (biggest != null && biggest.amount > 0) {
+            insights.add(
+                InsightItem(
+                    severity = InsightSeverity.WARNING,
+                    title = "Maior despesa",
+                    message = "${biggest.description} — ${formatCurrency(biggest.amount)}"
+                )
+            )
+        }
+
+        // 4. Taxa de poupança
+        val income = transactions
+            .filter { normalizeTransactionType(it.type) == "income" && isTransactionInMonth(it, year, monthZeroBased) }
+            .sumOf { it.amount }
+
+        if (income > 0) {
+            val rate = ((income - curTotal) / income) * 100.0
+            insights.add(
+                InsightItem(
+                    severity = when {
+                        rate >= 20.0 -> InsightSeverity.SUCCESS
+                        rate >= 0.0 -> InsightSeverity.INFO
+                        else -> InsightSeverity.WARNING
+                    },
+                    title = "Taxa de poupança",
+                    message = if (rate >= 0) {
+                        "${rate.roundToInt()}% da renda sobrou este mês."
+                    } else {
+                        "Despesas superaram a renda em ${abs(rate).roundToInt()}% este mês."
+                    }
+                )
+            )
+        }
+
+        return insights
+    }
+
+    private fun normalizeBillKey(description: String?): String {
+        val raw = description?.trim()?.lowercase(LOCALE_PT_BR).orEmpty()
+        val decomposed = Normalizer.normalize(raw, Normalizer.Form.NFD)
+        return decomposed
+            .replace(Regex("[\\u0300-\\u036f]"), "")
+            .replace(Regex("\\s+"), " ")
+    }
+
+    fun compareTransactionsMonthOverMonth(
+        transactions: List<Transaction>,
+        year: Int,
+        monthZeroBased: Int
+    ): VariationReport {
+        val curYm = YearMonth.of(year, monthZeroBased + 1)
+        val prevYm = curYm.minusMonths(1)
+        val prevYear = prevYm.year
+        val prevMonth = prevYm.monthValue - 1
+
+        data class Bucket(val description: String, val category: String, var amount: Double)
+
+        val curMap = linkedMapOf<String, Bucket>()
+        val prevMap = linkedMapOf<String, Bucket>()
+
+        for (t in transactions) {
+            if (normalizeTransactionType(t.type) != "expense") continue
+            if (t.amount <= 0.0) continue
+            val key = normalizeBillKey(t.description)
+            if (key.isEmpty()) continue
+
+            if (isTransactionInMonth(t, year, monthZeroBased)) {
+                val b = curMap.getOrPut(key) {
+                    Bucket(t.description.trim(), t.category.ifBlank { "Outros" }, 0.0)
+                }
+                b.amount += t.amount
+            } else if (isTransactionInMonth(t, prevYear, prevMonth)) {
+                val b = prevMap.getOrPut(key) {
+                    Bucket(t.description.trim(), t.category.ifBlank { "Outros" }, 0.0)
+                }
+                b.amount += t.amount
+            }
+        }
+
+        val items = mutableListOf<VariationItem>()
+        var incCount = 0
+        var decCount = 0
+        var sameCount = 0
+        var prevTotalComparable = 0.0
+        var curTotalComparable = 0.0
+
+        for ((key, cur) in curMap) {
+            val prev = prevMap[key] ?: continue
+            if (prev.amount <= 0.0) continue
+
+            val diff = cur.amount - prev.amount
+            val pct = (diff / prev.amount) * 100.0
+            val dir = when {
+                diff > 0.005 -> VariationDirection.UP
+                diff < -0.005 -> VariationDirection.DOWN
+                else -> VariationDirection.SAME
+            }
+
+            when (dir) {
+                VariationDirection.UP -> incCount++
+                VariationDirection.DOWN -> decCount++
+                VariationDirection.SAME -> sameCount++
+            }
+
+            prevTotalComparable += prev.amount
+            curTotalComparable += cur.amount
+
+            items.add(
+                VariationItem(
+                    key = key,
+                    description = cur.description.ifBlank { prev.description },
+                    category = cur.category.ifBlank { prev.category.ifBlank { "Outros" } },
+                    prevAmount = prev.amount,
+                    curAmount = cur.amount,
+                    diff = diff,
+                    pct = pct,
+                    direction = dir
+                )
+            )
+        }
+
+        items.sortWith { a, b ->
+            val orderA = a.direction.ordinal
+            val orderB = b.direction.ordinal
+            if (orderA != orderB) {
+                orderA.compareTo(orderB)
+            } else {
+                when (a.direction) {
+                    VariationDirection.UP -> b.pct.compareTo(a.pct).takeIf { it != 0 } ?: b.diff.compareTo(a.diff)
+                    VariationDirection.DOWN -> a.pct.compareTo(b.pct).takeIf { it != 0 } ?: a.diff.compareTo(b.diff)
+                    VariationDirection.SAME -> b.curAmount.compareTo(a.curAmount)
+                }
+            }
+        }
+
+        val netDiff = curTotalComparable - prevTotalComparable
+        val netPct = if (prevTotalComparable > 0) (netDiff / prevTotalComparable) * 100.0 else 0.0
+
+        return VariationReport(
+            prevLabel = "${SHORT_MONTHS_PT[prevMonth]}/${prevYear.toString().takeLast(2)}",
+            curLabel = "${SHORT_MONTHS_PT[monthZeroBased]}/${year.toString().takeLast(2)}",
+            items = items,
+            increasesCount = incCount,
+            decreasesCount = decCount,
+            sameCount = sameCount,
+            prevTotalComparable = prevTotalComparable,
+            curTotalComparable = curTotalComparable,
+            netDiff = netDiff,
+            netPct = netPct
+        )
+    }
+
+    fun generateBudgetStatus(
+        budgets: List<Budget>,
+        transactions: List<Transaction>,
+        year: Int,
+        monthZeroBased: Int
+    ): List<BudgetStatus> {
+        val spending = mutableMapOf<String, Double>()
+        for (t in transactions) {
+            if (normalizeTransactionType(t.type) != "expense") continue
+            if (!isTransactionInMonth(t, year, monthZeroBased)) continue
+            val cat = t.category.ifBlank { "Outros" }
+            spending[cat] = (spending[cat] ?: 0.0) + t.amount
+        }
+
+        return budgets.map { b ->
+            val spent = spending[b.category] ?: 0.0
+            val pct = when {
+                b.amount > 0.0 -> (spent / b.amount) * 100.0
+                spent > 0.0 -> 100.0
+                else -> 0.0
+            }
+            val health = when {
+                pct >= 100.0 -> BudgetHealth.DANGER
+                pct >= 80.0 -> BudgetHealth.WARNING
+                else -> BudgetHealth.OK
+            }
+            BudgetStatus(
+                budget = b,
+                spent = spent,
+                percentage = pct,
+                health = health
+            )
+        }.sortedByDescending { it.percentage }
+    }
+
+    fun buildMonthlyCashFlowHistory(
+        transactions: List<Transaction>,
+        refYear: Int,
+        refMonthZeroBased: Int,
+        monthsCount: Int = 6
+    ): List<MonthlyBarPoint> {
+        val refYm = YearMonth.of(refYear, refMonthZeroBased + 1)
+        return ((monthsCount - 1) downTo 0).map { offset ->
+            val ym = refYm.minusMonths(offset.toLong())
+            val y = ym.year
+            val m = ym.monthValue - 1
+            val inMonth = transactions.filter { isTransactionInMonth(it, y, m) }
+            val inc = inMonth.filter { normalizeTransactionType(it.type) == "income" }.sumOf { it.amount }
+            val exp = inMonth.filter { normalizeTransactionType(it.type) == "expense" }.sumOf { it.amount }
+            MonthlyBarPoint(
+                label = "${SHORT_MONTHS_PT[m]}/${y.toString().takeLast(2)}",
+                income = inc,
+                expense = exp
+            )
+        }
+    }
+
+    fun buildCategoryBreakdown(
+        transactions: List<Transaction>,
+        year: Int,
+        monthZeroBased: Int
+    ): List<CategorySlice> {
+        val expenses = transactions.filter {
+            normalizeTransactionType(it.type) == "expense" && isTransactionInMonth(it, year, monthZeroBased)
+        }
+        val total = expenses.sumOf { it.amount }
+        if (total <= 0.0) return emptyList()
+
+        return expenses
+            .groupBy { it.category.ifBlank { "Outros" } }
+            .map { (cat, list) ->
+                val sum = list.sumOf { it.amount }
+                CategorySlice(
+                    category = cat,
+                    amount = sum,
+                    percentage = (sum / total) * 100.0
+                )
+            }
+            .sortedByDescending { it.amount }
+    }
+
+    fun projectCashFlow(
+        transactions: List<Transaction>,
+        year: Int,
+        monthZeroBased: Int,
+        monthsAhead: Int = 3,
+        currentBankBalance: Double = 0.0
+    ): CashFlowProjection {
+        val refYm = YearMonth.of(year, monthZeroBased + 1)
+
+        val activeMonthTotals = mutableListOf<Pair<Double, Double>>()
+        for (i in 1..3) {
+            val ym = refYm.minusMonths(i.toLong())
+            val inM = transactions.filter { isTransactionInMonth(it, ym.year, ym.monthValue - 1) }
+            if (inM.isNotEmpty()) {
+                val inc = inM.filter { normalizeTransactionType(it.type) == "income" }.sumOf { it.amount }
+                val exp = inM.filter { normalizeTransactionType(it.type) == "expense" }.sumOf { it.amount }
+                activeMonthTotals.add(inc to exp)
+            }
+        }
+
+        if (activeMonthTotals.isEmpty()) {
+            val curTx = transactions.filter { isTransactionInMonth(it, year, monthZeroBased) }
+            if (curTx.isNotEmpty()) {
+                val inc = curTx.filter { normalizeTransactionType(it.type) == "income" }.sumOf { it.amount }
+                val exp = curTx.filter { normalizeTransactionType(it.type) == "expense" }.sumOf { it.amount }
+                activeMonthTotals.add(inc to exp)
+            }
+        }
+
+        val avgInc = if (activeMonthTotals.isNotEmpty()) {
+            activeMonthTotals.sumOf { it.first } / activeMonthTotals.size
+        } else 0.0
+        val avgExp = if (activeMonthTotals.isNotEmpty()) {
+            activeMonthTotals.sumOf { it.second } / activeMonthTotals.size
+        } else 0.0
+
+        val refEndKey = "%04d-%02d-31".format(year, monthZeroBased + 1)
+        val txUpToRef = transactions.filter { it.date.isNotBlank() && it.date.take(10) <= refEndKey }
+        val historicalBalance =
+            txUpToRef.filter { normalizeTransactionType(it.type) == "income" }.sumOf { it.amount } -
+                txUpToRef.filter { normalizeTransactionType(it.type) == "expense" }.sumOf { it.amount }
+
+        val hasRealBank = currentBankBalance.isFinite() && currentBankBalance > 0.0
+        var balance = if (hasRealBank) currentBankBalance else historicalBalance
+
+        val recurringTemplates = transactions.filter { !it.recurrence.isNullOrBlank() && it.parentId.isNullOrBlank() }
+
+        val labels = mutableListOf<String>()
+        val values = mutableListOf<Double>()
+
+        for (i in 1..monthsAhead) {
+            val futureYm = refYm.plusMonths(i.toLong())
+            val fy = futureYm.year
+            val fm = futureYm.monthValue - 1
+            labels.add("${SHORT_MONTHS_PT[fm]}/${fy.toString().takeLast(2)}")
+
+            val existingFuture = transactions.filter { isTransactionInMonth(it, fy, fm) }
+            val existingKeys = existingFuture
+                .filter { !it.parentId.isNullOrBlank() }
+                .map { "${it.parentId}:${it.date.take(10)}" }
+                .toSet()
+
+            var scheduledInc = existingFuture.filter { normalizeTransactionType(it.type) == "income" }.sumOf { it.amount }
+            var scheduledExp = existingFuture.filter { normalizeTransactionType(it.type) == "expense" }.sumOf { it.amount }
+
+            for (tpl in recurringTemplates) {
+                val occs = generateOccurrencesForMonth(tpl, fy, fm)
+                for (occ in occs) {
+                    if (existingKeys.contains("${tpl.id}:${occ.date}")) continue
+                    if (normalizeTransactionType(tpl.type) == "income") {
+                        scheduledInc += tpl.amount
+                    } else {
+                        scheduledExp += tpl.amount
+                    }
+                }
+            }
+
+            val projectedInc = max(scheduledInc, avgInc)
+            val projectedExp = max(scheduledExp, avgExp)
+            balance += projectedInc - projectedExp
+            values.add((balance * 100.0).roundToInt() / 100.0)
+        }
+
+        return CashFlowProjection(
+            labels = labels,
+            values = values,
+            avgIncome = avgInc,
+            avgExpense = avgExp,
+            usedRealAccounts = hasRealBank
+        )
+    }
+
+    // =========================================================
+    // LIMITE ATÉ O PAGAMENTO (Idêntico a calculatePaydayAllowance)
+    // =========================================================
+
+    private fun formatShortDayMonth(date: LocalDate): String =
+        "%02d/%02d".format(date.dayOfMonth, date.monthValue)
+
+    fun calculatePaydayAllowance(
+        totalBankBalance: Double,
+        pendingExpenses: Double,
+        payday: Int = 5,
+        useAfterPending: Boolean = false,
+        referenceDate: LocalDate = LocalDate.now()
+    ): PaydayAllowanceInfo {
+        val safePayday = payday.coerceIn(1, 28)
+        val today = referenceDate
+
+        val nextPayday: LocalDate
+        val prevPayday: LocalDate
+        if (today.dayOfMonth < safePayday) {
+            nextPayday = LocalDate.of(today.year, today.monthValue, safePayday)
+            val prevMonth = today.minusMonths(1)
+            prevPayday = LocalDate.of(prevMonth.year, prevMonth.monthValue, safePayday)
+        } else {
+            val nextMonth = today.plusMonths(1)
+            nextPayday = LocalDate.of(nextMonth.year, nextMonth.monthValue, safePayday)
+            prevPayday = LocalDate.of(today.year, today.monthValue, safePayday)
+        }
+
+        val daysUntilPayday = max(1, ChronoUnit.DAYS.between(today, nextPayday).toInt())
+        val cycleTotalDays = max(1, ChronoUnit.DAYS.between(prevPayday, nextPayday).toInt())
+        val cycleElapsedDays = (cycleTotalDays - daysUntilPayday).coerceIn(0, cycleTotalDays)
+        val cycleElapsedPct = ((cycleElapsedDays.toDouble() / cycleTotalDays.toDouble()) * 100.0).roundToInt()
+
+        val pending = max(0.0, pendingExpenses)
+        val baseAmount = if (useAfterPending) totalBankBalance - pending else totalBankBalance
+        val safeBase = max(0.0, baseAmount)
+        val isDeficit = baseAmount < 0.0
+
+        val dailyAllowance = safeBase / daysUntilPayday
+        val weeklyAllowance = if (daysUntilPayday <= 7) safeBase else dailyAllowance * 7.0
+        val weeksRemaining = daysUntilPayday.toDouble() / 7.0
+
+        val slices = mutableListOf<WeeklySlice>()
+        var offset = 0
+        var sliceIdx = 1
+        while (offset < daysUntilPayday) {
+            val chunkDays = min(7, daysUntilPayday - offset)
+            val start = today.plusDays(offset.toLong())
+            val end = today.plusDays((offset + chunkDays - 1).toLong())
+            val amount = (safeBase / daysUntilPayday) * chunkDays
+
+            val label = when {
+                chunkDays == 7 -> "Semana $sliceIdx"
+                sliceIdx == 1 -> "Período atual"
+                else -> "Reta final"
+            }
+            val rangeLabel = if (chunkDays == 1) {
+                formatShortDayMonth(start)
+            } else {
+                "${formatShortDayMonth(start)} a ${formatShortDayMonth(end)}"
+            }
+
+            slices.add(
+                WeeklySlice(
+                    index = sliceIdx,
+                    label = label,
+                    rangeLabel = rangeLabel,
+                    days = chunkDays,
+                    amount = amount
+                )
+            )
+            offset += chunkDays
+            sliceIdx++
+        }
+
+        return PaydayAllowanceInfo(
+            payday = safePayday,
+            nextPaydayShort = formatShortDayMonth(nextPayday),
+            nextPaydayFull = formatDateBR(formatDateISO(nextPayday)),
+            prevPaydayShort = formatShortDayMonth(prevPayday),
+            daysUntilPayday = daysUntilPayday,
+            cycleTotalDays = cycleTotalDays,
+            cycleElapsedPct = cycleElapsedPct,
+            baseAmount = baseAmount,
+            safeBase = safeBase,
+            isDeficit = isDeficit,
+            dailyAllowance = dailyAllowance,
+            weeklyAllowance = weeklyAllowance,
+            weeksRemaining = weeksRemaining,
+            weeklySlices = slices
+        )
+    }
+
+    // =========================================================
+    // EXPORTAÇÃO CSV (Idêntico a export.js com proteção anti-formula)
+    // =========================================================
+
+    fun escapeCSV(value: String?): String {
+        var s = value.orEmpty()
+        val startsFormula = Regex("^[=+@\\t\\r]").containsMatchIn(s)
+        val unsafeMinus = s.startsWith("-") && !Regex("^-\\d+([.,]\\d+)?$").matches(s)
+        if (startsFormula || unsafeMinus) {
+            s = "'$s"
+        }
+        return if (Regex("[\",\\n\\r;]").containsMatchIn(s)) {
+            "\"${s.replace("\"", "\"\"")}\""
+        } else {
+            s
+        }
+    }
+
+    fun buildTransactionsCSV(transactions: List<Transaction>): String {
+        val header = listOf("Data", "Vencimento", "Descrição", "Categoria", "Tipo", "Status", "Valor")
+        val rows = transactions.map { t ->
+            val isIncome = normalizeTransactionType(t.type) == "income"
+            val status = if (normalizeStatus(t.paidStatus) == "paid") "Pago" else "Pendente"
+            val valStr = String.format(Locale.US, "%.2f", t.amount).replace('.', ',')
+            listOf(
+                t.date,
+                t.dueDate.orEmpty(),
+                t.description,
+                t.category,
+                if (isIncome) "Receita" else "Despesa",
+                status,
+                valStr
+            )
+        }
+        return (listOf(header) + rows)
+            .joinToString("\r\n") { row -> row.joinToString(";") { escapeCSV(it) } }
+    }
+
+    fun buildNotesCSV(notes: List<Note>): String {
+        val header = listOf("Criada em", "Conteúdo")
+        val rows = notes.map { n ->
+            listOf(
+                formatTimestampBR(n.createdAt),
+                n.content
+            )
+        }
+        return (listOf(header) + rows)
+            .joinToString("\r\n") { row -> row.joinToString(";") { escapeCSV(it) } }
+    }
+}

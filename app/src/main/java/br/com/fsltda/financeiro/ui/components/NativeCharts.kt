@@ -1,0 +1,427 @@
+package br.com.fsltda.financeiro.ui.components
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import br.com.fsltda.financeiro.domain.FinanceEngine
+import br.com.fsltda.financeiro.model.CashFlowProjection
+import br.com.fsltda.financeiro.model.CategorySlice
+import br.com.fsltda.financeiro.model.MonthlyBarPoint
+import br.com.fsltda.financeiro.ui.theme.FsTheme
+import kotlin.math.max
+
+private val CATEGORY_PALETTE = listOf(
+    Color(0xFF4E9EFF),
+    Color(0xFF4EE58E),
+    Color(0xFFFFC45D),
+    Color(0xFFFF7894),
+    Color(0xFFA78BFA),
+    Color(0xFF38BDF8),
+    Color(0xFFFB923C)
+)
+
+@Composable
+fun MonthlyCashFlowBarChart(
+    points: List<MonthlyBarPoint>,
+    modifier: Modifier = Modifier
+) {
+    val c = FsTheme.colors
+    var selectedIdx by remember(points) { mutableIntStateOf(points.lastIndex.coerceAtLeast(0)) }
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Receitas vs. Despesas",
+                color = c.textMain,
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                LegendDot(label = "Receitas", color = c.success)
+                LegendDot(label = "Despesas", color = c.primary)
+            }
+        }
+
+        if (points.isNotEmpty() && selectedIdx in points.indices) {
+            val pt = points[selectedIdx]
+            Spacer(modifier = Modifier.height(6.dp))
+            Surface(
+                color = c.bgInput,
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = pt.label,
+                        color = c.textMain,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp
+                    )
+                    Text(
+                        text = "+${FinanceEngine.formatCurrency(pt.income)}  •  -${FinanceEngine.formatCurrency(pt.expense)}",
+                        color = c.textMuted,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        val maxVal = max(1.0, points.maxOfOrNull { max(it.income, it.expense) } ?: 1.0)
+
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(175.dp)
+                .pointerInput(points) {
+                    detectTapGestures { tap ->
+                        if (points.isNotEmpty()) {
+                            val slotWidth = size.width.toFloat() / points.size
+                            val idx = (tap.x / slotWidth).toInt().coerceIn(0, points.lastIndex)
+                            selectedIdx = idx
+                        }
+                    }
+                }
+        ) {
+            val chartH = size.height - 8.dp.toPx()
+            val slotW = if (points.isNotEmpty()) size.width / points.size else size.width
+            val dash = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
+
+            for (step in 0..3) {
+                val y = chartH * (step / 3f)
+                drawLine(
+                    color = c.border,
+                    start = Offset(0f, y),
+                    end = Offset(size.width, y),
+                    strokeWidth = 1.dp.toPx(),
+                    pathEffect = dash
+                )
+            }
+
+            points.forEachIndexed { idx, pt ->
+                val centerX = slotW * idx + slotW / 2f
+                val barW = (slotW * 0.28f).coerceAtMost(18.dp.toPx())
+                val gap = 3.dp.toPx()
+
+                if (idx == selectedIdx) {
+                    drawRoundRect(
+                        color = c.primarySoft.copy(alpha = 0.35f),
+                        topLeft = Offset(slotW * idx + 4.dp.toPx(), 0f),
+                        size = Size(slotW - 8.dp.toPx(), chartH),
+                        cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx())
+                    )
+                }
+
+                val incH = ((pt.income / maxVal).toFloat() * (chartH - 8.dp.toPx())).coerceAtLeast(3.dp.toPx())
+                val expH = ((pt.expense / maxVal).toFloat() * (chartH - 8.dp.toPx())).coerceAtLeast(3.dp.toPx())
+
+                drawRoundRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(c.success, c.success.copy(alpha = 0.45f)),
+                        startY = chartH - incH,
+                        endY = chartH
+                    ),
+                    topLeft = Offset(centerX - barW - gap / 2f, chartH - incH),
+                    size = Size(barW, incH),
+                    cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx())
+                )
+
+                drawRoundRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(c.primary, c.primary.copy(alpha = 0.45f)),
+                        startY = chartH - expH,
+                        endY = chartH
+                    ),
+                    topLeft = Offset(centerX + gap / 2f, chartH - expH),
+                    size = Size(barW, expH),
+                    cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx())
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceAround
+        ) {
+            points.forEachIndexed { idx, pt ->
+                Text(
+                    text = pt.label,
+                    color = if (idx == selectedIdx) c.primary else c.textMuted,
+                    fontSize = 11.sp,
+                    fontWeight = if (idx == selectedIdx) FontWeight.Bold else FontWeight.Normal,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun CategoryDonutChart(
+    slices: List<CategorySlice>,
+    modifier: Modifier = Modifier
+) {
+    val c = FsTheme.colors
+    Column(modifier = modifier.fillMaxWidth()) {
+        Text(
+            text = "Despesas por Categoria",
+            color = c.textMain,
+            fontWeight = FontWeight.Bold,
+            fontSize = 15.sp
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+
+        if (slices.isEmpty()) {
+            Text(
+                text = "Nenhuma despesa registrada neste mês.",
+                color = c.textMuted,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(vertical = 20.dp)
+            )
+            return@Column
+        }
+
+        val total = slices.sumOf { it.amount }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier.size(140.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize().padding(10.dp)) {
+                    val strokeW = 20.dp.toPx()
+                    var startAngle = -90f
+                    slices.forEachIndexed { idx, s ->
+                        val sweep = ((s.percentage / 100.0) * 360.0).toFloat()
+                        val color = CATEGORY_PALETTE[idx % CATEGORY_PALETTE.size]
+                        drawArc(
+                            color = color,
+                            startAngle = startAngle,
+                            sweepAngle = (sweep - 2f).coerceAtLeast(1.5f),
+                            useCenter = false,
+                            style = Stroke(width = strokeW, cap = StrokeCap.Butt)
+                        )
+                        startAngle += sweep
+                    }
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "Total",
+                        color = c.textMuted,
+                        fontSize = 11.sp
+                    )
+                    Text(
+                        text = FinanceEngine.formatCurrency(total),
+                        color = c.textMain,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(14.dp))
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                slices.take(5).forEachIndexed { idx, s ->
+                    val color = CATEGORY_PALETTE[idx % CATEGORY_PALETTE.size]
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .background(color)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "${FinanceEngine.categoryEmoji(s.category)} ${s.category}",
+                                color = c.textMain,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Text(
+                            text = "${s.percentage.toInt()}%",
+                            color = c.textMuted,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ProjectionLineChart(
+    projection: CashFlowProjection,
+    modifier: Modifier = Modifier
+) {
+    val c = FsTheme.colors
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Text(
+                    text = "Projeção de Fluxo de Caixa (3 meses)",
+                    color = c.textMain,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp
+                )
+                Text(
+                    text = if (projection.usedRealAccounts) {
+                        "Baseada no saldo real das suas contas + recorrências"
+                    } else {
+                        "Baseada no histórico e recorrências agendadas"
+                    },
+                    color = c.textMuted,
+                    fontSize = 11.sp
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        if (projection.values.isEmpty()) return@Column
+
+        val minV = projection.values.minOrNull() ?: 0.0
+        val maxV = projection.values.maxOrNull() ?: 1.0
+        val span = max(1.0, maxV - minV)
+
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(130.dp)
+                .padding(horizontal = 16.dp)
+        ) {
+            val w = size.width
+            val h = size.height - 16.dp.toPx()
+            val pts = projection.values.mapIndexed { idx, v ->
+                val x = if (projection.values.size == 1) w / 2f else w * (idx.toFloat() / (projection.values.size - 1))
+                val normY = ((v - minV) / span).toFloat()
+                val y = h - (normY * (h - 24.dp.toPx())) - 12.dp.toPx()
+                Offset(x, y)
+            }
+
+            if (pts.size >= 2) {
+                val fillPath = Path().apply {
+                    moveTo(pts.first().x, h)
+                    pts.forEach { lineTo(it.x, it.y) }
+                    lineTo(pts.last().x, h)
+                    close()
+                }
+                drawPath(
+                    path = fillPath,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(c.primary.copy(alpha = 0.30f), Color.Transparent),
+                        startY = 0f,
+                        endY = h
+                    )
+                )
+
+                val linePath = Path().apply {
+                    moveTo(pts.first().x, pts.first().y)
+                    for (i in 1 until pts.size) {
+                        lineTo(pts[i].x, pts[i].y)
+                    }
+                }
+                drawPath(
+                    path = linePath,
+                    color = c.primary,
+                    style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
+            }
+
+            pts.forEachIndexed { idx, pt ->
+                val isPositive = projection.values[idx] >= 0.0
+                val dotColor = if (isPositive) c.success else c.danger
+                drawCircle(color = c.bgCard, radius = 6.dp.toPx(), center = pt)
+                drawCircle(color = dotColor, radius = 4.dp.toPx(), center = pt)
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            projection.labels.forEachIndexed { idx, label ->
+                val v = projection.values.getOrElse(idx) { 0.0 }
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(text = label, color = c.textMuted, fontSize = 11.sp)
+                    Text(
+                        text = FinanceEngine.formatSignedCurrency(v),
+                        color = if (v >= 0) c.success else c.danger,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LegendDot(label: String, color: Color) {
+    val c = FsTheme.colors
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(color)
+        )
+        Spacer(modifier = Modifier.width(4.dp))
+        Text(text = label, color = c.textMuted, fontSize = 11.sp)
+    }
+}
