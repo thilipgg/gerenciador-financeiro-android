@@ -1,5 +1,9 @@
 # F.S. LTDA — Gestor Financeiro (Android Nativo)
 
+[![Baixar APK Android](https://img.shields.io/badge/📲_Baixar_APK_Android-v1.1.0_(Download_Direto)-2563eb?style=for-the-badge)](https://github.com/thilipgg/gerenciador-financeiro-android/releases/latest/download/FS-LTDA-Gestor-Financeiro.apk)
+
+> **Download rápido no celular:** toque no botão azul acima (ou acesse a aba [**Releases**](https://github.com/thilipgg/gerenciador-financeiro-android/releases/latest)) para baixar o arquivo `FS-LTDA-Gestor-Financeiro.apk` direto e instalar no Android.
+
 Versão **100% nativa para Android** construída em **Kotlin + Jetpack Compose (Material 3)** do gestor financeiro [thilipgg/gerenciador-financeiro](https://github.com/thilipgg/gerenciador-financeiro), compartilhando o mesmo banco de dados **Supabase** em tempo real e oferecendo **Modo Visitante** offline no aparelho.
 
 ## Funcionalidades
