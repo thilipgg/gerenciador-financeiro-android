@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">F.S. LTDA</string>
+    <string name="shortcut_new_expense_short">Nova Despesa</string>
+    <string name="shortcut_new_expense_long">Registrar nova despesa</string>
+    <string name="shortcut_new_income_short">Nova Receita</string>
+    <string name="shortcut_new_income_long">Registrar nova receita</string>
+    <string name="shortcut_monthly_short">Controle Mensal</string>
+    <string name="shortcut_monthly_long">Ver saldo e limite até o pagamento</string>
+    <string name="widget_description">Saldo livre, limite diário até o pagamento e próxima conta a vencer.</string>
 </resources>

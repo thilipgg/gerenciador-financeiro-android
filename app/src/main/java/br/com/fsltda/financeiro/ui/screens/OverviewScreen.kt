@@ -129,7 +129,7 @@ fun OverviewScreen(
                             Text("Saldo do Mês", color = c.textMuted, fontSize = 12.sp)
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = FinanceEngine.formatSignedCurrency(monthBalance),
+                                text = FinanceEngine.formatMaskedCurrency(monthBalance, state.isPrivacyMode, signed = true),
                                 color = if (monthBalance >= 0) c.success else c.danger,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 24.sp
@@ -170,7 +170,7 @@ fun OverviewScreen(
                         }
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = FinanceEngine.formatCurrency(totalIncome),
+                            text = FinanceEngine.formatMaskedCurrency(totalIncome, state.isPrivacyMode),
                             color = c.success,
                             fontWeight = FontWeight.Bold,
                             fontSize = 17.sp
@@ -190,14 +190,14 @@ fun OverviewScreen(
                         }
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = FinanceEngine.formatCurrency(totalExpense),
+                            text = FinanceEngine.formatMaskedCurrency(totalExpense, state.isPrivacyMode),
                             color = c.danger,
                             fontWeight = FontWeight.Bold,
                             fontSize = 17.sp
                         )
                         if (pendingExpense > 0.0) {
                             Text(
-                                text = "Pend.: ${FinanceEngine.formatCurrency(pendingExpense)}",
+                                text = "Pend.: ${FinanceEngine.formatMaskedCurrency(pendingExpense, state.isPrivacyMode)}",
                                 color = c.warning,
                                 fontSize = 11.sp
                             )
@@ -210,19 +210,19 @@ fun OverviewScreen(
         // Gráfico de Barras
         item {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
-                MonthlyCashFlowBarChart(points = barPoints)
+                MonthlyCashFlowBarChart(points = barPoints, hideValues = state.isPrivacyMode)
             }
         }
 
         // Gráfico Donut por Categoria
         item {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
-                CategoryDonutChart(slices = categorySlices)
+                CategoryDonutChart(slices = categorySlices, hideValues = state.isPrivacyMode)
             }
         }
 
         // Insights Automáticos
-        if (insights.isNotEmpty()) {
+        if (insights.isNotEmpty() && !state.isPrivacyMode) {
             item {
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -342,7 +342,7 @@ fun OverviewScreen(
                                     )
                                     Spacer(modifier = Modifier.height(5.dp))
                                     Text(
-                                        text = "${FinanceEngine.formatCurrency(bs.spent)} de ${FinanceEngine.formatCurrency(bs.budget.amount)}",
+                                        text = "${FinanceEngine.formatMaskedCurrency(bs.spent, state.isPrivacyMode)} de ${FinanceEngine.formatMaskedCurrency(bs.budget.amount, state.isPrivacyMode)}",
                                         color = c.textMuted,
                                         fontSize = 11.sp
                                     )
@@ -447,7 +447,7 @@ fun OverviewScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "${FinanceEngine.formatCurrency(goal.currentAmount)} / ${FinanceEngine.formatCurrency(goal.targetAmount)}",
+                                            text = "${FinanceEngine.formatMaskedCurrency(goal.currentAmount, state.isPrivacyMode)} / ${FinanceEngine.formatMaskedCurrency(goal.targetAmount, state.isPrivacyMode)}",
                                             color = c.textMuted,
                                             fontSize = 12.sp
                                         )
@@ -486,7 +486,7 @@ fun OverviewScreen(
         // Projeção de Fluxo de Caixa
         item {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
-                ProjectionLineChart(projection = projection)
+                ProjectionLineChart(projection = projection, hideValues = state.isPrivacyMode)
             }
         }
     }

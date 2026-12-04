@@ -1,7 +1,10 @@
 package br.com.fsltda.financeiro
 
 import br.com.fsltda.financeiro.domain.FinanceEngine
+import br.com.fsltda.financeiro.model.BankAccount
+import br.com.fsltda.financeiro.model.PaydayMode
 import br.com.fsltda.financeiro.model.Transaction
+import br.com.fsltda.financeiro.model.TransactionInput
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test
@@ -84,5 +87,87 @@ class FinanceEngineTest {
         val tx = json.decodeFromString<Transaction>(raw)
         assertEquals("98765", tx.id)
         assertEquals(245.90, tx.amount, 0.001)
+    }
+
+    @Test
+    fun `buildInstallmentTransactions splits total with exact cents and clamps February`() {
+        val base = TransactionInput(
+            description = "Notebook",
+            amount = 100.0,
+            type = "expense",
+            category = "Outros",
+            date = "2026-01-31",
+            dueDate = "2026-01-31",
+            paidStatus = "paid",
+            recurrence = null,
+            recurrenceEnd = null
+        )
+        val parcels = FinanceEngine.buildInstallmentTransactions(base, installmentsCount = 3, amountIsTotal = true)
+        assertEquals(3, parcels.size)
+        assertEquals("Notebook (1/3)", parcels[0].description)
+        assertEquals("Notebook (2/3)", parcels[1].description)
+        assertEquals("2026-02-28", parcels[1].dueDate)
+        assertEquals("paid", parcels[0].paidStatus)
+        assertEquals("pending", parcels[1].paidStatus)
+        assertEquals(100.0, parcels.sumOf { it.amount }, 0.001)
+    }
+
+    @Test
+    fun `parseSharedReceiptText extracts Pix amount date type and recipient`() {
+        val pixOut = """
+            Comprovante de transferência Pix
+            Valor: R$ 145,90
+            Para: Supermercado Bom Preço
+            Data: 04/12/2026
+        """.trimIndent()
+        val draftOut = FinanceEngine.parseSharedReceiptText(pixOut, LocalDate.of(2026, 12, 4))
+        assertEquals("expense", draftOut.type)
+        assertEquals(145.90, draftOut.amount ?: 0.0, 0.001)
+        assertEquals("2026-12-04", draftOut.date)
+        assertTrue(draftOut.description.contains("Supermercado Bom Preço"))
+
+        val pixIn = "Você recebeu um Pix de R$ 500,00 em 04/12/2026"
+        val draftIn = FinanceEngine.parseSharedReceiptText(pixIn, LocalDate.of(2026, 12, 4))
+        assertEquals("income", draftIn.type)
+        assertEquals(500.0, draftIn.amount ?: 0.0, 0.001)
+    }
+
+    @Test
+    fun `computeWidgetSnapshot detects tomorrow due bill on day 4 for day 5 and respects privacy mode`() {
+        val today = LocalDate.of(2026, 12, 4)
+        val txs = listOf(
+            Transaction(
+                id = "1",
+                description = "Internet Fibra",
+                amount = 129.90,
+                type = "expense",
+                category = "Moradia",
+                date = "2026-12-05",
+                dueDate = "2026-12-05",
+                paidStatus = "pending"
+            )
+        )
+        val accs = listOf(BankAccount(id = "nubank", name = "NUBANK", balance = 1500.0))
+
+        val snapVisible = FinanceEngine.computeWidgetSnapshot(
+            transactions = txs,
+            accounts = accs,
+            paydayDay = 10,
+            paydayMode = PaydayMode.AFTER_PENDING,
+            privacyMode = false,
+            today = today
+        )
+        assertTrue(snapVisible.hasAlert)
+        assertTrue(snapVisible.nextDueText.startsWith("Amanhã (05/12): Internet Fibra"))
+
+        val snapPrivate = FinanceEngine.computeWidgetSnapshot(
+            transactions = txs,
+            accounts = accs,
+            paydayDay = 10,
+            paydayMode = PaydayMode.AFTER_PENDING,
+            privacyMode = true,
+            today = today
+        )
+        assertTrue(snapPrivate.nextDueText.contains(FinanceEngine.MASKED_MONEY))
     }
 }

@@ -43,6 +43,7 @@ private val CATEGORY_PALETTE = listOf(
 @Composable
 fun MonthlyCashFlowBarChart(
     points: List<MonthlyBarPoint>,
+    hideValues: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val c = FsTheme.colors
@@ -86,7 +87,11 @@ fun MonthlyCashFlowBarChart(
                         fontSize = 12.sp
                     )
                     Text(
-                        text = "+${FinanceEngine.formatCurrency(pt.income)}  •  -${FinanceEngine.formatCurrency(pt.expense)}",
+                        text = if (hideValues) {
+                            "${FinanceEngine.MASKED_MONEY}  •  ${FinanceEngine.MASKED_MONEY}"
+                        } else {
+                            "+${FinanceEngine.formatCurrency(pt.income)}  •  -${FinanceEngine.formatCurrency(pt.expense)}"
+                        },
                         color = c.textMuted,
                         fontSize = 12.sp
                     )
@@ -189,6 +194,7 @@ fun MonthlyCashFlowBarChart(
 @Composable
 fun CategoryDonutChart(
     slices: List<CategorySlice>,
+    hideValues: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val c = FsTheme.colors
@@ -244,7 +250,7 @@ fun CategoryDonutChart(
                         fontSize = 11.sp
                     )
                     Text(
-                        text = FinanceEngine.formatCurrency(total),
+                        text = FinanceEngine.formatMaskedCurrency(total, hideValues),
                         color = c.textMain,
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp
@@ -300,6 +306,7 @@ fun CategoryDonutChart(
 @Composable
 fun ProjectionLineChart(
     projection: CashFlowProjection,
+    hideValues: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val c = FsTheme.colors
@@ -400,7 +407,7 @@ fun ProjectionLineChart(
                 ) {
                     Text(text = label, color = c.textMuted, fontSize = 11.sp)
                     Text(
-                        text = FinanceEngine.formatSignedCurrency(v),
+                        text = FinanceEngine.formatMaskedCurrency(v, hideValues, signed = true),
                         color = if (v >= 0) c.success else c.danger,
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp

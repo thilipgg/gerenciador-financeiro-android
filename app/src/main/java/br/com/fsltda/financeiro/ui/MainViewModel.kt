@@ -6,9 +6,11 @@ import androidx.lifecycle.viewModelScope
 import br.com.fsltda.financeiro.data.FinanceRepository
 import br.com.fsltda.financeiro.domain.FinanceEngine
 import br.com.fsltda.financeiro.model.*
+import br.com.fsltda.financeiro.util.BiometricAuthHelper
 import br.com.fsltda.financeiro.util.CsvExporter
 import br.com.fsltda.financeiro.util.DueDateNotificationHelper
 import br.com.fsltda.financeiro.util.SoundManager
+import br.com.fsltda.financeiro.widget.FsFinanceWidgetProvider
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,14 +35,20 @@ data class MainUiState(
     val isDemoMode: Boolean = false,
     val isDarkTheme: Boolean = true,
     val isSoundEnabled: Boolean = true,
+    val isPrivacyMode: Boolean = false,
+    val isBiometricEnabled: Boolean = false,
+    val isBiometricAvailable: Boolean = false,
+    val isAppLocked: Boolean = false,
     val avatarUri: String? = null,
     val notificationsGranted: Boolean = false,
+    val notificationPrefs: NotificationPrefs = NotificationPrefs(),
 
     val activeTab: DashboardTab = DashboardTab.OVERVIEW,
     val selectedYear: Int = LocalDate.now().year,
     val selectedMonth: Int = LocalDate.now().monthValue - 1, // 0..11
 
     val transactions: List<Transaction> = emptyList(),
+    val receiptAttachments: Map<String, String> = emptyMap(),
     val budgets: List<Budget> = emptyList(),
     val goals: List<Goal> = emptyList(),
     val accounts: List<BankAccount> = FinanceEngine.DEFAULT_ACCOUNTS,
@@ -48,8 +56,8 @@ data class MainUiState(
 
     // Filtros de Lançamentos
     val searchQuery: String = "",
-    val typeFilter: String = "all", // "all" | "income" | "expense"
-    val statusFilter: String = "all", // "all" | "paid" | "pending" | "overdue"
+    val typeFilter: String = "all",
+    val statusFilter: String = "all",
     val sortField: SortField = SortField.DUE_DATE,
     val sortAscending: Boolean = true,
 
@@ -64,6 +72,9 @@ data class MainUiState(
     // Anotações
     val notesSearchQuery: String = "",
 
+    // Rascunho recebido por Atalho ou Compartilhamento de Comprovante Pix
+    val pendingSharedDraft: SharedTransactionDraft? = null,
+
     // Feedback
     val toast: ToastBanner? = null
 )
@@ -73,10 +84,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val repository = FinanceRepository(application)
     val soundManager = SoundManager(application)
 
+    private val initialBiometricEnabled = repository.isBiometricEnabled()
+    private val biometricAvailable = BiometricAuthHelper.isAvailable(application)
+
     private val _uiState = MutableStateFlow(
         MainUiState(
             isDarkTheme = repository.isDarkTheme(),
             isSoundEnabled = repository.isSoundEnabled(),
+            isPrivacyMode = repository.isPrivacyMode(),
+            isBiometricEnabled = initialBiometricEnabled && biometricAvailable,
+            isBiometricAvailable = biometricAvailable,
+            isAppLocked = initialBiometricEnabled && biometricAvailable,
+            notificationPrefs = repository.getNotificationPrefs(),
+            receiptAttachments = repository.getReceiptAttachments(),
             paydayDay = repository.getPaydayDay(),
             paydayMode = repository.getPaydayMode(),
             notificationsGranted = DueDateNotificationHelper.hasNotificationPermission(application)
@@ -108,22 +128,111 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 loadAllDashboardData()
             } else {
-                _uiState.update { it.copy(isBootstrapping = false, user = null) }
+                // Se não há sessão logada, não bloqueia a tela de login
+                _uiState.update { it.copy(isBootstrapping = false, user = null, isAppLocked = false) }
             }
         }
+    }
+
+    private fun syncWidgetSnapshot(
+        transactions: List<Transaction> = _uiState.value.transactions,
+        accounts: List<BankAccount> = _uiState.value.accounts,
+        paydayDay: Int = _uiState.value.paydayDay,
+        paydayMode: PaydayMode = _uiState.value.paydayMode,
+        privacyMode: Boolean = _uiState.value.isPrivacyMode
+    ) {
+        val snap = FinanceEngine.computeWidgetSnapshot(
+            transactions = transactions,
+            accounts = accounts,
+            paydayDay = paydayDay,
+            paydayMode = paydayMode,
+            privacyMode = privacyMode
+        )
+        repository.saveWidgetSnapshot(snap)
+        FsFinanceWidgetProvider.updateAllWidgets(getApplication())
+    }
+
+    // =========================================================
+    // BIOMETRIA, PRIVACIDADE E NOTIFICAÇÕES
+    // =========================================================
+
+    fun unlockApp() {
+        soundManager.playSuccess()
+        _uiState.update { it.copy(isAppLocked = false) }
+    }
+
+    fun setBiometricLockEnabled(enabled: Boolean) {
+        if (enabled && !BiometricAuthHelper.isAvailable(getApplication())) {
+            showToast("Cadastre digital ou senha no aparelho antes de ativar.", isError = true)
+            return
+        }
+        repository.setBiometricEnabled(enabled)
+        soundManager.playClick()
+        _uiState.update { it.copy(isBiometricEnabled = enabled, isAppLocked = false) }
+        showToast(if (enabled) "Proteção por biometria ativada!" else "Proteção por biometria desativada.")
+    }
+
+    fun togglePrivacyMode() {
+        soundManager.playClick()
+        val next = !_uiState.value.isPrivacyMode
+        repository.setPrivacyMode(next)
+        _uiState.update { it.copy(isPrivacyMode = next) }
+        syncWidgetSnapshot(privacyMode = next)
     }
 
     fun refreshNotificationPermissionState() {
         val granted = DueDateNotificationHelper.hasNotificationPermission(getApplication())
         _uiState.update { it.copy(notificationsGranted = granted) }
         if (granted) {
+            DueDateNotificationHelper.scheduleDailyWork(getApplication())
             DueDateNotificationHelper.checkAndNotifyDueDates(
                 getApplication(),
                 repository,
                 _uiState.value.transactions,
-                force = true
+                force = false
             )
         }
+    }
+
+    fun updateNotificationPrefs(newPrefs: NotificationPrefs) {
+        repository.saveNotificationPrefs(newPrefs)
+        DueDateNotificationHelper.scheduleNextDailyAlarm(getApplication())
+        soundManager.playSuccess()
+        _uiState.update { it.copy(notificationPrefs = newPrefs) }
+        showToast("Configurações de lembrete salvas (%02d:%02d).".format(newPrefs.reminderHour, newPrefs.reminderMinute))
+    }
+
+    fun sendTestNotificationNow() {
+        val sent = DueDateNotificationHelper.checkAndNotifyDueDates(
+            context = getApplication(),
+            repository = repository,
+            transactions = _uiState.value.transactions,
+            force = true,
+            sendTestIfNone = true
+        )
+        if (sent) {
+            soundManager.playSuccess()
+            showToast("Notificação enviada! Confira a barra superior do Android.")
+        } else {
+            showToast("Ative a permissão de notificações primeiro.", isError = true)
+        }
+    }
+
+    // =========================================================
+    // ATALHOS DO ÍCONE & COMPROVANTE PIX COMPARTILHADO
+    // =========================================================
+
+    fun openFromExternalDraft(draft: SharedTransactionDraft) {
+        _uiState.update {
+            it.copy(
+                activeTab = DashboardTab.TRANSACTIONS,
+                pendingSharedDraft = draft
+            )
+        }
+    }
+
+    fun consumePendingSharedDraft() {
+        _uiState.update { it.copy(pendingSharedDraft = null) }
     }
 
     fun showToast(message: String, isError: Boolean = false) {
@@ -155,6 +264,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         isSubmitting = false,
                         user = user,
                         isDemoMode = false,
+                        isAppLocked = false,
                         avatarUri = repository.getSavedAvatar(user.id)
                     )
                 }
@@ -179,6 +289,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 user = demoUser,
                 isDemoMode = true,
+                isAppLocked = false,
                 avatarUri = repository.getSavedAvatar(demoUser.id)
             )
         }
@@ -194,6 +305,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(
                     user = null,
                     isDemoMode = false,
+                    isAppLocked = false,
                     transactions = emptyList(),
                     budgets = emptyList(),
                     goals = emptyList(),
@@ -260,6 +372,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         budgets = budgets
                     )
                 }
+                syncWidgetSnapshot(transactions = tx)
             } catch (e: Exception) {
                 _uiState.update { it.copy(isLoading = false) }
                 showToast("Falha ao atualizar mês: ${e.message}", isError = true)
@@ -293,11 +406,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val budgets = repository.fetchBudgets(monthKey)
                 val goals = repository.fetchGoals()
                 val accounts = repository.fetchAccounts()
+                val receipts = repository.getReceiptAttachments()
 
                 _uiState.update {
                     it.copy(
                         isLoading = false,
                         transactions = tx,
+                        receiptAttachments = receipts,
                         notes = notes,
                         budgets = budgets,
                         goals = goals,
@@ -305,6 +420,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
 
+                syncWidgetSnapshot(transactions = tx, accounts = accounts)
                 DueDateNotificationHelper.checkAndNotifyDueDates(getApplication(), repository, tx)
             } catch (e: Exception) {
                 _uiState.update { it.copy(isLoading = false) }
@@ -387,10 +503,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // =========================================================
-    // CRUD DE LANÇAMENTOS
+    // CRUD DE LANÇAMENTOS (+ PARCELAMENTO 2x..24x + COMPROVANTE)
     // =========================================================
 
-    fun saveTransaction(editId: String?, input: TransactionInput, onComplete: () -> Unit) {
+    fun saveTransaction(
+        editId: String?,
+        input: TransactionInput,
+        installmentsCount: Int = 1,
+        amountIsTotal: Boolean = true,
+        receiptPath: String? = null,
+        onComplete: () -> Unit
+    ) {
         if (input.description.isBlank() || input.amount <= 0.0) {
             showToast("Preencha descrição e valor maior que zero.", isError = true)
             return
@@ -402,17 +525,43 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 if (!editId.isNullOrBlank()) {
                     repository.updateTransaction(editId, input)
+                    repository.setReceiptAttachment(editId, receiptPath)
                     showToast("Transação atualizada!")
+                } else if (installmentsCount > 1) {
+                    val batchInputs = FinanceEngine.buildInstallmentTransactions(
+                        base = input,
+                        installmentsCount = installmentsCount,
+                        amountIsTotal = amountIsTotal
+                    )
+                    val createdList = repository.insertTransactionsBatch(batchInputs)
+                    if (!receiptPath.isNullOrBlank() && createdList.isNotEmpty()) {
+                        createdList.forEach { createdTx ->
+                            repository.setReceiptAttachment(createdTx.id, receiptPath)
+                        }
+                    }
+                    showToast("Compra parcelada em ${installmentsCount}x registrada!")
                 } else {
-                    repository.insertTransaction(input)
+                    val created = repository.insertTransaction(input)
+                    if (created.id.isNotBlank()) {
+                        repository.setReceiptAttachment(created.id, receiptPath)
+                    }
                     showToast("Lançamento realizado!")
                 }
+
                 soundManager.playSuccess()
                 val y = _uiState.value.selectedYear
                 val m0 = _uiState.value.selectedMonth
                 runCatching { repository.materializeRecurrences(y, m0, null) }
                 val fresh = repository.fetchTransactions()
-                _uiState.update { it.copy(isSubmitting = false, transactions = fresh) }
+                val receipts = repository.getReceiptAttachments()
+                _uiState.update {
+                    it.copy(
+                        isSubmitting = false,
+                        transactions = fresh,
+                        receiptAttachments = receipts
+                    )
+                }
+                syncWidgetSnapshot(transactions = fresh)
                 onComplete()
             } catch (e: Exception) {
                 _uiState.update { it.copy(isSubmitting = false) }
@@ -426,15 +575,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val updated = repository.toggleTransactionPaidStatus(tx)
                 soundManager.playClick()
-                if (updated != null) {
-                    _uiState.update { state ->
-                        state.copy(
-                            transactions = state.transactions.map { if (it.id == tx.id) updated else it }
-                        )
-                    }
+                val nextList = if (updated != null) {
+                    _uiState.value.transactions.map { if (it.id == tx.id) updated else it }
                 } else {
-                    _uiState.update { it.copy(transactions = repository.fetchTransactions()) }
+                    repository.fetchTransactions()
                 }
+                _uiState.update { it.copy(transactions = nextList) }
+                syncWidgetSnapshot(transactions = nextList)
             } catch (e: Exception) {
                 showToast("Erro ao alterar status: ${e.message}", isError = true)
             }
@@ -449,9 +596,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     repository.removeTransaction(tx.id)
                 }
+                repository.setReceiptAttachment(tx.id, null)
                 soundManager.playDelete()
                 val fresh = repository.fetchTransactions()
-                _uiState.update { it.copy(transactions = fresh) }
+                _uiState.update {
+                    it.copy(
+                        transactions = fresh,
+                        receiptAttachments = repository.getReceiptAttachments()
+                    )
+                }
+                syncWidgetSnapshot(transactions = fresh)
                 showToast("Lançamento excluído.")
             } catch (e: Exception) {
                 showToast("Erro ao excluir: ${e.message}", isError = true)
@@ -482,6 +636,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 soundManager.playSuccess()
                 val fresh = repository.fetchTransactions()
                 _uiState.update { it.copy(isSubmitting = false, transactions = fresh) }
+                syncWidgetSnapshot(transactions = fresh)
                 showToast("Lançamentos replicados em $targetMonthName/$targetY!")
             } catch (e: Exception) {
                 _uiState.update { it.copy(isSubmitting = false) }
@@ -649,6 +804,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (it.id == accountId) it.copy(balance = newBalance) else it
         }
         _uiState.update { it.copy(accounts = next) }
+        syncWidgetSnapshot(accounts = next)
 
         accountsSaveJob?.cancel()
         accountsSaveJob = viewModelScope.launch {
@@ -673,6 +829,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val saved = repository.saveAccounts(next)
             soundManager.playSuccess()
             _uiState.update { it.copy(accounts = saved) }
+            syncWidgetSnapshot(accounts = saved)
             showToast("Conta \"$cleanName\" adicionada.")
             onComplete()
         }
@@ -689,6 +846,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val saved = repository.saveAccounts(next)
             soundManager.playDelete()
             _uiState.update { it.copy(accounts = saved) }
+            syncWidgetSnapshot(accounts = saved)
             showToast("Conta removida.")
         }
     }
@@ -698,12 +856,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         repository.setPaydayDay(safe)
         soundManager.playClick()
         _uiState.update { it.copy(paydayDay = safe) }
+        syncWidgetSnapshot(paydayDay = safe)
     }
 
     fun updatePaydayMode(mode: PaydayMode) {
         repository.setPaydayMode(mode)
         soundManager.playClick()
         _uiState.update { it.copy(paydayMode = mode) }
+        syncWidgetSnapshot(paydayMode = mode)
     }
 
     // =========================================================

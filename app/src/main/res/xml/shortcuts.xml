@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="new_expense"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_new_expense_short"
+        android:shortcutLongLabel="@string/shortcut_new_expense_long">
+        <intent
+            android:action="br.com.fsltda.financeiro.ACTION_SHORTCUT_EXPENSE"
+            android:targetPackage="br.com.fsltda.financeiro"
+            android:targetClass="br.com.fsltda.financeiro.MainActivity" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="new_income"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_new_income_short"
+        android:shortcutLongLabel="@string/shortcut_new_income_long">
+        <intent
+            android:action="br.com.fsltda.financeiro.ACTION_SHORTCUT_INCOME"
+            android:targetPackage="br.com.fsltda.financeiro"
+            android:targetClass="br.com.fsltda.financeiro.MainActivity" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="monthly_control"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_monthly_short"
+        android:shortcutLongLabel="@string/shortcut_monthly_long">
+        <intent
+            android:action="br.com.fsltda.financeiro.ACTION_SHORTCUT_MONTHLY"
+            android:targetPackage="br.com.fsltda.financeiro"
+            android:targetClass="br.com.fsltda.financeiro.MainActivity" />
+    </shortcut>
+</shortcuts>

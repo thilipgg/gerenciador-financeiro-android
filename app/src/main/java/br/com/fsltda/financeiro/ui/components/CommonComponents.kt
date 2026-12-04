@@ -12,8 +12,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.TrendingDown
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
-import androidx.compose.material.icons.automirrored.rounded.VolumeOff
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -46,7 +44,6 @@ import coil.compose.AsyncImage
 fun FsLogoBadge(size: Dp = 42.dp, modifier: Modifier = Modifier) {
     Canvas(modifier = modifier.size(size)) {
         val w = this.size.width
-        val h = this.size.height
         val scale = w / 64f
 
         drawRoundRect(
@@ -68,7 +65,6 @@ fun FsLogoBadge(size: Dp = 42.dp, modifier: Modifier = Modifier) {
             style = Stroke(width = 1.4f * scale)
         )
 
-        // Barras ascendentes
         drawRoundRect(
             color = Color.White.copy(alpha = 0.78f),
             topLeft = Offset(14f * scale, 38f * scale),
@@ -88,7 +84,6 @@ fun FsLogoBadge(size: Dp = 42.dp, modifier: Modifier = Modifier) {
             cornerRadius = CornerRadius(3f * scale, 3f * scale)
         )
 
-        // Seta de evolução patrimonial
         val trendBrush = Brush.linearGradient(
             colors = listOf(Color(0xFF34D399), Color(0xFFA7F3D0)),
             start = Offset(14f * scale, 36f * scale),
@@ -145,12 +140,12 @@ fun AppTopHeader(
     isDemoMode: Boolean,
     avatarUri: String?,
     isDarkTheme: Boolean,
-    isSoundEnabled: Boolean,
+    isPrivacyMode: Boolean,
     notificationsGranted: Boolean,
     onAvatarClick: () -> Unit,
-    onNotificationsClick: () -> Unit,
+    onPrivacyToggle: () -> Unit,
+    onAndroidSettingsClick: () -> Unit,
     onExportClick: () -> Unit,
-    onSoundToggle: () -> Unit,
     onThemeToggle: () -> Unit,
     onLogoutClick: () -> Unit
 ) {
@@ -238,22 +233,22 @@ fun AppTopHeader(
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     HeaderIconButton(
-                        icon = if (notificationsGranted) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsNone,
+                        icon = if (isPrivacyMode) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                        tint = if (isPrivacyMode) c.warning else c.textMuted,
+                        contentDescription = "Modo privacidade (ocultar saldos)",
+                        onClick = onPrivacyToggle
+                    )
+                    HeaderIconButton(
+                        icon = if (notificationsGranted) Icons.Rounded.NotificationsActive else Icons.Rounded.Tune,
                         tint = if (notificationsGranted) c.primary else c.textMuted,
-                        contentDescription = "Alertas de vencimento",
-                        onClick = onNotificationsClick
+                        contentDescription = "Alertas de vencimento e biometria",
+                        onClick = onAndroidSettingsClick
                     )
                     HeaderIconButton(
                         icon = Icons.Rounded.Download,
                         tint = c.textMuted,
                         contentDescription = "Exportar CSV",
                         onClick = onExportClick
-                    )
-                    HeaderIconButton(
-                        icon = if (isSoundEnabled) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
-                        tint = if (isSoundEnabled) c.primary else c.textMuted,
-                        contentDescription = "Alternar som",
-                        onClick = onSoundToggle
                     )
                     HeaderIconButton(
                         icon = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
@@ -282,7 +277,7 @@ private fun HeaderIconButton(
 ) {
     IconButton(
         onClick = onClick,
-        modifier = Modifier.size(36.dp)
+        modifier = Modifier.size(35.dp)
     ) {
         Icon(
             imageVector = icon,

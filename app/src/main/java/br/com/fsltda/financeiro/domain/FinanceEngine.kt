@@ -784,4 +784,201 @@ object FinanceEngine {
         return (listOf(header) + rows)
             .joinToString("\r\n") { row -> row.joinToString(";") { escapeCSV(it) } }
     }
+
+    // =========================================================
+    // MODO PRIVACIDADE, PARCELAMENTO E PARSER DE COMPROVANTE PIX
+    // =========================================================
+
+    const val MASKED_MONEY = "R$ •••••"
+
+    fun formatMaskedCurrency(value: Double, hideValues: Boolean, signed: Boolean = false): String {
+        if (hideValues) return MASKED_MONEY
+        return if (signed) formatSignedCurrency(value) else formatCurrency(value)
+    }
+
+    /**
+     * Gera parcelas mensais (2x até 24x) preservando o dia com segurança nos meses seguintes
+     * e ajustando eventual diferença de centavos na primeira parcela quando [amountIsTotal] = true.
+     */
+    fun buildInstallmentTransactions(
+        base: TransactionInput,
+        installmentsCount: Int,
+        amountIsTotal: Boolean
+    ): List<TransactionInput> {
+        val count = installmentsCount.coerceIn(1, 24)
+        if (count <= 1) return listOf(base)
+
+        val baseDate = parseIsoDate(base.date) ?: LocalDate.now()
+        val baseDue = parseIsoDate(base.dueDate) ?: baseDate
+
+        val totalCents = (base.amount * 100.0).roundToInt()
+        val eachCents = if (amountIsTotal) totalCents / count else totalCents
+        val firstCents = if (amountIsTotal) totalCents - (eachCents * (count - 1)) else totalCents
+
+        val cleanBaseDesc = base.description.trim()
+
+        return (0 until count).map { idx ->
+            val targetDateYm = YearMonth.from(baseDate).plusMonths(idx.toLong())
+            val dDay = clampDayToMonth(targetDateYm.year, targetDateYm.monthValue - 1, baseDate.dayOfMonth)
+            val occDate = "%04d-%02d-%02d".format(targetDateYm.year, targetDateYm.monthValue, dDay)
+
+            val targetDueYm = YearMonth.from(baseDue).plusMonths(idx.toLong())
+            val dueDay = clampDayToMonth(targetDueYm.year, targetDueYm.monthValue - 1, baseDue.dayOfMonth)
+            val occDue = "%04d-%02d-%02d".format(targetDueYm.year, targetDueYm.monthValue, dueDay)
+
+            val parcelAmount = (if (idx == 0) firstCents else eachCents) / 100.0
+            val status = if (idx == 0) base.paidStatus else "pending"
+
+            base.copy(
+                description = "$cleanBaseDesc (${idx + 1}/$count)",
+                amount = parcelAmount,
+                date = occDate,
+                dueDate = occDue,
+                paidStatus = status,
+                recurrence = null,
+                recurrenceEnd = null
+            )
+        }
+    }
+
+    /**
+     * Extrai valor, tipo, data e descrição de textos de comprovantes Pix / TED / Cartão compartilhados.
+     */
+    fun parseSharedReceiptText(rawText: String, today: LocalDate = LocalDate.now()): SharedTransactionDraft {
+        val text = rawText.trim()
+        if (text.isEmpty()) {
+            return SharedTransactionDraft(date = formatDateISO(today))
+        }
+
+        val lower = text.lowercase(LOCALE_PT_BR)
+        val isIncome = lower.contains("você recebeu") ||
+            lower.contains("pix recebido") ||
+            lower.contains("transferência recebida") ||
+            lower.contains("valor recebido")
+
+        val currencyMatch = Regex("""R\$\s*([\d.]+,\d{2}|\d+(?:[.,]\d{1,2})?)""", RegexOption.IGNORE_CASE)
+            .find(text)
+            ?: Regex("""(?:valor|total|quantia)[:\s]*R?\$?\s*([\d.]+,\d{2}|\d+(?:[.,]\d{1,2})?)""", RegexOption.IGNORE_CASE)
+                .find(text)
+        val parsedAmount = currencyMatch?.groupValues?.getOrNull(1)
+            ?.let { parseAmount(it) }
+            ?.takeIf { it > 0.0 }
+
+        val dateMatch = Regex("""(\d{2})/(\d{2})/(\d{4})""").find(text)
+        val parsedDate = if (dateMatch != null) {
+            val (dd, mm, yyyy) = dateMatch.destructured
+            val candidate = "$yyyy-$mm-$dd"
+            if (parseIsoDate(candidate) != null) candidate else formatDateISO(today)
+        } else {
+            formatDateISO(today)
+        }
+
+        val recipientRegexes = listOf(
+            Regex("""(?:para|destinat[áa]rio|favorecido|recebedor|estabelecimento|pagador)[:\s]+([^\n\r]{3,48})""", RegexOption.IGNORE_CASE),
+            Regex("""(?:enviado para|pagamento para|transferência para)\s+([^\n\r]{3,48})""", RegexOption.IGNORE_CASE)
+        )
+        var description = ""
+        for (rx in recipientRegexes) {
+            val m = rx.find(text)
+            if (m != null) {
+                val candidate = m.groupValues[1].trim().trim('-', '.', ':')
+                if (candidate.isNotBlank()) {
+                    description = "Pix — $candidate"
+                    break
+                }
+            }
+        }
+        if (description.isBlank()) {
+            val firstCleanLine = text.lineSequence()
+                .map { it.trim() }
+                .firstOrNull { line ->
+                    line.length in 3..46 &&
+                        !line.contains("comprovante", ignoreCase = true) &&
+                        !line.startsWith("R$", ignoreCase = true)
+                }
+            description = firstCleanLine ?: if (isIncome) "Pix Recebido" else "Pagamento Pix"
+        }
+
+        return SharedTransactionDraft(
+            description = description.take(60),
+            amount = parsedAmount,
+            type = if (isIncome) "income" else "expense",
+            date = parsedDate
+        )
+    }
+
+    fun computeWidgetSnapshot(
+        transactions: List<Transaction>,
+        accounts: List<BankAccount>,
+        paydayDay: Int,
+        paydayMode: PaydayMode,
+        privacyMode: Boolean,
+        today: LocalDate = LocalDate.now()
+    ): WidgetSnapshot {
+        val curY = today.year
+        val curM0 = today.monthValue - 1
+
+        val pendingMonth = transactions.filter {
+            isTransactionInMonth(it, curY, curM0) &&
+                normalizeTransactionType(it.type) == "expense" &&
+                normalizeStatus(it.paidStatus) == "pending"
+        }.sumOf { it.amount }
+
+        val bankTotal = accounts.sumOf { it.balance }
+        val freeBalance = bankTotal - pendingMonth
+
+        val allowance = calculatePaydayAllowance(
+            totalBankBalance = bankTotal,
+            pendingExpenses = pendingMonth,
+            payday = paydayDay,
+            useAfterPending = paydayMode == PaydayMode.AFTER_PENDING,
+            referenceDate = today
+        )
+
+        val unpaidExpenses = transactions.filter {
+            normalizeTransactionType(it.type) == "expense" &&
+                normalizeStatus(it.paidStatus) != "paid"
+        }
+
+        val withDates = unpaidExpenses.mapNotNull { tx ->
+            val due = parseIsoDate(tx.dueDate) ?: parseIsoDate(tx.date) ?: return@mapNotNull null
+            tx to due
+        }.sortedBy { it.second }
+
+        val overdue = withDates.firstOrNull { it.second.isBefore(today) }
+        val dueToday = withDates.firstOrNull { it.second == today }
+        val dueTomorrow = withDates.firstOrNull { it.second == today.plusDays(1) }
+        val upcoming = withDates.firstOrNull { it.second.isAfter(today.plusDays(1)) }
+
+        val (nextDueText, hasAlert) = when {
+            overdue != null -> {
+                val amt = formatMaskedCurrency(overdue.first.amount, privacyMode)
+                "Em atraso: ${overdue.first.description} • $amt" to true
+            }
+            dueToday != null -> {
+                val amt = formatMaskedCurrency(dueToday.first.amount, privacyMode)
+                "Vence hoje: ${dueToday.first.description} • $amt" to true
+            }
+            dueTomorrow != null -> {
+                val amt = formatMaskedCurrency(dueTomorrow.first.amount, privacyMode)
+                val dm = "%02d/%02d".format(dueTomorrow.second.dayOfMonth, dueTomorrow.second.monthValue)
+                "Amanhã ($dm): ${dueTomorrow.first.description} • $amt" to true
+            }
+            upcoming != null -> {
+                val amt = formatMaskedCurrency(upcoming.first.amount, privacyMode)
+                val dm = "%02d/%02d".format(upcoming.second.dayOfMonth, upcoming.second.monthValue)
+                "Próx. ($dm): ${upcoming.first.description} • $amt" to false
+            }
+            else -> "✓ Nenhuma conta pendente próxima" to false
+        }
+
+        return WidgetSnapshot(
+            freeBalance = freeBalance,
+            dailyAllowance = allowance.dailyAllowance,
+            nextDueText = nextDueText,
+            hasAlert = hasAlert,
+            privacyMode = privacyMode
+        )
+    }
 }
+

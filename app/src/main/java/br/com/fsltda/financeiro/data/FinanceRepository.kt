@@ -123,6 +123,52 @@ class FinanceRepository(context: Context) {
         prefs.edit().putString(KEY_LAST_NOTIFICATION_DATE, isoDate).apply()
     }
 
+    fun isPrivacyMode(): Boolean = prefs.getBoolean(KEY_PRIVACY_MODE, false)
+
+    fun setPrivacyMode(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_PRIVACY_MODE, enabled).apply()
+    }
+
+    fun isBiometricEnabled(): Boolean = prefs.getBoolean(KEY_BIOMETRIC_ENABLED, false)
+
+    fun setBiometricEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_BIOMETRIC_ENABLED, enabled).apply()
+    }
+
+    fun getNotificationPrefs(): NotificationPrefs {
+        val raw = prefs.getString(KEY_NOTIFICATION_PREFS, null) ?: return NotificationPrefs()
+        return runCatching { json.decodeFromString<NotificationPrefs>(raw) }.getOrDefault(NotificationPrefs())
+    }
+
+    fun saveNotificationPrefs(settings: NotificationPrefs) {
+        prefs.edit().putString(KEY_NOTIFICATION_PREFS, json.encodeToString(settings)).apply()
+    }
+
+    fun getReceiptAttachments(): Map<String, String> {
+        val raw = prefs.getString(KEY_RECEIPT_ATTACHMENTS, null) ?: return emptyMap()
+        return runCatching { json.decodeFromString<Map<String, String>>(raw) }.getOrDefault(emptyMap())
+    }
+
+    fun setReceiptAttachment(transactionId: String, filePath: String?) {
+        if (transactionId.isBlank()) return
+        val current = getReceiptAttachments().toMutableMap()
+        if (filePath.isNullOrBlank()) {
+            current.remove(transactionId)
+        } else {
+            current[transactionId] = filePath
+        }
+        prefs.edit().putString(KEY_RECEIPT_ATTACHMENTS, json.encodeToString(current)).apply()
+    }
+
+    fun getWidgetSnapshot(): WidgetSnapshot {
+        val raw = prefs.getString(KEY_WIDGET_SNAPSHOT, null) ?: return WidgetSnapshot()
+        return runCatching { json.decodeFromString<WidgetSnapshot>(raw) }.getOrDefault(WidgetSnapshot())
+    }
+
+    fun saveWidgetSnapshot(snapshot: WidgetSnapshot) {
+        prefs.edit().putString(KEY_WIDGET_SNAPSHOT, json.encodeToString(snapshot)).apply()
+    }
+
     // =========================================================
     // MODO VISITANTE (DEMO LOCAL — Idêntico a db.js)
     // =========================================================
@@ -536,6 +582,96 @@ class FinanceRepository(context: Context) {
                 .build()
         }
         json.decodeFromString<List<Transaction>>(raw).first()
+    }
+
+    suspend fun insertTransactionsBatch(inputs: List<TransactionInput>): List<Transaction> =
+        withContext(Dispatchers.IO) {
+            if (inputs.isEmpty()) return@withContext emptyList()
+            if (inputs.size == 1) return@withContext listOf(insertTransaction(inputs.first()))
+
+            if (isDemoMode) {
+                return@withContext demoMutex.withLock {
+                    val store = readDemoStoreUnlocked()
+                    val nowIso = Instant.now().toString()
+                    val created = inputs.map { inp ->
+                        Transaction(
+                            id = generateLocalId("tx"),
+                            description = inp.description.trim(),
+                            amount = inp.amount,
+                            type = FinanceEngine.normalizeTransactionType(inp.type),
+                            category = inp.category.ifBlank { "Outros" },
+                            date = inp.date,
+                            dueDate = inp.dueDate?.takeIf { it.isNotBlank() },
+                            paidStatus = FinanceEngine.normalizeStatus(inp.paidStatus),
+                            recurrence = inp.recurrence?.takeIf { it.isNotBlank() },
+                            recurrenceEnd = inp.recurrenceEnd?.takeIf { it.isNotBlank() },
+                            parentId = inp.parentId?.takeIf { it.isNotBlank() },
+                            createdAt = nowIso
+                        )
+                    }
+                    writeDemoStoreUnlocked(store.copy(transactions = created + store.transactions))
+                    created
+                }
+            }
+
+            val raw = executeAuthenticatedRequest { session ->
+                val payload = buildJsonArray {
+                    for (inp in inputs) {
+                        add(buildJsonObject {
+                            put("user_id", session.user.id)
+                            put("description", inp.description.trim())
+                            put("amount", inp.amount)
+                            put("type", FinanceEngine.normalizeTransactionType(inp.type))
+                            put("category", inp.category.ifBlank { "Outros" })
+                            put("date", inp.date)
+                            put("paid_status", FinanceEngine.normalizeStatus(inp.paidStatus))
+                            putNullable("due_date", inp.dueDate)
+                            putNullable("recurrence", inp.recurrence)
+                            putNullable("recurrence_end", inp.recurrenceEnd)
+                            putNullable("parent_id", inp.parentId)
+                        })
+                    }
+                }.toString()
+
+                Request.Builder()
+                    .url("$baseUrl/rest/v1/transactions")
+                    .addHeader("apikey", anonKey)
+                    .addHeader("Authorization", "Bearer ${session.accessToken}")
+                    .addHeader("Content-Type", "application/json")
+                    .addHeader("Prefer", "return=representation")
+                    .post(payload.toRequestBody(jsonMediaType))
+                    .build()
+            }
+            json.decodeFromString<List<Transaction>>(raw)
+        }
+
+    suspend fun markTransactionsPaidByIds(ids: List<String>) = withContext(Dispatchers.IO) {
+        val cleanIds = ids.filter { it.isNotBlank() }.toSet()
+        if (cleanIds.isEmpty()) return@withContext
+
+        if (isDemoMode) {
+            demoMutex.withLock {
+                val store = readDemoStoreUnlocked()
+                val next = store.transactions.map {
+                    if (cleanIds.contains(it.id)) it.copy(paidStatus = "paid") else it
+                }
+                writeDemoStoreUnlocked(store.copy(transactions = next))
+            }
+            return@withContext
+        }
+
+        val payload = buildJsonObject { put("paid_status", "paid") }.toString()
+        for (id in cleanIds) {
+            executeAuthenticatedRequest { session ->
+                Request.Builder()
+                    .url("$baseUrl/rest/v1/transactions?id=eq.${enc(id)}&user_id=eq.${enc(session.user.id)}")
+                    .addHeader("apikey", anonKey)
+                    .addHeader("Authorization", "Bearer ${session.accessToken}")
+                    .addHeader("Content-Type", "application/json")
+                    .patch(payload.toRequestBody(jsonMediaType))
+                    .build()
+            }
+        }
     }
 
     suspend fun updateTransaction(id: String, input: TransactionInput): Transaction? =
@@ -1487,5 +1623,10 @@ class FinanceRepository(context: Context) {
         private const val KEY_PAYDAY_DAY = "vaulta-payday-day"
         private const val KEY_PAYDAY_MODE = "vaulta-payday-mode"
         private const val KEY_LAST_NOTIFICATION_DATE = "vaulta-last-notification-date"
+        private const val KEY_PRIVACY_MODE = "vaulta_privacy_mode"
+        private const val KEY_BIOMETRIC_ENABLED = "vaulta_biometric_enabled"
+        private const val KEY_NOTIFICATION_PREFS = "vaulta_notification_prefs"
+        private const val KEY_RECEIPT_ATTACHMENTS = "vaulta_receipt_attachments"
+        private const val KEY_WIDGET_SNAPSHOT = "vaulta_widget_snapshot"
     }
 }

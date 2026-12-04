@@ -87,7 +87,7 @@ fun MonthlyControlScreen(
                         Text("Total em Contas", color = c.textMuted, fontSize = 11.sp)
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = FinanceEngine.formatSignedCurrency(totalBanks),
+                            text = FinanceEngine.formatMaskedCurrency(totalBanks, state.isPrivacyMode, signed = true),
                             color = if (totalBanks >= 0) c.success else c.danger,
                             fontWeight = FontWeight.Bold,
                             fontSize = 16.sp
@@ -97,7 +97,7 @@ fun MonthlyControlScreen(
                         Text("Pendências do Mês", color = c.textMuted, fontSize = 11.sp)
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = FinanceEngine.formatCurrency(pendingExpensesThisMonth),
+                            text = FinanceEngine.formatMaskedCurrency(pendingExpensesThisMonth, state.isPrivacyMode),
                             color = if (pendingExpensesThisMonth > 0) c.danger else c.success,
                             fontWeight = FontWeight.Bold,
                             fontSize = 16.sp
@@ -115,7 +115,7 @@ fun MonthlyControlScreen(
                             Text("Saldo Livre após Pendências", color = c.textMuted, fontSize = 12.sp)
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = FinanceEngine.formatSignedCurrency(finalBalance),
+                                text = FinanceEngine.formatMaskedCurrency(finalBalance, state.isPrivacyMode, signed = true),
                                 color = if (finalBalance >= 0) c.success else c.danger,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 22.sp
@@ -161,6 +161,7 @@ fun MonthlyControlScreen(
                     state.accounts.forEach { acc ->
                         BankAccountRow(
                             account = acc,
+                            hideValues = state.isPrivacyMode,
                             canRemove = state.accounts.size > 1,
                             onBalanceEdited = { onAccountBalanceChange(acc.id, it) },
                             onRemove = { accountPendingDelete = acc }
@@ -244,7 +245,7 @@ fun MonthlyControlScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "Saldo insuficiente (${FinanceEngine.formatSignedCurrency(allowance.baseAmount)}). Evite novos gastos até ${allowance.nextPaydayFull}.",
+                            text = "Saldo insuficiente (${FinanceEngine.formatMaskedCurrency(allowance.baseAmount, state.isPrivacyMode, signed = true)}). Evite novos gastos até ${allowance.nextPaydayFull}.",
                             color = c.danger,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -253,7 +254,7 @@ fun MonthlyControlScreen(
                     }
                 } else {
                     Text(
-                        text = "Base disponível: ${FinanceEngine.formatSignedCurrency(allowance.baseAmount)} até ${allowance.nextPaydayFull}",
+                        text = "Base disponível: ${FinanceEngine.formatMaskedCurrency(allowance.baseAmount, state.isPrivacyMode, signed = true)} até ${allowance.nextPaydayFull}",
                         color = c.textMuted,
                         fontSize = 12.sp
                     )
@@ -274,7 +275,7 @@ fun MonthlyControlScreen(
                             Text("Limite Diário", color = c.textMuted, fontSize = 11.sp)
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = FinanceEngine.formatCurrency(allowance.dailyAllowance),
+                                text = FinanceEngine.formatMaskedCurrency(allowance.dailyAllowance, state.isPrivacyMode),
                                 color = if (allowance.isDeficit || allowance.safeBase == 0.0) c.danger else c.success,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 16.sp
@@ -296,7 +297,7 @@ fun MonthlyControlScreen(
                             Text("Ritmo Semanal", color = c.textMuted, fontSize = 11.sp)
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = FinanceEngine.formatCurrency(allowance.weeklyAllowance),
+                                text = FinanceEngine.formatMaskedCurrency(allowance.weeklyAllowance, state.isPrivacyMode),
                                 color = if (allowance.isDeficit || allowance.safeBase == 0.0) c.danger else c.primary,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 16.sp
@@ -370,7 +371,7 @@ fun MonthlyControlScreen(
                                         Text(slice.rangeLabel, color = c.textMuted, fontSize = 11.sp)
                                     }
                                     Text(
-                                        text = FinanceEngine.formatCurrency(slice.amount),
+                                        text = FinanceEngine.formatMaskedCurrency(slice.amount, state.isPrivacyMode),
                                         color = c.textMain,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 13.sp
@@ -418,6 +419,7 @@ fun MonthlyControlScreen(
 @Composable
 private fun BankAccountRow(
     account: BankAccount,
+    hideValues: Boolean,
     canRemove: Boolean,
     onBalanceEdited: (Double) -> Unit,
     onRemove: () -> Unit
@@ -453,18 +455,28 @@ private fun BankAccountRow(
                 fontSize = 13.sp,
                 modifier = Modifier.weight(0.9f)
             )
-            OutlinedTextField(
-                value = textValue,
-                onValueChange = { raw ->
-                    textValue = raw
-                    onBalanceEdited(FinanceEngine.parseAmount(raw))
-                },
-                placeholder = { Text("R$ 0,00", fontSize = 12.sp) },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                singleLine = true,
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.weight(1.1f)
-            )
+            if (hideValues) {
+                Text(
+                    text = FinanceEngine.MASKED_MONEY,
+                    color = c.textMuted,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    modifier = Modifier.weight(1.1f)
+                )
+            } else {
+                OutlinedTextField(
+                    value = textValue,
+                    onValueChange = { raw ->
+                        textValue = raw
+                        onBalanceEdited(FinanceEngine.parseAmount(raw))
+                    },
+                    placeholder = { Text("R$ 0,00", fontSize = 12.sp) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1.1f)
+                )
+            }
             if (canRemove) {
                 IconButton(onClick = onRemove, modifier = Modifier.size(28.dp)) {
                     Icon(Icons.Rounded.Close, contentDescription = "Remover", tint = c.textMuted, modifier = Modifier.size(16.dp))

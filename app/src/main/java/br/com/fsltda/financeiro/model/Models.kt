@@ -353,3 +353,30 @@ enum class SortField(val label: String) {
     AMOUNT("Valor"),
     DESCRIPTION("Descrição")
 }
+
+@Serializable
+data class NotificationPrefs(
+    val notifyDayBefore: Boolean = true,
+    val notifyOnDueDate: Boolean = true,
+    val notifyOverdue: Boolean = true,
+    val reminderHour: Int = 8,
+    val reminderMinute: Int = 30
+)
+
+data class SharedTransactionDraft(
+    val description: String = "",
+    val amount: Double? = null,
+    val type: String = "expense",
+    val date: String = "",
+    val receiptImagePath: String? = null
+)
+
+@Serializable
+data class WidgetSnapshot(
+    val freeBalance: Double = 0.0,
+    val dailyAllowance: Double = 0.0,
+    val nextDueText: String = "Próximos vencimentos em dia",
+    val hasAlert: Boolean = false,
+    val privacyMode: Boolean = false
+)
+

@@ -1,6 +1,7 @@
 package br.com.fsltda.financeiro.ui.screens
 
 import android.Manifest
+import android.app.TimePickerDialog
 import android.content.Intent
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -8,12 +9,16 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.automirrored.rounded.StickyNote2
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -22,16 +27,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import br.com.fsltda.financeiro.model.DashboardTab
+import br.com.fsltda.financeiro.model.NotificationPrefs
+import br.com.fsltda.financeiro.model.SharedTransactionDraft
 import br.com.fsltda.financeiro.model.Transaction
+import br.com.fsltda.financeiro.ui.MainUiState
 import br.com.fsltda.financeiro.ui.MainViewModel
 import br.com.fsltda.financeiro.ui.components.AppTopHeader
 import br.com.fsltda.financeiro.ui.components.FsLogoBadge
+import br.com.fsltda.financeiro.ui.components.GlassCard
 import br.com.fsltda.financeiro.ui.theme.FsTheme
 import br.com.fsltda.financeiro.ui.theme.GerenciadorFinanceiroTheme
+import br.com.fsltda.financeiro.util.BiometricAuthHelper
 import kotlinx.coroutines.delay
 
 @Composable
@@ -70,6 +82,14 @@ fun MainAppRoot(viewModel: MainViewModel) {
                         isSubmitting = state.isSubmitting,
                         onLogin = viewModel::loginWithEmail,
                         onVisitorLogin = viewModel::enterVisitorMode
+                    )
+                }
+                state.isAppLocked -> {
+                    BiometricLockScreen(
+                        userName = state.user!!.displayName,
+                        onUnlocked = viewModel::unlockApp,
+                        onError = { msg -> viewModel.showToast(msg, isError = true) },
+                        onLogout = viewModel::logout
                     )
                 }
                 else -> {
@@ -122,18 +142,108 @@ fun MainAppRoot(viewModel: MainViewModel) {
 }
 
 @Composable
+private fun BiometricLockScreen(
+    userName: String,
+    onUnlocked: () -> Unit,
+    onError: (String) -> Unit,
+    onLogout: () -> Unit
+) {
+    val c = FsTheme.colors
+    val context = LocalContext.current
+    val activity = context as? FragmentActivity
+
+    fun requestUnlock() {
+        if (activity != null && BiometricAuthHelper.isAvailable(activity)) {
+            BiometricAuthHelper.authenticate(
+                activity = activity,
+                onSuccess = onUnlocked,
+                onError = onError
+            )
+        } else {
+            onUnlocked()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        requestUnlock()
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .systemBarsPadding()
+            .padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        GlassCard(modifier = Modifier.fillMaxWidth(), padding = 28.dp) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                FsLogoBadge(size = 64.dp)
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = "App Protegido",
+                    color = c.textMain,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 22.sp
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Olá, $userName. Confirme sua digital, reconhecimento facial ou senha do aparelho para continuar.",
+                    color = c.textMuted,
+                    fontSize = 13.sp,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(22.dp))
+                Button(
+                    onClick = ::requestUnlock,
+                    colors = ButtonDefaults.buttonColors(containerColor = c.primary, contentColor = Color.White),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    Icon(Icons.Rounded.Fingerprint, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Desbloquear Agora", fontWeight = FontWeight.Bold)
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                TextButton(onClick = onLogout) {
+                    Text("Trocar conta / Sair", color = c.textMuted, fontSize = 12.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun AuthenticatedDashboardShell(
     viewModel: MainViewModel,
-    state: br.com.fsltda.financeiro.ui.MainUiState
+    state: MainUiState
 ) {
     val c = FsTheme.colors
     val context = LocalContext.current
 
     var showTransactionModal by remember { mutableStateOf(false) }
     var editingTransaction by remember { mutableStateOf<Transaction?>(null) }
+    var activeExternalDraft by remember { mutableStateOf<SharedTransactionDraft?>(null) }
+
+    var showAndroidSettingsSheet by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
     var showAvatarDialog by remember { mutableStateOf(false) }
     var showLogoutConfirm by remember { mutableStateOf(false) }
+
+    // Abre automaticamente o modal de lançamento quando o usuário vem de um Atalho do ícone ou Compartilhar Pix
+    LaunchedEffect(state.pendingSharedDraft) {
+        val draft = state.pendingSharedDraft
+        if (draft != null) {
+            editingTransaction = null
+            activeExternalDraft = draft
+            showTransactionModal = true
+            viewModel.consumePendingSharedDraft()
+        }
+    }
 
     val notificationLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -183,21 +293,12 @@ private fun AuthenticatedDashboardShell(
                     isDemoMode = state.isDemoMode,
                     avatarUri = state.avatarUri,
                     isDarkTheme = state.isDarkTheme,
-                    isSoundEnabled = state.isSoundEnabled,
+                    isPrivacyMode = state.isPrivacyMode,
                     notificationsGranted = state.notificationsGranted,
                     onAvatarClick = { showAvatarDialog = true },
-                    onNotificationsClick = {
-                        if (state.notificationsGranted) {
-                            viewModel.refreshNotificationPermissionState()
-                            viewModel.showToast("Notificações de vencimento já estão ativas.")
-                        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        } else {
-                            viewModel.refreshNotificationPermissionState()
-                        }
-                    },
+                    onPrivacyToggle = viewModel::togglePrivacyMode,
+                    onAndroidSettingsClick = { showAndroidSettingsSheet = true },
                     onExportClick = { showExportDialog = true },
-                    onSoundToggle = viewModel::toggleSound,
                     onThemeToggle = viewModel::toggleTheme,
                     onLogoutClick = { showLogoutConfirm = true }
                 )
@@ -217,6 +318,7 @@ private fun AuthenticatedDashboardShell(
                 ExtendedFloatingActionButton(
                     onClick = {
                         editingTransaction = null
+                        activeExternalDraft = null
                         showTransactionModal = true
                     },
                     containerColor = c.primary,
@@ -294,6 +396,7 @@ private fun AuthenticatedDashboardShell(
                     onTogglePaid = viewModel::togglePaidStatus,
                     onEditTransaction = { tx ->
                         editingTransaction = tx
+                        activeExternalDraft = null
                         showTransactionModal = true
                     },
                     onDeleteTransaction = viewModel::deleteTransaction,
@@ -321,21 +424,50 @@ private fun AuthenticatedDashboardShell(
     }
 
     if (showTransactionModal) {
+        val currentReceipt = editingTransaction?.id?.let { state.receiptAttachments[it] }
         TransactionFormDialog(
             initialTransaction = editingTransaction,
+            initialDraft = activeExternalDraft,
+            initialReceiptPath = currentReceipt,
             selectedYear = state.selectedYear,
             selectedMonthZeroBased = state.selectedMonth,
             isSubmitting = state.isSubmitting,
             onDismiss = {
                 showTransactionModal = false
                 editingTransaction = null
+                activeExternalDraft = null
             },
-            onSave = { editId, input ->
-                viewModel.saveTransaction(editId, input) {
+            onSave = { editId, input, installmentsCount, amountIsTotal, receiptPath ->
+                viewModel.saveTransaction(
+                    editId = editId,
+                    input = input,
+                    installmentsCount = installmentsCount,
+                    amountIsTotal = amountIsTotal,
+                    receiptPath = receiptPath
+                ) {
                     showTransactionModal = false
                     editingTransaction = null
+                    activeExternalDraft = null
                 }
             }
+        )
+    }
+
+    if (showAndroidSettingsSheet) {
+        AndroidSettingsBottomSheet(
+            state = state,
+            onDismiss = { showAndroidSettingsSheet = false },
+            onRequestNotificationPermission = {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    viewModel.refreshNotificationPermissionState()
+                }
+            },
+            onSaveNotificationPrefs = viewModel::updateNotificationPrefs,
+            onSendTestNotification = viewModel::sendTestNotificationNow,
+            onBiometricToggle = viewModel::setBiometricLockEnabled,
+            onSoundToggle = viewModel::toggleSound
         )
     }
 
@@ -475,5 +607,256 @@ private fun AuthenticatedDashboardShell(
                 }
             }
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AndroidSettingsBottomSheet(
+    state: MainUiState,
+    onDismiss: () -> Unit,
+    onRequestNotificationPermission: () -> Unit,
+    onSaveNotificationPrefs: (NotificationPrefs) -> Unit,
+    onSendTestNotification: () -> Unit,
+    onBiometricToggle: (Boolean) -> Unit,
+    onSoundToggle: () -> Unit
+) {
+    val c = FsTheme.colors
+    val context = LocalContext.current
+
+    var dayBefore by remember(state.notificationPrefs) { mutableStateOf(state.notificationPrefs.notifyDayBefore) }
+    var onDueDate by remember(state.notificationPrefs) { mutableStateOf(state.notificationPrefs.notifyOnDueDate) }
+    var overdue by remember(state.notificationPrefs) { mutableStateOf(state.notificationPrefs.notifyOverdue) }
+    var hour by remember(state.notificationPrefs) { mutableIntStateOf(state.notificationPrefs.reminderHour) }
+    var minute by remember(state.notificationPrefs) { mutableIntStateOf(state.notificationPrefs.reminderMinute) }
+
+    fun persistNotificationChanges(
+        nextDayBefore: Boolean = dayBefore,
+        nextOnDue: Boolean = onDueDate,
+        nextOverdue: Boolean = overdue,
+        nextHour: Int = hour,
+        nextMin: Int = minute
+    ) {
+        onSaveNotificationPrefs(
+            NotificationPrefs(
+                notifyDayBefore = nextDayBefore,
+                notifyOnDueDate = nextOnDue,
+                notifyOverdue = nextOverdue,
+                reminderHour = nextHour,
+                reminderMinute = nextMin
+            )
+        )
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = c.bgCard
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "Alertas & Recursos Android",
+                color = c.textMain,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 18.sp
+            )
+
+            // 1. Notificações de Contas a Vencer
+            Surface(
+                color = c.bgInput,
+                border = BorderStroke(1.dp, c.border),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = c.primary)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text("Alertas de Vencimento", color = c.textMain, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                Text(
+                                    text = if (state.notificationsGranted) "Permissão ativa no Android" else "Permissão pendente",
+                                    color = if (state.notificationsGranted) c.success else c.warning,
+                                    fontSize = 11.sp
+                                )
+                            }
+                        }
+
+                        if (!state.notificationsGranted) {
+                            Button(
+                                onClick = onRequestNotificationPermission,
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                            ) {
+                                Text("Permitir", fontSize = 12.sp)
+                            }
+                        }
+                    }
+
+                    SettingsSwitchRow(
+                        title = "Avisar na véspera (1 dia antes)",
+                        subtitle = "Ex.: dia 04 avisa contas que vencem dia 05",
+                        checked = dayBefore,
+                        onCheckedChange = {
+                            dayBefore = it
+                            persistNotificationChanges(nextDayBefore = it)
+                        }
+                    )
+
+                    SettingsSwitchRow(
+                        title = "Avisar no próprio dia do vencimento",
+                        subtitle = "Lembrete com botão 'Marcar como Pago' na notificação",
+                        checked = onDueDate,
+                        onCheckedChange = {
+                            onDueDate = it
+                            persistNotificationChanges(nextOnDue = it)
+                        }
+                    )
+
+                    SettingsSwitchRow(
+                        title = "Avisar contas em atraso",
+                        subtitle = "Alerta sobre despesas vencidas ainda pendentes",
+                        checked = overdue,
+                        onCheckedChange = {
+                            overdue = it
+                            persistNotificationChanges(nextOverdue = it)
+                        }
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                TimePickerDialog(
+                                    context,
+                                    { _, h, m ->
+                                        hour = h
+                                        minute = m
+                                        persistNotificationChanges(nextHour = h, nextMin = m)
+                                    },
+                                    hour,
+                                    minute,
+                                    true
+                                ).show()
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Horário: %02d:%02d".format(hour, minute), fontSize = 12.sp)
+                        }
+
+                        Button(
+                            onClick = {
+                                if (!state.notificationsGranted) {
+                                    onRequestNotificationPermission()
+                                } else {
+                                    onSendTestNotification()
+                                }
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Testar alerta", fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+
+            // 2. Segurança Biométrica e Som
+            Surface(
+                color = c.bgInput,
+                border = BorderStroke(1.dp, c.border),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    SettingsSwitchRow(
+                        title = "Bloqueio por Biometria / Senha",
+                        subtitle = if (state.isBiometricAvailable) {
+                            "Exigir digital ou rosto ao abrir o aplicativo"
+                        } else {
+                            "Configure uma digital ou bloqueio de tela no Android para usar"
+                        },
+                        checked = state.isBiometricEnabled,
+                        onCheckedChange = onBiometricToggle
+                    )
+
+                    HorizontalDivider(color = c.border)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = null, tint = c.primary, modifier = Modifier.size(20.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Efeitos sonoros do app", color = c.textMain, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        Switch(checked = state.isSoundEnabled, onCheckedChange = { onSoundToggle() })
+                    }
+                }
+            }
+
+            // 3. Dicas de Recursos Nativos Android
+            Surface(
+                color = c.primarySoft,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text("Dicas rápidas no Android:", color = c.primary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text("• Widget: segure o dedo na tela inicial do celular → Widgets → F.S. LTDA.", color = c.textMain, fontSize = 11.sp)
+                    Text("• Atalhos: segure o dedo no ícone do app para abrir direto Nova Despesa ou Nova Receita.", color = c.textMain, fontSize = 11.sp)
+                    Text("• Pix rápido: ao pagar um Pix no banco, toque em Compartilhar → F.S. LTDA.", color = c.textMain, fontSize = 11.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val c = FsTheme.colors
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+            Text(title, color = c.textMain, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, color = c.textMuted, fontSize = 11.sp)
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

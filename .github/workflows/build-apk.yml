@@ -42,15 +42,15 @@ jobs:
           name: FS-LTDA-Gestor-Financeiro-APK
           path: FS-LTDA-Gestor-Financeiro.apk
 
-      - name: Publicar APK na aba Releases (v1.1.0)
+      - name: Publicar APK na aba Releases (v1.2.0)
         if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if gh release view v1.1.0 >/dev/null 2>&1; then
-            gh release upload v1.1.0 FS-LTDA-Gestor-Financeiro.apk --clobber
+          if gh release view v1.2.0 >/dev/null 2>&1; then
+            gh release upload v1.2.0 FS-LTDA-Gestor-Financeiro.apk --clobber
           else
-            gh release create v1.1.0 FS-LTDA-Gestor-Financeiro.apk \
-              --title "F.S. LTDA — Gestor Financeiro Android v1.1.0" \
-              --notes "Toque em **FS-LTDA-Gestor-Financeiro.apk** abaixo para baixar e instalar diretamente no seu celular Android."
+            gh release create v1.2.0 FS-LTDA-Gestor-Financeiro.apk \
+              --title "F.S. LTDA — Gestor Financeiro Android v1.2.0" \
+              --notes "Versão v1.2.0 com alertas de véspera/vencimento + botão Marcar como Pago na notificação, Widget na tela inicial, Biometria, Modo Privacidade, Compras Parceladas (2x–24x), Atalhos/Compartilhar Pix e anexo de foto de comprovante."
           fi
