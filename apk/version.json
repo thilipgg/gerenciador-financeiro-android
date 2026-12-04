@@ -1,6 +1,6 @@
 {
-  "versionCode": 6,
-  "versionName": "1.6.0",
+  "versionCode": 7,
+  "versionName": "2.0.0",
   "apkUrl": "https://github.com/thilipgg/gerenciador-financeiro-android/raw/main/apk/FS-LTDA-Gestor-Financeiro.apk",
-  "notes": "• Correção do bug ao deslizar para marcar e desmarcar como pago várias vezes\n• Correção de cores fora do padrão (diálogos, filtros, botões e switches)\n• Correção do botão cortado na tela de Novo Lançamento\n• Cartões alinhados, gráficos corrigidos e layout adaptado para celular e tablet\n• Correção na digitação de saldo das contas bancárias"
+  "notes": "• Novo visual Obsidian Neon Tech (fundo obsidiana, brilho esmeralda/ciano e bordas finas 1px)\n• Card principal de Saldo com curva sparkline em tempo real\n• Dock de navegação flutuante em cápsula fosca\n• Gráficos de barras finas em neon e tema 100% unificado"
 }

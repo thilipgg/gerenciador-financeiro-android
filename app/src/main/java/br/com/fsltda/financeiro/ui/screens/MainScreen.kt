@@ -11,6 +11,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,6 +26,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -43,6 +45,7 @@ import br.com.fsltda.financeiro.ui.MainViewModel
 import br.com.fsltda.financeiro.ui.components.AppTopHeader
 import br.com.fsltda.financeiro.ui.components.FsLogoBadge
 import br.com.fsltda.financeiro.ui.components.GlassCard
+import br.com.fsltda.financeiro.ui.components.ObsidianTechBackdrop
 import br.com.fsltda.financeiro.ui.theme.FsTheme
 import br.com.fsltda.financeiro.ui.theme.GerenciadorFinanceiroTheme
 import br.com.fsltda.financeiro.util.AppUpdateManager
@@ -218,7 +221,7 @@ private fun BiometricLockScreen(
                 Spacer(modifier = Modifier.height(22.dp))
                 Button(
                     onClick = ::requestUnlock,
-                    colors = ButtonDefaults.buttonColors(containerColor = c.primary, contentColor = Color.White),
+                    colors = ButtonDefaults.buttonColors(containerColor = c.primary, contentColor = c.onPrimary),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -305,8 +308,10 @@ private fun AuthenticatedDashboardShell(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
+        ObsidianTechBackdrop()
+
         Scaffold(
-            containerColor = c.bgApp,
+            containerColor = Color.Transparent,
             topBar = {
                 Column {
                     AppTopHeader(
@@ -345,50 +350,79 @@ private fun AuthenticatedDashboardShell(
                             showTransactionModal = true
                         },
                         containerColor = c.primary,
-                        contentColor = Color.White,
+                        contentColor = c.onPrimary,
                         shape = RoundedCornerShape(18.dp),
                         modifier = Modifier.size(54.dp)
                     ) {
-                        Icon(Icons.Rounded.Add, contentDescription = "Novo lançamento")
+                        Icon(Icons.Rounded.Add, contentDescription = "Novo lançamento", modifier = Modifier.size(26.dp))
                     }
                 }
             },
             bottomBar = {
-                Column {
-                    HorizontalDivider(color = c.border, thickness = 1.dp)
-                    NavigationBar(
-                        containerColor = c.bgCard,
-                        tonalElevation = 0.dp
+                // Dock flutuante em cápsula fosca — assinatura Obsidian Neon Tech
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val dockBorder = Brush.verticalGradient(
+                        colors = listOf(
+                            c.primary.copy(alpha = if (c.isDark) 0.34f else 0.22f),
+                            c.border
+                        )
+                    )
+                    Surface(
+                        color = if (c.isDark) c.bgElevated.copy(alpha = 0.95f) else c.bgCard.copy(alpha = 0.98f),
+                        shape = RoundedCornerShape(28.dp),
+                        border = BorderStroke(1.dp, dockBorder),
+                        shadowElevation = if (c.isDark) 14.dp else 6.dp,
+                        modifier = Modifier
+                            .widthIn(max = 500.dp)
+                            .fillMaxWidth()
                     ) {
-                        DashboardTab.entries.forEach { tab ->
-                            val selected = state.activeTab == tab
-                            val icon = when (tab) {
-                                DashboardTab.OVERVIEW -> Icons.Rounded.BarChart
-                                DashboardTab.TRANSACTIONS -> Icons.AutoMirrored.Rounded.ReceiptLong
-                                DashboardTab.MONTHLY -> Icons.Rounded.AccountBalanceWallet
-                                DashboardTab.NOTES -> Icons.AutoMirrored.Rounded.StickyNote2
-                            }
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { viewModel.selectTab(tab) },
-                                icon = { Icon(icon, contentDescription = tab.label) },
-                                label = {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 6.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            DashboardTab.entries.forEach { tab ->
+                                val selected = state.activeTab == tab
+                                val icon = when (tab) {
+                                    DashboardTab.OVERVIEW -> Icons.Rounded.BarChart
+                                    DashboardTab.TRANSACTIONS -> Icons.AutoMirrored.Rounded.ReceiptLong
+                                    DashboardTab.MONTHLY -> Icons.Rounded.AccountBalanceWallet
+                                    DashboardTab.NOTES -> Icons.AutoMirrored.Rounded.StickyNote2
+                                }
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(22.dp))
+                                        .background(if (selected) c.primarySoft else Color.Transparent)
+                                        .clickable { viewModel.selectTab(tab) }
+                                        .padding(vertical = 8.dp, horizontal = 4.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = tab.label,
+                                        tint = if (selected) c.primary else c.textMuted,
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
                                     Text(
                                         text = tab.label,
-                                        fontSize = 11.sp,
+                                        color = if (selected) c.primary else c.textMuted,
+                                        fontSize = 10.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                     )
-                                },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = c.primary,
-                                    selectedTextColor = c.primary,
-                                    indicatorColor = c.primarySoft,
-                                    unselectedIconColor = c.textMuted,
-                                    unselectedTextColor = c.textMuted
-                                )
-                            )
+                                }
+                            }
                         }
                     }
                 }
@@ -923,7 +957,7 @@ private fun AndroidSettingsBottomSheet(
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = if (state.availableUpdate != null) c.success else c.primary,
-                            contentColor = if (state.availableUpdate != null) c.onSuccess else Color.White
+                            contentColor = c.onPrimary
                         ),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                     ) {
@@ -1047,7 +1081,7 @@ private fun AppUpdateDialog(
                 onClick = onDownloadOrInstall,
                 enabled = !isDownloading,
                 shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = c.primary, contentColor = Color.White)
+                colors = ButtonDefaults.buttonColors(containerColor = c.primary, contentColor = c.onPrimary)
             ) {
                 Text(
                     text = when {

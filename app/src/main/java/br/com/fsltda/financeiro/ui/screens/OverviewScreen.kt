@@ -107,7 +107,7 @@ fun OverviewScreen(
             modifier = Modifier
                 .widthIn(max = 760.dp)
                 .fillMaxSize(),
-            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 92.dp),
+            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 116.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
@@ -121,29 +121,43 @@ fun OverviewScreen(
                 )
             }
 
-            // KPIs do Mês
+            // KPIs do Mês — Hero Obsidian Tech com Sparkline
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    GlassCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        padding = 18.dp,
+                        highlightAccent = true
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.Top
                         ) {
                             Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                                Text("Saldo do Mês", color = c.textMuted, fontSize = 12.sp)
-                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "SALDO DO MÊS",
+                                    color = c.textMuted,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.sp
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
                                 Text(
                                     text = FinanceEngine.formatMaskedCurrency(monthBalance, state.isPrivacyMode, signed = true),
                                     color = if (monthBalance >= 0) c.success else c.danger,
                                     fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 24.sp,
+                                    fontSize = 30.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
                             Surface(
                                 color = if (monthBalance >= 0) c.successSoft else c.dangerSoft,
+                                border = BorderStroke(
+                                    1.dp,
+                                    (if (monthBalance >= 0) c.success else c.danger).copy(alpha = 0.35f)
+                                ),
                                 shape = RoundedCornerShape(14.dp)
                             ) {
                                 Icon(
@@ -157,6 +171,14 @@ fun OverviewScreen(
                                     modifier = Modifier.padding(10.dp)
                                 )
                             }
+                        }
+
+                        if (!state.isPrivacyMode) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            BalanceSparkline(
+                                values = barPoints.map { it.income - it.expense },
+                                positive = monthBalance >= 0.0
+                            )
                         }
                     }
 

@@ -31,24 +31,98 @@ import br.com.fsltda.financeiro.ui.theme.FsTheme
 import kotlin.math.max
 
 private val CATEGORY_PALETTE_DARK = listOf(
-    Color(0xFF4E9EFF),
-    Color(0xFF34D399),
-    Color(0xFFFBBF24),
-    Color(0xFFFF6B8A),
-    Color(0xFFA78BFA),
+    Color(0xFF2EE6A6),
+    Color(0xFF22D3EE),
     Color(0xFF38BDF8),
+    Color(0xFFFF5C7C),
+    Color(0xFFFBBF24),
+    Color(0xFFA78BFA),
     Color(0xFFFB923C)
 )
 
 private val CATEGORY_PALETTE_LIGHT = listOf(
+    Color(0xFF059669),
+    Color(0xFF0891B2),
     Color(0xFF2563EB),
-    Color(0xFF16A34A),
-    Color(0xFFD97706),
     Color(0xFFE11D48),
+    Color(0xFFD97706),
     Color(0xFF7C3AED),
-    Color(0xFF0284C7),
     Color(0xFFEA580C)
 )
+
+/** Mini curva suave (sparkline) com brilho vertical para o card principal de Saldo do Mês. */
+@Composable
+fun BalanceSparkline(
+    values: List<Double>,
+    positive: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val c = FsTheme.colors
+    val lineColor = if (positive) c.success else c.danger
+    val series = if (values.size >= 2) values else listOf(0.0, 0.4, 0.25, 0.7, 0.55, 1.0)
+
+    Canvas(modifier = modifier.fillMaxWidth().height(54.dp)) {
+        val w = size.width
+        val h = size.height
+        val padTop = 6.dp.toPx()
+        val padBottom = 4.dp.toPx()
+        val minV = series.minOrNull() ?: 0.0
+        val maxV = series.maxOrNull() ?: 1.0
+        val span = max(1e-6, maxV - minV)
+
+        val pts = series.mapIndexed { idx, v ->
+            val x = w * (idx.toFloat() / (series.size - 1).coerceAtLeast(1))
+            val norm = if (maxV == minV) 0.5f else ((v - minV) / span).toFloat()
+            val y = (h - padBottom) - norm * (h - padTop - padBottom)
+            Offset(x, y)
+        }
+
+        val curve = Path().apply {
+            moveTo(pts.first().x, pts.first().y)
+            for (i in 1 until pts.size) {
+                val p0 = pts[i - 1]
+                val p1 = pts[i]
+                val midX = (p0.x + p1.x) / 2f
+                cubicTo(midX, p0.y, midX, p1.y, p1.x, p1.y)
+            }
+        }
+
+        val fill = Path().apply {
+            addPath(curve)
+            lineTo(pts.last().x, h)
+            lineTo(pts.first().x, h)
+            close()
+        }
+
+        drawPath(
+            path = fill,
+            brush = Brush.verticalGradient(
+                colors = listOf(lineColor.copy(alpha = 0.28f), Color.Transparent),
+                startY = 0f,
+                endY = h
+            )
+        )
+        // Halo neon suave
+        if (c.isDark) {
+            drawPath(
+                path = curve,
+                color = lineColor.copy(alpha = 0.25f),
+                style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+        }
+        drawPath(
+            path = curve,
+            brush = Brush.horizontalGradient(
+                colors = listOf(c.info.copy(alpha = 0.85f), lineColor)
+            ),
+            style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+        // Ponto final iluminado
+        val last = pts.last()
+        drawCircle(color = lineColor.copy(alpha = 0.28f), radius = 6.5.dp.toPx(), center = last)
+        drawCircle(color = lineColor, radius = 3.2.dp.toPx(), center = last)
+    }
+}
 
 @Composable
 fun MonthlyCashFlowBarChart(
@@ -77,7 +151,7 @@ fun MonthlyCashFlowBarChart(
             Spacer(modifier = Modifier.width(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 LegendDot(label = "Receitas", color = c.success)
-                LegendDot(label = "Despesas", color = c.primary)
+                LegendDot(label = "Despesas", color = c.info)
             }
         }
 
@@ -138,29 +212,27 @@ fun MonthlyCashFlowBarChart(
         ) {
             val chartH = size.height - 8.dp.toPx()
             val slotW = if (points.isNotEmpty()) size.width / points.size else size.width
-            val dash = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
 
             for (step in 0..3) {
                 val y = chartH * (step / 3f)
                 drawLine(
-                    color = c.border,
+                    color = c.border.copy(alpha = 0.65f),
                     start = Offset(0f, y),
                     end = Offset(size.width, y),
-                    strokeWidth = 1.dp.toPx(),
-                    pathEffect = dash
+                    strokeWidth = 0.7.dp.toPx()
                 )
             }
 
             points.forEachIndexed { idx, pt ->
                 val centerX = slotW * idx + slotW / 2f
-                val barW = (slotW * 0.28f).coerceAtMost(18.dp.toPx())
+                val barW = (slotW * 0.22f).coerceAtMost(10.dp.toPx())
                 val gap = 4.dp.toPx()
 
                 if (idx == selectedIdx) {
                     val boxW = (barW * 2f + gap + 18.dp.toPx()).coerceAtMost(slotW - 6.dp.toPx())
                     val boxLeft = centerX - boxW / 2f
                     drawRoundRect(
-                        color = c.primary.copy(alpha = 0.12f),
+                        color = c.primary.copy(alpha = 0.09f),
                         topLeft = Offset(boxLeft, 0f),
                         size = Size(boxW, chartH),
                         cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx())
@@ -179,24 +251,24 @@ fun MonthlyCashFlowBarChart(
 
                 drawRoundRect(
                     brush = Brush.verticalGradient(
-                        colors = listOf(c.success, c.success.copy(alpha = 0.45f)),
+                        colors = listOf(c.success, c.success.copy(alpha = 0.22f)),
                         startY = chartH - incH,
                         endY = chartH
                     ),
                     topLeft = Offset(centerX - barW - gap / 2f, chartH - incH),
                     size = Size(barW, incH),
-                    cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx())
+                    cornerRadius = CornerRadius(99.dp.toPx(), 99.dp.toPx())
                 )
 
                 drawRoundRect(
                     brush = Brush.verticalGradient(
-                        colors = listOf(c.primary, c.primary.copy(alpha = 0.45f)),
+                        colors = listOf(c.info, c.info.copy(alpha = 0.22f)),
                         startY = chartH - expH,
                         endY = chartH
                     ),
                     topLeft = Offset(centerX + gap / 2f, chartH - expH),
                     size = Size(barW, expH),
-                    cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx())
+                    cornerRadius = CornerRadius(99.dp.toPx(), 99.dp.toPx())
                 )
             }
         }

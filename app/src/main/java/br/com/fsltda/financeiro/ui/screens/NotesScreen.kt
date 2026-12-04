@@ -47,7 +47,7 @@ fun NotesScreen(
             modifier = Modifier
                 .widthIn(max = 760.dp)
                 .fillMaxSize(),
-            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 24.dp),
+            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
         item {
@@ -95,7 +95,7 @@ fun NotesScreen(
                     onClick = {
                         onAddNote(draftContent) { draftContent = "" }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = c.primary, contentColor = Color.White),
+                    colors = ButtonDefaults.buttonColors(containerColor = c.primary, contentColor = c.onPrimary),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.align(Alignment.End)
                 ) {

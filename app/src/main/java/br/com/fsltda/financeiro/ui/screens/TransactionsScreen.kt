@@ -96,7 +96,7 @@ fun TransactionsScreen(
             modifier = Modifier
                 .widthIn(max = 760.dp)
                 .fillMaxSize(),
-            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 92.dp),
+            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 116.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
         item {

@@ -40,6 +40,68 @@ import br.com.fsltda.financeiro.model.VariationReport
 import br.com.fsltda.financeiro.ui.theme.FsTheme
 import coil.compose.AsyncImage
 
+/**
+ * Fundo assinatura Obsidian Neon Tech: brilho esmeralda/ciano no topo com malha geométrica sutil.
+ */
+@Composable
+fun ObsidianTechBackdrop(modifier: Modifier = Modifier) {
+    val c = FsTheme.colors
+    Canvas(modifier = modifier.fillMaxSize()) {
+        drawRect(color = c.bgApp)
+        if (c.isDark) {
+            val topGlowHeight = size.height * 0.38f
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        c.primary.copy(alpha = 0.20f),
+                        c.info.copy(alpha = 0.08f),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width * 0.5f, 0f),
+                    radius = size.width * 0.92f
+                ),
+                size = Size(size.width, topGlowHeight)
+            )
+            // Malha tech discreta no cabeçalho
+            val step = 22.dp.toPx()
+            val meshH = (size.height * 0.24f).coerceAtMost(210.dp.toPx())
+            var y = step
+            while (y < meshH) {
+                val alpha = ((1f - y / meshH) * 0.085f).coerceAtLeast(0f)
+                drawLine(
+                    color = c.primary.copy(alpha = alpha),
+                    start = Offset(0f, y),
+                    end = Offset(size.width, y),
+                    strokeWidth = 0.8.dp.toPx()
+                )
+                y += step
+            }
+            var x = step
+            while (x < size.width) {
+                drawLine(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(c.primary.copy(alpha = 0.07f), Color.Transparent),
+                        startY = 0f,
+                        endY = meshH
+                    ),
+                    start = Offset(x, 0f),
+                    end = Offset(x, meshH),
+                    strokeWidth = 0.8.dp.toPx()
+                )
+                x += step
+            }
+        } else {
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(c.primary.copy(alpha = 0.09f), Color.Transparent),
+                    startY = 0f,
+                    endY = size.height * 0.28f
+                )
+            )
+        }
+    }
+}
+
 @Composable
 fun FsLogoBadge(size: Dp = 42.dp, modifier: Modifier = Modifier) {
     Canvas(modifier = modifier.size(size)) {
@@ -48,7 +110,7 @@ fun FsLogoBadge(size: Dp = 42.dp, modifier: Modifier = Modifier) {
 
         drawRoundRect(
             brush = Brush.linearGradient(
-                colors = listOf(Color(0xFF38BDF8), Color(0xFF2563EB), Color(0xFF172554)),
+                colors = listOf(Color(0xFF0E3A32), Color(0xFF071B22), Color(0xFF050A0E)),
                 start = Offset(6f * scale, 4f * scale),
                 end = Offset(58f * scale, 60f * scale)
             ),
@@ -58,34 +120,38 @@ fun FsLogoBadge(size: Dp = 42.dp, modifier: Modifier = Modifier) {
         )
 
         drawRoundRect(
-            color = Color.White.copy(alpha = 0.35f),
+            brush = Brush.linearGradient(
+                colors = listOf(Color(0xFF2EE6A6).copy(alpha = 0.75f), Color(0xFF22D3EE).copy(alpha = 0.25f)),
+                start = Offset(0f, 0f),
+                end = Offset(w, w)
+            ),
             topLeft = Offset(2.75f * scale, 2.75f * scale),
             size = Size(58.5f * scale, 58.5f * scale),
             cornerRadius = CornerRadius(15.25f * scale, 15.25f * scale),
-            style = Stroke(width = 1.4f * scale)
+            style = Stroke(width = 1.6f * scale)
         )
 
         drawRoundRect(
-            color = Color.White.copy(alpha = 0.78f),
+            color = Color(0xFF22D3EE).copy(alpha = 0.65f),
             topLeft = Offset(14f * scale, 38f * scale),
             size = Size(8.5f * scale, 12f * scale),
             cornerRadius = CornerRadius(3f * scale, 3f * scale)
         )
         drawRoundRect(
-            color = Color.White.copy(alpha = 0.9f),
+            color = Color(0xFF2EE6A6).copy(alpha = 0.85f),
             topLeft = Offset(27.75f * scale, 31f * scale),
             size = Size(8.5f * scale, 19f * scale),
             cornerRadius = CornerRadius(3f * scale, 3f * scale)
         )
         drawRoundRect(
-            color = Color.White,
+            color = Color(0xFF34F5A8),
             topLeft = Offset(41.5f * scale, 23f * scale),
             size = Size(8.5f * scale, 27f * scale),
             cornerRadius = CornerRadius(3f * scale, 3f * scale)
         )
 
         val trendBrush = Brush.linearGradient(
-            colors = listOf(Color(0xFF34D399), Color(0xFFA7F3D0)),
+            colors = listOf(Color(0xFF22D3EE), Color(0xFF34F5A8)),
             start = Offset(14f * scale, 36f * scale),
             end = Offset(50f * scale, 14f * scale)
         )
@@ -98,7 +164,7 @@ fun FsLogoBadge(size: Dp = 42.dp, modifier: Modifier = Modifier) {
         drawPath(
             path = trendPath,
             brush = trendBrush,
-            style = Stroke(width = 3.6f * scale, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            style = Stroke(width = 3.4f * scale, cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
         val arrowHead = Path().apply {
             moveTo(40.5f * scale, 14f * scale)
@@ -108,7 +174,7 @@ fun FsLogoBadge(size: Dp = 42.dp, modifier: Modifier = Modifier) {
         drawPath(
             path = arrowHead,
             brush = trendBrush,
-            style = Stroke(width = 3.6f * scale, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            style = Stroke(width = 3.4f * scale, cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
     }
 }
@@ -117,15 +183,27 @@ fun FsLogoBadge(size: Dp = 42.dp, modifier: Modifier = Modifier) {
 fun GlassCard(
     modifier: Modifier = Modifier,
     padding: Dp = 16.dp,
+    highlightAccent: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val c = FsTheme.colors
+    val borderBrush = if (c.isDark) {
+        Brush.verticalGradient(
+            colors = listOf(
+                if (highlightAccent) c.primary.copy(alpha = 0.42f) else c.primary.copy(alpha = 0.16f),
+                c.border,
+                c.border.copy(alpha = 0.45f)
+            )
+        )
+    } else {
+        Brush.verticalGradient(colors = listOf(c.border, c.border))
+    }
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(22.dp),
-        color = c.bgCard,
-        border = BorderStroke(1.dp, c.border),
-        shadowElevation = if (c.isDark) 4.dp else 2.dp
+        color = if (c.isDark) c.bgCard.copy(alpha = 0.94f) else c.bgCard,
+        border = BorderStroke(1.dp, borderBrush),
+        shadowElevation = if (c.isDark) 6.dp else 2.dp
     ) {
         Column(
             modifier = Modifier.padding(padding),
@@ -152,159 +230,164 @@ fun AppTopHeader(
     onLogoutClick: () -> Unit
 ) {
     val c = FsTheme.colors
-    Surface(
-        color = c.bgCard,
-        border = BorderStroke(1.dp, c.border),
-        shape = RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        c.bgApp.copy(alpha = 0.92f),
+                        c.bgApp.copy(alpha = 0.65f),
+                        Color.Transparent
+                    )
+                )
+            )
+            .statusBarsPadding()
+            .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 10.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                modifier = Modifier.weight(1f)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(c.bgElevated)
+                        .border(1.dp, c.border, RoundedCornerShape(13.dp))
+                        .clickable(onClick = onAvatarClick),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(c.primarySoft)
-                            .border(1.dp, c.border, CircleShape)
-                            .clickable(onClick = onAvatarClick),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (!avatarUri.isNullOrBlank()) {
-                            AsyncImage(
-                                model = avatarUri,
-                                contentDescription = "Foto do perfil",
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop
-                            )
-                        } else {
-                            FsLogoBadge(size = 36.dp)
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.width(10.dp))
-
-                    Column {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "F.S. LTDA",
-                                color = c.textMain,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 15.sp,
-                                maxLines = 1
-                            )
-                            if (isDemoMode) {
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Surface(
-                                    color = c.warningSoft,
-                                    shape = RoundedCornerShape(999.dp)
-                                ) {
-                                    Text(
-                                        text = "Visitante",
-                                        color = c.warning,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-                        }
-                        Text(
-                            text = "Olá, ${user.displayName}",
-                            color = c.textMuted,
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                    if (!avatarUri.isNullOrBlank()) {
+                        AsyncImage(
+                            model = avatarUri,
+                            contentDescription = "Foto do perfil",
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
                         )
+                    } else {
+                        FsLogoBadge(size = 36.dp)
                     }
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    HeaderIconButton(
-                        icon = if (isPrivacyMode) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                        tint = if (isPrivacyMode) c.warning else c.textMuted,
-                        contentDescription = "Modo privacidade (ocultar saldos)",
-                        onClick = onPrivacyToggle
-                    )
-                    HeaderIconButton(
-                        icon = if (notificationsGranted) Icons.Rounded.NotificationsActive else Icons.Rounded.Tune,
-                        tint = if (notificationsGranted) c.primary else c.textMuted,
-                        contentDescription = "Alertas de vencimento e biometria",
-                        onClick = onAndroidSettingsClick
-                    )
-                    var menuOpen by remember { mutableStateOf(false) }
-                    Box {
-                        HeaderIconButton(
-                            icon = Icons.Rounded.MoreVert,
-                            tint = c.textMain,
-                            contentDescription = "Mais opções",
-                            onClick = { menuOpen = true }
+                Spacer(modifier = Modifier.width(10.dp))
+
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "F.S. LTDA",
+                            color = c.textMain,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 15.sp,
+                            letterSpacing = 0.6.sp,
+                            maxLines = 1
                         )
-                        if (hasAvailableUpdate) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(top = 6.dp, end = 6.dp)
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(c.success)
-                            )
+                        if (isDemoMode) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Surface(
+                                color = c.warningSoft,
+                                border = BorderStroke(1.dp, c.warning.copy(alpha = 0.35f)),
+                                shape = RoundedCornerShape(999.dp)
+                            ) {
+                                Text(
+                                    text = "Visitante",
+                                    color = c.warning,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
                         }
-                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        if (hasAvailableUpdate) "Nova atualização disponível" else "Verificar atualização",
-                                        color = if (hasAvailableUpdate) c.success else c.textMain,
-                                        fontWeight = if (hasAvailableUpdate) FontWeight.Bold else FontWeight.Normal
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        Icons.Rounded.SystemUpdate,
-                                        contentDescription = null,
-                                        tint = if (hasAvailableUpdate) c.success else c.textMain
-                                    )
-                                },
-                                onClick = { menuOpen = false; onCheckUpdateClick() }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Exportar CSV") },
-                                leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
-                                onClick = { menuOpen = false; onExportClick() }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(if (isDarkTheme) "Tema claro" else "Tema escuro") },
-                                leadingIcon = {
-                                    Icon(
-                                        if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                                        contentDescription = null
-                                    )
-                                },
-                                onClick = { menuOpen = false; onThemeToggle() }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Sair", color = c.danger) },
-                                leadingIcon = {
-                                    Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, tint = c.danger)
-                                },
-                                onClick = { menuOpen = false; onLogoutClick() }
-                            )
-                        }
+                    }
+                    Text(
+                        text = "Olá, ${user.displayName}",
+                        color = c.textMuted,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                HeaderIconButton(
+                    icon = if (isPrivacyMode) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                    tint = if (isPrivacyMode) c.warning else c.textMuted,
+                    contentDescription = "Modo privacidade (ocultar saldos)",
+                    onClick = onPrivacyToggle
+                )
+                HeaderIconButton(
+                    icon = if (notificationsGranted) Icons.Rounded.NotificationsActive else Icons.Rounded.Tune,
+                    tint = if (notificationsGranted) c.primary else c.textMuted,
+                    contentDescription = "Alertas de vencimento e biometria",
+                    onClick = onAndroidSettingsClick
+                )
+                var menuOpen by remember { mutableStateOf(false) }
+                Box {
+                    HeaderIconButton(
+                        icon = Icons.Rounded.MoreVert,
+                        tint = c.textMain,
+                        contentDescription = "Mais opções",
+                        onClick = { menuOpen = true }
+                    )
+                    if (hasAvailableUpdate) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 5.dp, end = 5.dp)
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(c.primary)
+                        )
+                    }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    if (hasAvailableUpdate) "Nova atualização disponível" else "Verificar atualização",
+                                    color = if (hasAvailableUpdate) c.primary else c.textMain,
+                                    fontWeight = if (hasAvailableUpdate) FontWeight.Bold else FontWeight.Normal
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Rounded.SystemUpdate,
+                                    contentDescription = null,
+                                    tint = if (hasAvailableUpdate) c.primary else c.textMain
+                                )
+                            },
+                            onClick = { menuOpen = false; onCheckUpdateClick() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Exportar CSV") },
+                            leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
+                            onClick = { menuOpen = false; onExportClick() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (isDarkTheme) "Tema claro" else "Tema escuro") },
+                            leadingIcon = {
+                                Icon(
+                                    if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                    contentDescription = null
+                                )
+                            },
+                            onClick = { menuOpen = false; onThemeToggle() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Sair", color = c.danger) },
+                            leadingIcon = {
+                                Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, tint = c.danger)
+                            },
+                            onClick = { menuOpen = false; onLogoutClick() }
+                        )
                     }
                 }
             }
@@ -319,16 +402,22 @@ private fun HeaderIconButton(
     contentDescription: String,
     onClick: () -> Unit
 ) {
-    IconButton(
+    val c = FsTheme.colors
+    Surface(
         onClick = onClick,
-        modifier = Modifier.size(40.dp)
+        color = c.bgCard.copy(alpha = 0.85f),
+        border = BorderStroke(1.dp, c.border),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.size(38.dp)
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = tint,
-            modifier = Modifier.size(20.dp)
-        )
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = Modifier.size(19.dp)
+            )
+        }
     }
 }
 

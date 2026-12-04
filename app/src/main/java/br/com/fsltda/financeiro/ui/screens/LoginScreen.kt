@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import br.com.fsltda.financeiro.ui.components.FsLogoBadge
 import br.com.fsltda.financeiro.ui.components.GlassCard
+import br.com.fsltda.financeiro.ui.components.ObsidianTechBackdrop
 import br.com.fsltda.financeiro.ui.theme.FsTheme
 
 @Composable
@@ -44,24 +45,16 @@ fun LoginScreen(
     var passwordVisible by remember { mutableStateOf(false) }
 
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        c.primary.copy(alpha = 0.18f),
-                        c.bgApp,
-                        c.bgApp
-                    )
-                )
-            )
-            .systemBarsPadding()
-            .imePadding(),
+        modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center
     ) {
+        ObsidianTechBackdrop()
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .systemBarsPadding()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 22.dp, vertical = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -70,7 +63,8 @@ fun LoginScreen(
                 modifier = Modifier
                     .widthIn(max = 460.dp)
                     .fillMaxWidth(),
-                padding = 24.dp
+                padding = 24.dp,
+                highlightAccent = true
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -82,7 +76,8 @@ fun LoginScreen(
                         text = "F.S. LTDA",
                         color = c.textMain,
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 24.sp
+                        fontSize = 24.sp,
+                        letterSpacing = 0.8.sp
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
@@ -162,7 +157,7 @@ fun LoginScreen(
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = c.primary,
-                            contentColor = Color.White
+                            contentColor = c.onPrimary
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -170,7 +165,7 @@ fun LoginScreen(
                     ) {
                         if (isSubmitting) {
                             CircularProgressIndicator(
-                                color = Color.White,
+                                color = c.onPrimary,
                                 strokeWidth = 2.dp,
                                 modifier = Modifier.size(20.dp)
                             )
