@@ -5,6 +5,11 @@ import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.border
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
@@ -1016,355 +1021,561 @@ fun TransactionFormDialog(
         ).show()
     }
 
-    AlertDialog(
+    val accent by animateColorAsState(
+        targetValue = if (type == "income") c.success else c.danger,
+        label = "accent"
+    )
+    val rawAmountPreview = FinanceEngine.parseAmount(amountText)
+    val recLabel = FinanceEngine.RECURRENCE_OPTIONS.find { it.first == recurrence }?.second ?: "Não repetir"
+    val receiptExists = !receiptPath.isNullOrBlank() && File(receiptPath!!).exists()
+
+    fun submit() {
+        val finalCategory = if (category == "Outros" && customCategory.isNotBlank()) {
+            customCategory.trim()
+        } else category
+        onSave(
+            initialTransaction?.id,
+            TransactionInput(
+                description = description,
+                amount = FinanceEngine.parseAmount(amountText),
+                type = type,
+                category = finalCategory,
+                date = dateStr,
+                dueDate = dueDateStr.takeIf { it.isNotBlank() },
+                paidStatus = paidStatus,
+                recurrence = if (installmentsCount > 1) null else recurrence.takeIf { it.isNotBlank() },
+                recurrenceEnd = if (installmentsCount > 1) null else recurrenceEnd.takeIf { recurrence.isNotBlank() && it.isNotBlank() }
+            ),
+            installmentsCount,
+            amountIsTotal,
+            receiptPath
+        )
+    }
+
+    Dialog(
         onDismissRequest = onDismiss,
-        title = {
-            Text(
-                text = if (initialTransaction != null) "Editar Lançamento" else "Novo Lançamento",
-                fontWeight = FontWeight.Bold
-            )
-        },
-        text = {
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
+        Surface(color = c.bgApp, modifier = Modifier.fillMaxSize()) {
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .fillMaxSize()
+                    .systemBarsPadding()
+                    .imePadding()
             ) {
+                // ===== Barra superior =====
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Button(
-                        onClick = { type = "expense" },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (type == "expense") c.danger else c.bgInput,
-                            contentColor = if (type == "expense") Color.White else c.textMuted
-                        ),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Despesa", fontWeight = FontWeight.Bold)
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Fechar", tint = c.textMain)
                     }
-                    Button(
-                        onClick = { type = "income" },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (type == "income") c.success else c.bgInput,
-                            contentColor = if (type == "income") Color.White else c.textMuted
-                        ),
-                        shape = RoundedCornerShape(12.dp),
+                    Text(
+                        text = if (initialTransaction != null) "Editar lançamento" else "Novo lançamento",
+                        color = c.textMain,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp,
                         modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Receita", fontWeight = FontWeight.Bold)
-                    }
+                    )
                 }
 
-                OutlinedTextField(
-                    value = description,
-                    onValueChange = { description = it },
-                    label = { Text("Descrição") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    // ===== Seletor Despesa / Receita (segmentado) =====
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(c.bgInput)
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(
+                            Triple("expense", "Despesa", Icons.Rounded.ArrowUpward),
+                            Triple("income", "Receita", Icons.Rounded.ArrowDownward)
+                        ).forEach { (key, label, icon) ->
+                            val selected = type == key
+                            val segColor = if (key == "income") c.success else c.danger
+                            val bg by animateColorAsState(if (selected) segColor else Color.Transparent, label = "seg")
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(bg)
+                                    .clickable { type = key }
+                                    .padding(vertical = 11.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    icon,
+                                    contentDescription = null,
+                                    tint = if (selected) Color.White else c.textMuted,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    label,
+                                    color = if (selected) Color.White else c.textMuted,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp
+                                )
+                            }
+                        }
+                    }
 
-                OutlinedTextField(
-                    value = amountText,
-                    onValueChange = { amountText = it },
-                    label = {
+                    // ===== Valor em destaque =====
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(accent.copy(alpha = 0.10f))
+                            .padding(vertical = 18.dp, horizontal = 16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
                         Text(
-                            if (installmentsCount > 1) {
-                                if (amountIsTotal) "Valor total da compra (R$)" else "Valor de cada parcela (R$)"
-                            } else {
-                                "Valor (R$)"
-                            }
+                            text = when {
+                                installmentsCount > 1 && amountIsTotal -> "Valor total da compra"
+                                installmentsCount > 1 -> "Valor de cada parcela"
+                                type == "income" -> "Quanto você recebeu?"
+                                else -> "Quanto custou?"
+                            },
+                            color = c.textMuted,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
                         )
-                    },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                // Parcelamento (quando novo lançamento e sem recorrência)
-                if (initialTransaction == null && recurrence.isBlank()) {
-                    Box {
-                        OutlinedButton(
-                            onClick = { installmentsMenuExpanded = true },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Rounded.CreditCard, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (installmentsCount == 1) {
-                                    "Pagamento: À vista (1x)"
-                                } else {
-                                    "Parcelado em ${installmentsCount}x"
-                                }
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = installmentsMenuExpanded,
-                            onDismissRequest = { installmentsMenuExpanded = false },
-                            modifier = Modifier.heightIn(max = 260.dp)
-                        ) {
-                            (1..24).forEach { n ->
-                                DropdownMenuItem(
-                                    text = { Text(if (n == 1) "À vista (1x)" else "${n}x mensais") },
-                                    onClick = {
-                                        installmentsCount = n
-                                        installmentsMenuExpanded = false
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("R$", color = accent, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            BasicTextField(
+                                value = amountText,
+                                onValueChange = { raw ->
+                                    amountText = raw.filter { it.isDigit() || it == ',' || it == '.' }.take(12)
+                                },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                textStyle = androidx.compose.ui.text.TextStyle(
+                                    color = accent,
+                                    fontSize = 38.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                ),
+                                cursorBrush = SolidColor(accent),
+                                modifier = Modifier.width(IntrinsicSize.Min),
+                                decorationBox = { inner ->
+                                    Box(contentAlignment = Alignment.CenterStart) {
+                                        if (amountText.isEmpty()) {
+                                            Text(
+                                                "0,00",
+                                                color = accent.copy(alpha = 0.35f),
+                                                fontSize = 38.sp,
+                                                fontWeight = FontWeight.ExtraBold
+                                            )
+                                        }
+                                        Box(modifier = Modifier.widthIn(min = 40.dp)) { inner() }
                                     }
-                                )
-                            }
-                        }
-                    }
-
-                    if (installmentsCount > 1) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            FilterChip(
-                                selected = amountIsTotal,
-                                onClick = { amountIsTotal = true },
-                                label = { Text("Dividir total", fontSize = 11.sp) },
-                                modifier = Modifier.weight(1f)
-                            )
-                            FilterChip(
-                                selected = !amountIsTotal,
-                                onClick = { amountIsTotal = false },
-                                label = { Text("Valor da parcela", fontSize = 11.sp) },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-
-                        val rawAmt = FinanceEngine.parseAmount(amountText)
-                        if (rawAmt > 0.0) {
-                            val eachPreview = if (amountIsTotal) rawAmt / installmentsCount else rawAmt
-                            val totalPreview = if (amountIsTotal) rawAmt else rawAmt * installmentsCount
-                            Text(
-                                text = "${installmentsCount}x de ~${FinanceEngine.formatCurrency(eachPreview)} (Total: ${FinanceEngine.formatCurrency(totalPreview)})",
-                                color = c.primary,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                }
-
-                // Categoria
-                Box {
-                    OutlinedButton(
-                        onClick = { catMenuExpanded = true },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Categoria: ${FinanceEngine.categoryEmoji(category)} $category", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    DropdownMenu(expanded = catMenuExpanded, onDismissRequest = { catMenuExpanded = false }) {
-                        presetCategories.forEach { opt ->
-                            DropdownMenuItem(
-                                text = { Text("${FinanceEngine.categoryEmoji(opt)} $opt") },
-                                onClick = {
-                                    category = opt
-                                    catMenuExpanded = false
                                 }
                             )
                         }
+                        if (installmentsCount > 1 && rawAmountPreview > 0.0) {
+                            val each = if (amountIsTotal) rawAmountPreview / installmentsCount else rawAmountPreview
+                            val total = if (amountIsTotal) rawAmountPreview else rawAmountPreview * installmentsCount
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                "${installmentsCount}x de ${FinanceEngine.formatCurrency(each)} · total ${FinanceEngine.formatCurrency(total)}",
+                                color = c.textMuted,
+                                fontSize = 12.sp
+                            )
+                        }
                     }
-                }
 
-                if (category == "Outros") {
-                    OutlinedTextField(
-                        value = customCategory,
-                        onValueChange = { customCategory = it },
-                        label = { Text("Nome da categoria (opcional)") },
+                    // ===== Descrição =====
+                    TextField(
+                        value = description,
+                        onValueChange = { description = it },
+                        placeholder = { Text("Descrição (ex.: Conta de luz)") },
+                        leadingIcon = { Icon(Icons.Rounded.EditNote, contentDescription = null, tint = c.textMuted) },
                         singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = c.bgCard,
+                            unfocusedContainerColor = c.bgCard,
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                            cursorColor = accent
+                        ),
                         modifier = Modifier.fillMaxWidth()
                     )
-                }
 
-                // Datas
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = { pickDate(dateStr) { dateStr = it } },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f)
+                    // ===== Categoria (chips com emoji) =====
+                    FormSectionLabel("Categoria")
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("Data", fontSize = 10.sp, color = c.textMuted)
-                            Text(FinanceEngine.formatDateBR(dateStr), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                    OutlinedButton(
-                        onClick = { pickDate(dueDateStr.ifBlank { dateStr }) { dueDateStr = it } },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("Vencimento", fontSize = 10.sp, color = c.textMuted)
-                            Text(
-                                FinanceEngine.formatDateBR(dueDateStr.ifBlank { dateStr }),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                }
-
-                // Status Pago / Pendente
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = paidStatus == "paid",
-                        onClick = { paidStatus = "paid" },
-                        label = { Text("Pago / Recebido", fontSize = 12.sp) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    FilterChip(
-                        selected = paidStatus == "pending",
-                        onClick = { paidStatus = "pending" },
-                        label = { Text("Pendente", fontSize = 12.sp) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                // Recorrência (apenas quando 1x)
-                if (installmentsCount == 1) {
-                    Box {
-                        val recLabel = FinanceEngine.RECURRENCE_OPTIONS.find { it.first == recurrence }?.second ?: "Não repetir"
-                        OutlinedButton(
-                            onClick = { recMenuExpanded = true },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Rounded.Repeat, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Repetição: $recLabel", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        DropdownMenu(expanded = recMenuExpanded, onDismissRequest = { recMenuExpanded = false }) {
-                            FinanceEngine.RECURRENCE_OPTIONS.forEach { (valKey, label) ->
-                                DropdownMenuItem(
-                                    text = { Text(label) },
-                                    onClick = {
-                                        recurrence = valKey
-                                        recMenuExpanded = false
-                                    }
+                        presetCategories.forEach { opt ->
+                            val selected = category == opt
+                            Column(
+                                modifier = Modifier
+                                    .width(78.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(if (selected) accent.copy(alpha = 0.16f) else c.bgCard)
+                                    .border(
+                                        1.5.dp,
+                                        if (selected) accent else Color.Transparent,
+                                        RoundedCornerShape(16.dp)
+                                    )
+                                    .clickable { category = opt }
+                                    .padding(vertical = 12.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(FinanceEngine.categoryEmoji(opt), fontSize = 22.sp)
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    opt,
+                                    color = if (selected) c.textMain else c.textMuted,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
                     }
-
-                    if (recurrence.isNotBlank()) {
-                        OutlinedTextField(
-                            value = recurrenceEnd,
-                            onValueChange = { recurrenceEnd = it },
-                            label = { Text("Repetir até AAAA-MM-DD (opcional)") },
-                            placeholder = { Text("Deixe vazio para contínuo") },
+                    if (category == "Outros") {
+                        TextField(
+                            value = customCategory,
+                            onValueChange = { customCategory = it },
+                            placeholder = { Text("Nome da categoria (opcional)") },
                             singleLine = true,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = TextFieldDefaults.colors(
+                                focusedContainerColor = c.bgCard,
+                                unfocusedContainerColor = c.bgCard,
+                                focusedIndicatorColor = Color.Transparent,
+                                unfocusedIndicatorColor = Color.Transparent
+                            ),
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
-                }
 
-                // Anexo de Comprovante / Recibo (Câmera ou Galeria)
-                HorizontalDivider(color = c.border)
-                Text(
-                    text = "Comprovante / Recibo (opcional)",
-                    color = c.textMuted,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-
-                if (!receiptPath.isNullOrBlank() && File(receiptPath!!).exists()) {
+                    // ===== Detalhes (lista estilo configurações) =====
+                    FormSectionLabel("Detalhes")
                     Surface(
-                        color = c.bgInput,
-                        shape = RoundedCornerShape(12.dp),
+                        color = c.bgCard,
+                        shape = RoundedCornerShape(18.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(
-                            modifier = Modifier.padding(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                        Column {
+                            FormDetailRow(
+                                icon = Icons.Rounded.CalendarMonth,
+                                label = "Data",
+                                value = FinanceEngine.formatDateBR(dateStr),
+                                onClick = { pickDate(dateStr) { dateStr = it } }
+                            )
+                            FormDivider()
+                            FormDetailRow(
+                                icon = Icons.Rounded.Event,
+                                label = "Vencimento",
+                                value = FinanceEngine.formatDateBR(dueDateStr.ifBlank { dateStr }),
+                                onClick = { pickDate(dueDateStr.ifBlank { dateStr }) { dueDateStr = it } }
+                            )
+                            FormDivider()
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { paidStatus = if (paidStatus == "paid") "pending" else "paid" }
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                FormRowIcon(Icons.Rounded.CheckCircle)
+                                Text(
+                                    if (type == "income") "Já recebido" else "Já pago",
+                                    color = c.textMain,
+                                    fontSize = 14.sp,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Switch(
+                                    checked = paidStatus == "paid",
+                                    onCheckedChange = { paidStatus = if (it) "paid" else "pending" },
+                                    colors = SwitchDefaults.colors(
+                                        checkedTrackColor = c.success,
+                                        checkedThumbColor = Color.White
+                                    )
+                                )
+                            }
+
+                            if (initialTransaction == null && recurrence.isBlank()) {
+                                FormDivider()
+                                Box {
+                                    FormDetailRow(
+                                        icon = Icons.Rounded.CreditCard,
+                                        label = "Pagamento",
+                                        value = if (installmentsCount == 1) "À vista" else "${installmentsCount}x",
+                                        onClick = { installmentsMenuExpanded = true }
+                                    )
+                                    DropdownMenu(
+                                        expanded = installmentsMenuExpanded,
+                                        onDismissRequest = { installmentsMenuExpanded = false },
+                                        modifier = Modifier.heightIn(max = 280.dp)
+                                    ) {
+                                        (1..24).forEach { n ->
+                                            DropdownMenuItem(
+                                                text = { Text(if (n == 1) "À vista (1x)" else "${n}x mensais") },
+                                                onClick = {
+                                                    installmentsCount = n
+                                                    installmentsMenuExpanded = false
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                                if (installmentsCount > 1) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 52.dp, end = 16.dp, bottom = 10.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        FilterChip(
+                                            selected = amountIsTotal,
+                                            onClick = { amountIsTotal = true },
+                                            label = { Text("Dividir total", fontSize = 12.sp) }
+                                        )
+                                        FilterChip(
+                                            selected = !amountIsTotal,
+                                            onClick = { amountIsTotal = false },
+                                            label = { Text("Valor da parcela", fontSize = 12.sp) }
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (installmentsCount == 1) {
+                                FormDivider()
+                                Box {
+                                    FormDetailRow(
+                                        icon = Icons.Rounded.Repeat,
+                                        label = "Repetir",
+                                        value = recLabel,
+                                        onClick = { recMenuExpanded = true }
+                                    )
+                                    DropdownMenu(expanded = recMenuExpanded, onDismissRequest = { recMenuExpanded = false }) {
+                                        FinanceEngine.RECURRENCE_OPTIONS.forEach { (valKey, label) ->
+                                            DropdownMenuItem(
+                                                text = { Text(label) },
+                                                onClick = {
+                                                    recurrence = valKey
+                                                    recMenuExpanded = false
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                                if (recurrence.isNotBlank()) {
+                                    FormDivider()
+                                    FormDetailRow(
+                                        icon = Icons.Rounded.EventBusy,
+                                        label = "Repetir até",
+                                        value = if (recurrenceEnd.isBlank()) "Sem fim" else FinanceEngine.formatDateBR(recurrenceEnd),
+                                        onClick = { pickDate(recurrenceEnd.ifBlank { dateStr }) { recurrenceEnd = it } },
+                                        trailing = if (recurrenceEnd.isNotBlank()) {
+                                            {
+                                                IconButton(onClick = { recurrenceEnd = "" }, modifier = Modifier.size(28.dp)) {
+                                                    Icon(Icons.Rounded.Close, contentDescription = "Sem fim", tint = c.textMuted, modifier = Modifier.size(16.dp))
+                                                }
+                                            }
+                                        } else null
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // ===== Comprovante =====
+                    FormSectionLabel("Comprovante (opcional)")
+                    if (receiptExists) {
+                        Surface(
+                            color = c.bgCard,
+                            shape = RoundedCornerShape(18.dp),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 AsyncImage(
                                     model = File(receiptPath!!),
-                                    contentDescription = "Miniatura do comprovante",
+                                    contentDescription = "Comprovante",
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(RoundedCornerShape(8.dp))
+                                        .size(56.dp)
+                                        .clip(RoundedCornerShape(12.dp))
                                 )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text("Recibo anexado", color = c.success, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            }
-                            IconButton(onClick = { receiptPath = null }) {
-                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remover recibo", tint = c.danger)
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Recibo anexado", color = c.textMain, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                    Text("Toque na lixeira para remover", color = c.textMuted, fontSize = 11.sp)
+                                }
+                                IconButton(onClick = { receiptPath = null }) {
+                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remover recibo", tint = c.danger)
+                                }
                             }
                         }
-                    }
-                } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = {
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            ReceiptPickTile(
+                                icon = Icons.Rounded.PhotoCamera,
+                                label = "Tirar foto",
+                                modifier = Modifier.weight(1f)
+                            ) {
                                 runCatching {
                                     val dest = ReceiptStorageHelper.createCameraReceiptFile(context)
                                     pendingCameraFile = dest
                                     val uri = ReceiptStorageHelper.uriForReceiptFile(context, dest)
                                     cameraLauncher.launch(uri)
                                 }
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Rounded.PhotoCamera, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text("Câmera", fontSize = 12.sp)
+                            }
+                            ReceiptPickTile(
+                                icon = Icons.Rounded.Image,
+                                label = "Galeria",
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                galleryReceiptLauncher.launch("image/*")
+                            }
                         }
-                        OutlinedButton(
-                            onClick = { galleryReceiptLauncher.launch("image/*") },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text("Galeria", fontSize = 12.sp)
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
+
+                // ===== Botão salvar fixo no rodapé =====
+                Surface(color = c.bgApp) {
+                    Button(
+                        enabled = !isSubmitting,
+                        onClick = { submit() },
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color.White),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 12.dp)
+                            .height(54.dp)
+                    ) {
+                        if (isSubmitting) {
+                            CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                        } else {
+                            Icon(Icons.Rounded.Check, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                if (initialTransaction != null) "Salvar alterações"
+                                else if (type == "income") "Adicionar receita" else "Adicionar despesa",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp
+                            )
                         }
                     }
                 }
             }
-        },
-        confirmButton = {
-            Button(
-                enabled = !isSubmitting,
-                onClick = {
-                    val finalCategory = if (category == "Outros" && customCategory.isNotBlank()) {
-                        customCategory.trim()
-                    } else category
-
-                    onSave(
-                        initialTransaction?.id,
-                        TransactionInput(
-                            description = description,
-                            amount = FinanceEngine.parseAmount(amountText),
-                            type = type,
-                            category = finalCategory,
-                            date = dateStr,
-                            dueDate = dueDateStr.takeIf { it.isNotBlank() },
-                            paidStatus = paidStatus,
-                            recurrence = if (installmentsCount > 1) null else recurrence.takeIf { it.isNotBlank() },
-                            recurrenceEnd = if (installmentsCount > 1) null else recurrenceEnd.takeIf { recurrence.isNotBlank() && it.isNotBlank() }
-                        ),
-                        installmentsCount,
-                        amountIsTotal,
-                        receiptPath
-                    )
-                }
-            ) {
-                Text(if (isSubmitting) "Salvando..." else "Salvar")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancelar")
-            }
         }
+    }
+}
+
+@Composable
+private fun FormSectionLabel(text: String) {
+    Text(
+        text = text.uppercase(),
+        color = FsTheme.colors.textMuted,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 0.8.sp,
+        modifier = Modifier.padding(start = 4.dp, top = 4.dp)
     )
+}
+
+@Composable
+private fun FormRowIcon(icon: androidx.compose.ui.graphics.vector.ImageVector) {
+    val c = FsTheme.colors
+    Box(
+        modifier = Modifier
+            .size(32.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(c.primarySoft),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, contentDescription = null, tint = c.primary, modifier = Modifier.size(17.dp))
+    }
+    Spacer(modifier = Modifier.width(12.dp))
+}
+
+@Composable
+private fun FormDivider() {
+    HorizontalDivider(color = FsTheme.colors.border.copy(alpha = 0.6f), modifier = Modifier.padding(start = 60.dp))
+}
+
+@Composable
+private fun FormDetailRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    value: String,
+    onClick: () -> Unit,
+    trailing: (@Composable () -> Unit)? = null
+) {
+    val c = FsTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        FormRowIcon(icon)
+        Text(label, color = c.textMain, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        Text(
+            value,
+            color = c.textMuted,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (trailing != null) {
+            Spacer(modifier = Modifier.width(4.dp))
+            trailing()
+        } else {
+            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = c.textMuted, modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
+@Composable
+private fun ReceiptPickTile(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val c = FsTheme.colors
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(c.bgCard)
+            .border(1.dp, c.border, RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(icon, contentDescription = null, tint = c.primary, modifier = Modifier.size(24.dp))
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(label, color = c.textMain, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+    }
 }

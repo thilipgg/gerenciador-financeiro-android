@@ -1,0 +1,6 @@
+{
+  "versionCode": 5,
+  "versionName": "1.5.0",
+  "apkUrl": "https://github.com/thilipgg/gerenciador-financeiro-android/raw/main/apk/FS-LTDA-Gestor-Financeiro.apk",
+  "notes": "• Nova tela de Novo/Editar Lançamento em tela cheia, moderna e limpa\n• Atualização automática dentro do próprio aplicativo (menu ⋮ ou Configurações)\n• Correções visuais e melhorias de usabilidade"
+}

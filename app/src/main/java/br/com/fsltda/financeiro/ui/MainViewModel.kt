@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import br.com.fsltda.financeiro.data.FinanceRepository
 import br.com.fsltda.financeiro.domain.FinanceEngine
 import br.com.fsltda.financeiro.model.*
+import br.com.fsltda.financeiro.util.AppUpdateManager
 import br.com.fsltda.financeiro.util.BiometricAuthHelper
 import br.com.fsltda.financeiro.util.CsvExporter
 import br.com.fsltda.financeiro.util.DueDateNotificationHelper
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.File
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -77,6 +79,15 @@ data class MainUiState(
     // Rascunho recebido por Atalho ou Compartilhamento de Comprovante Pix
     val pendingSharedDraft: SharedTransactionDraft? = null,
 
+    // Atualização interna do app (via GitHub)
+    val availableUpdate: AppUpdateManager.RemoteVersion? = null,
+    val showUpdateDialog: Boolean = false,
+    val isCheckingUpdate: Boolean = false,
+    val isDownloadingUpdate: Boolean = false,
+    val updateDownloadProgress: Float = 0f,
+    val downloadedUpdateFilePath: String? = null,
+    val needsInstallPermissionPrompt: Boolean = false,
+
     // Feedback
     val toast: ToastBanner? = null
 )
@@ -112,6 +123,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         soundManager.enabled = repository.isSoundEnabled()
         DueDateNotificationHelper.scheduleDailyWork(application)
         bootstrapSession()
+        checkForAppUpdate(silent = true)
     }
 
     private fun bootstrapSession() {
@@ -1055,6 +1067,113 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             soundManager.playSuccess()
         } else {
             showToast("Não foi possível exportar as anotações.", isError = true)
+        }
+    }
+
+    // =========================================================
+    // ATUALIZAÇÃO INTERNA DO APP (SEM PRECISAR BAIXAR NO CHROME)
+    // =========================================================
+
+    fun checkForAppUpdate(silent: Boolean = false) {
+        if (_uiState.value.isCheckingUpdate || _uiState.value.isDownloadingUpdate) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isCheckingUpdate = true) }
+            try {
+                if (silent) delay(1800)
+                val remote = AppUpdateManager.checkForUpdate()
+                if (remote != null) {
+                    _uiState.update {
+                        it.copy(
+                            isCheckingUpdate = false,
+                            availableUpdate = remote,
+                            showUpdateDialog = true,
+                            needsInstallPermissionPrompt = false
+                        )
+                    }
+                } else {
+                    _uiState.update { it.copy(isCheckingUpdate = false, availableUpdate = null) }
+                    if (!silent) {
+                        showToast("Você já está na versão mais recente (v${AppUpdateManager.currentVersionName}).")
+                    }
+                }
+            } catch (e: Exception) {
+                _uiState.update { it.copy(isCheckingUpdate = false) }
+                if (!silent) {
+                    showToast("Não foi possível verificar atualização agora.", isError = true)
+                }
+            }
+        }
+    }
+
+    fun openUpdateDialog() {
+        val current = _uiState.value.availableUpdate
+        if (current != null) {
+            _uiState.update { it.copy(showUpdateDialog = true) }
+        } else {
+            checkForAppUpdate(silent = false)
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        if (_uiState.value.isDownloadingUpdate) return
+        _uiState.update { it.copy(showUpdateDialog = false) }
+    }
+
+    fun startUpdateDownload() {
+        val remote = _uiState.value.availableUpdate ?: return
+        if (_uiState.value.isDownloadingUpdate) return
+        val ctx = getApplication<Application>()
+
+        // Se já baixou este APK, só abre o instalador
+        val existing = _uiState.value.downloadedUpdateFilePath?.let { File(it) }
+        if (existing != null && existing.exists() && existing.name.contains(remote.versionName)) {
+            installDownloadedUpdate()
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isDownloadingUpdate = true,
+                    updateDownloadProgress = 0f,
+                    needsInstallPermissionPrompt = false
+                )
+            }
+            try {
+                val apkFile = AppUpdateManager.downloadApk(ctx, remote) { progress ->
+                    _uiState.update { it.copy(updateDownloadProgress = progress) }
+                }
+                _uiState.update {
+                    it.copy(
+                        isDownloadingUpdate = false,
+                        updateDownloadProgress = 1f,
+                        downloadedUpdateFilePath = apkFile.absolutePath
+                    )
+                }
+                installDownloadedUpdate()
+            } catch (e: Exception) {
+                _uiState.update { it.copy(isDownloadingUpdate = false, updateDownloadProgress = 0f) }
+                showToast("Falha ao baixar atualização: ${e.message}", isError = true)
+            }
+        }
+    }
+
+    fun installDownloadedUpdate() {
+        val ctx = getApplication<Application>()
+        val file = _uiState.value.downloadedUpdateFilePath?.let { File(it) }
+        if (file == null || !file.exists()) {
+            startUpdateDownload()
+            return
+        }
+        if (!AppUpdateManager.canInstallPackages(ctx)) {
+            _uiState.update { it.copy(needsInstallPermissionPrompt = true) }
+            AppUpdateManager.openInstallPermissionSettings(ctx)
+            showToast("Ative 'Permitir desta fonte' e volte para concluir a atualização.")
+            return
+        }
+        _uiState.update { it.copy(needsInstallPermissionPrompt = false) }
+        if (!AppUpdateManager.launchInstaller(ctx, file)) {
+            showToast("Não foi possível abrir o instalador do Android.", isError = true)
         }
     }
 

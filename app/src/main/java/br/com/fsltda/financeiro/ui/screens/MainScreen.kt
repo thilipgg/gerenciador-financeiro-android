@@ -43,6 +43,7 @@ import br.com.fsltda.financeiro.ui.components.FsLogoBadge
 import br.com.fsltda.financeiro.ui.components.GlassCard
 import br.com.fsltda.financeiro.ui.theme.FsTheme
 import br.com.fsltda.financeiro.ui.theme.GerenciadorFinanceiroTheme
+import br.com.fsltda.financeiro.util.AppUpdateManager
 import br.com.fsltda.financeiro.util.BiometricAuthHelper
 import kotlinx.coroutines.delay
 
@@ -307,10 +308,12 @@ private fun AuthenticatedDashboardShell(
                     isDarkTheme = state.isDarkTheme,
                     isPrivacyMode = state.isPrivacyMode,
                     notificationsGranted = state.notificationsGranted,
+                    hasAvailableUpdate = state.availableUpdate != null,
                     onAvatarClick = { showAvatarDialog = true },
                     onPrivacyToggle = viewModel::togglePrivacyMode,
                     onAndroidSettingsClick = { showAndroidSettingsSheet = true },
                     onExportClick = { showExportDialog = true },
+                    onCheckUpdateClick = viewModel::openUpdateDialog,
                     onThemeToggle = viewModel::toggleTheme,
                     onLogoutClick = { showLogoutConfirm = true }
                 )
@@ -482,7 +485,29 @@ private fun AuthenticatedDashboardShell(
             onSaveNotificationPrefs = viewModel::updateNotificationPrefs,
             onSendTestNotification = viewModel::sendTestNotificationNow,
             onBiometricToggle = viewModel::setBiometricLockEnabled,
-            onSoundToggle = viewModel::toggleSound
+            onSoundToggle = viewModel::toggleSound,
+            onCheckUpdateClick = {
+                showAndroidSettingsSheet = false
+                viewModel.openUpdateDialog()
+            }
+        )
+    }
+
+    if (state.showUpdateDialog && state.availableUpdate != null) {
+        AppUpdateDialog(
+            remote = state.availableUpdate,
+            isDownloading = state.isDownloadingUpdate,
+            progress = state.updateDownloadProgress,
+            hasDownloadedFile = !state.downloadedUpdateFilePath.isNullOrBlank(),
+            needsPermission = state.needsInstallPermissionPrompt,
+            onDismiss = viewModel::dismissUpdateDialog,
+            onDownloadOrInstall = {
+                if (!state.downloadedUpdateFilePath.isNullOrBlank()) {
+                    viewModel.installDownloadedUpdate()
+                } else {
+                    viewModel.startUpdateDownload()
+                }
+            }
         )
     }
 
@@ -634,7 +659,8 @@ private fun AndroidSettingsBottomSheet(
     onSaveNotificationPrefs: (NotificationPrefs) -> Unit,
     onSendTestNotification: () -> Unit,
     onBiometricToggle: (Boolean) -> Unit,
-    onSoundToggle: () -> Unit
+    onSoundToggle: () -> Unit,
+    onCheckUpdateClick: () -> Unit
 ) {
     val c = FsTheme.colors
     val context = LocalContext.current
@@ -835,7 +861,61 @@ private fun AndroidSettingsBottomSheet(
                 }
             }
 
-            // 3. Dicas de Recursos Nativos Android
+            // 3. Atualização do Aplicativo
+            Surface(
+                color = c.bgInput,
+                border = BorderStroke(1.dp, c.border),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                        Text(
+                            text = "Atualização do App (v${AppUpdateManager.currentVersionName})",
+                            color = c.textMain,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
+                        Text(
+                            text = if (state.availableUpdate != null) {
+                                "Nova versão v${state.availableUpdate.versionName} pronta para instalar!"
+                            } else {
+                                "Verifica e baixa novas versões direto no app."
+                            },
+                            color = if (state.availableUpdate != null) c.success else c.textMuted,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Button(
+                        onClick = onCheckUpdateClick,
+                        enabled = !state.isCheckingUpdate,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (state.availableUpdate != null) c.success else c.primary,
+                            contentColor = Color.White
+                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = when {
+                                state.isCheckingUpdate -> "Checando..."
+                                state.availableUpdate != null -> "Atualizar"
+                                else -> "Verificar"
+                            },
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            // 4. Dicas de Recursos Nativos Android
             Surface(
                 color = c.primarySoft,
                 shape = RoundedCornerShape(14.dp),
@@ -853,6 +933,112 @@ private fun AndroidSettingsBottomSheet(
             }
         }
     }
+}
+
+@Composable
+private fun AppUpdateDialog(
+    remote: AppUpdateManager.RemoteVersion,
+    isDownloading: Boolean,
+    progress: Float,
+    hasDownloadedFile: Boolean,
+    needsPermission: Boolean,
+    onDismiss: () -> Unit,
+    onDownloadOrInstall: () -> Unit
+) {
+    val c = FsTheme.colors
+    AlertDialog(
+        onDismissRequest = { if (!isDownloading) onDismiss() },
+        containerColor = c.bgCard,
+        icon = {
+            Icon(
+                Icons.Rounded.SystemUpdate,
+                contentDescription = null,
+                tint = c.primary,
+                modifier = Modifier.size(30.dp)
+            )
+        },
+        title = {
+            Text(
+                text = "Nova versão v${remote.versionName}",
+                color = c.textMain,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Versão atual: v${AppUpdateManager.currentVersionName} → Nova: v${remote.versionName}",
+                    color = c.primary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                if (remote.notes.isNotBlank()) {
+                    Text(
+                        text = remote.notes,
+                        color = c.textMain,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp
+                    )
+                }
+                if (isDownloading) {
+                    val pct = (progress * 100).toInt().coerceIn(0, 100)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        LinearProgressIndicator(
+                            progress = { progress.coerceIn(0f, 1f) },
+                            color = c.primary,
+                            trackColor = c.bgInput,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                        )
+                        Text(
+                            text = if (pct > 0) "Baixando atualização... $pct%" else "Conectando ao servidor...",
+                            color = c.textMuted,
+                            fontSize = 12.sp
+                        )
+                    }
+                } else if (needsPermission) {
+                    Surface(
+                        color = c.warningSoft,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Na primeira vez, ative 'Permitir desta fonte' nas configurações do Android e toque em 'Instalar agora'.",
+                            color = c.warning,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onDownloadOrInstall,
+                enabled = !isDownloading,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = c.primary, contentColor = Color.White)
+            ) {
+                Text(
+                    text = when {
+                        isDownloading -> "Baixando..."
+                        hasDownloadedFile -> "Instalar agora"
+                        else -> "Atualizar agora"
+                    },
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        },
+        dismissButton = {
+            if (!isDownloading) {
+                TextButton(onClick = onDismiss) {
+                    Text("Depois", color = c.textMuted)
+                }
+            }
+        }
+    )
 }
 
 @Composable

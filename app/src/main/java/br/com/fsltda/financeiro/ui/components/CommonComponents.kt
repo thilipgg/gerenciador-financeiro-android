@@ -142,10 +142,12 @@ fun AppTopHeader(
     isDarkTheme: Boolean,
     isPrivacyMode: Boolean,
     notificationsGranted: Boolean,
+    hasAvailableUpdate: Boolean = false,
     onAvatarClick: () -> Unit,
     onPrivacyToggle: () -> Unit,
     onAndroidSettingsClick: () -> Unit,
     onExportClick: () -> Unit,
+    onCheckUpdateClick: () -> Unit,
     onThemeToggle: () -> Unit,
     onLogoutClick: () -> Unit
 ) {
@@ -252,7 +254,34 @@ fun AppTopHeader(
                             contentDescription = "Mais opções",
                             onClick = { menuOpen = true }
                         )
+                        if (hasAvailableUpdate) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 6.dp, end = 6.dp)
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(c.success)
+                            )
+                        }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (hasAvailableUpdate) "Nova atualização disponível" else "Verificar atualização",
+                                        color = if (hasAvailableUpdate) c.success else c.textMain,
+                                        fontWeight = if (hasAvailableUpdate) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Rounded.SystemUpdate,
+                                        contentDescription = null,
+                                        tint = if (hasAvailableUpdate) c.success else c.textMain
+                                    )
+                                },
+                                onClick = { menuOpen = false; onCheckUpdateClick() }
+                            )
                             DropdownMenuItem(
                                 text = { Text("Exportar CSV") },
                                 leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
