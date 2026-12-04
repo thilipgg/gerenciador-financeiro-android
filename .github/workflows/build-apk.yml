@@ -1,4 +1,4 @@
-name: Android APK Build
+name: Android APK Build & Release
 
 on:
   push:
@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [ "main" ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -30,8 +33,24 @@ jobs:
       - name: Gerar APK Release
         run: ./gradlew assembleRelease
 
-      - name: Publicar APK como artefato
+      - name: Preparar arquivo APK nomeado
+        run: cp app/build/outputs/apk/release/app-release.apk FS-LTDA-Gestor-Financeiro.apk
+
+      - name: Publicar APK como artefato do Actions
         uses: actions/upload-artifact@v4
         with:
           name: FS-LTDA-Gestor-Financeiro-APK
-          path: app/build/outputs/apk/release/app-release.apk
+          path: FS-LTDA-Gestor-Financeiro.apk
+
+      - name: Publicar APK na aba Releases (v1.1.0)
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view v1.1.0 >/dev/null 2>&1; then
+            gh release upload v1.1.0 FS-LTDA-Gestor-Financeiro.apk --clobber
+          else
+            gh release create v1.1.0 FS-LTDA-Gestor-Financeiro.apk \
+              --title "F.S. LTDA — Gestor Financeiro Android v1.1.0" \
+              --notes "Toque em **FS-LTDA-Gestor-Financeiro.apk** abaixo para baixar e instalar diretamente no seu celular Android."
+          fi
