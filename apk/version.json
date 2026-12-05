@@ -1,6 +1,6 @@
 {
-  "versionCode": 8,
-  "versionName": "2.1.0",
+  "versionCode": 9,
+  "versionName": "2.2.0",
   "apkUrl": "https://github.com/thilipgg/gerenciador-financeiro-android/raw/main/apk/FS-LTDA-Gestor-Financeiro.apk",
-  "notes": "• Novo Widget Obsidian Neon Tech (Opção 1 — Cockpit Completo)\n• Saldo do Mês alinhado à tela principal + curva sparkline ao vivo no widget\n• Pílulas separadas para Em Contas e Limite/Dia + próximo vencimento com indicador\n• Botão Olhinho para ocultar/mostrar valores direto da tela inicial"
+  "notes": "• Novo Sininho exclusivo para Central de Notificações (vencidas, hoje, amanhã e próximos 7 dias) com botão rápido Pagar\n• Novo botão Engrenagem (⚙️) no topo abrindo a tela unificada de Configurações (Perfil, Alertas, Biometria, Tema, Som, CSV, Atualização e Sair)\n• Contador automático no sininho e espelho do mesmo padrão no iPhone/Web"
 }

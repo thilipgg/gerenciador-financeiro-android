@@ -1,7 +1,7 @@
 // Service Worker PWA (iOS + Android + Desktop)
 // Faz cache apenas do app shell da mesma origem; nunca intercepta chamadas ao Supabase/CDNs.
 
-const CACHE_NAME = 'fs-ltda-obsidian-v3';
+const CACHE_NAME = 'fs-ltda-obsidian-v4';
 const SHELL_ASSETS = [
   './',
   './index.html',

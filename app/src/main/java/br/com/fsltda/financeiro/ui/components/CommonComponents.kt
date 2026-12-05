@@ -217,17 +217,14 @@ fun AppTopHeader(
     user: AppUser,
     isDemoMode: Boolean,
     avatarUri: String?,
-    isDarkTheme: Boolean,
     isPrivacyMode: Boolean,
-    notificationsGranted: Boolean,
+    notificationBadgeCount: Int,
+    hasOverdueAlerts: Boolean,
     hasAvailableUpdate: Boolean = false,
     onAvatarClick: () -> Unit,
     onPrivacyToggle: () -> Unit,
-    onAndroidSettingsClick: () -> Unit,
-    onExportClick: () -> Unit,
-    onCheckUpdateClick: () -> Unit,
-    onThemeToggle: () -> Unit,
-    onLogoutClick: () -> Unit
+    onNotificationsClick: () -> Unit,
+    onSettingsClick: () -> Unit
 ) {
     val c = FsTheme.colors
     Column(
@@ -324,69 +321,61 @@ fun AppTopHeader(
                     contentDescription = "Modo privacidade (ocultar saldos)",
                     onClick = onPrivacyToggle
                 )
-                HeaderIconButton(
-                    icon = if (notificationsGranted) Icons.Rounded.NotificationsActive else Icons.Rounded.Tune,
-                    tint = if (notificationsGranted) c.primary else c.textMuted,
-                    contentDescription = "Alertas de vencimento e biometria",
-                    onClick = onAndroidSettingsClick
-                )
-                var menuOpen by remember { mutableStateOf(false) }
+
+                // Sininho — Central de Notificações com contador
                 Box {
                     HeaderIconButton(
-                        icon = Icons.Rounded.MoreVert,
-                        tint = c.textMain,
-                        contentDescription = "Mais opções",
-                        onClick = { menuOpen = true }
+                        icon = if (notificationBadgeCount > 0) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsNone,
+                        tint = when {
+                            hasOverdueAlerts -> c.danger
+                            notificationBadgeCount > 0 -> c.primary
+                            else -> c.textMuted
+                        },
+                        contentDescription = "Central de notificações",
+                        onClick = onNotificationsClick
+                    )
+                    if (notificationBadgeCount > 0) {
+                        val badgeColor = if (hasOverdueAlerts) c.danger else c.primary
+                        val badgeTextColor = if (hasOverdueAlerts) Color.White else c.onPrimary
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .offset(x = 3.dp, y = (-3).dp)
+                                .defaultMinSize(minWidth = 17.dp, minHeight = 17.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(badgeColor)
+                                .border(1.5.dp, c.bgApp, RoundedCornerShape(999.dp))
+                                .padding(horizontal = 4.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (notificationBadgeCount > 9) "9+" else notificationBadgeCount.toString(),
+                                color = badgeTextColor,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                lineHeight = 10.sp
+                            )
+                        }
+                    }
+                }
+
+                // Engrenagem — Configurações do aplicativo
+                Box {
+                    HeaderIconButton(
+                        icon = Icons.Rounded.Settings,
+                        tint = if (hasAvailableUpdate) c.primary else c.textMain,
+                        contentDescription = "Configurações do aplicativo",
+                        onClick = onSettingsClick
                     )
                     if (hasAvailableUpdate) {
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
-                                .padding(top = 5.dp, end = 5.dp)
+                                .padding(top = 4.dp, end = 4.dp)
                                 .size(8.dp)
                                 .clip(CircleShape)
                                 .background(c.primary)
-                        )
-                    }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    if (hasAvailableUpdate) "Nova atualização disponível" else "Verificar atualização",
-                                    color = if (hasAvailableUpdate) c.primary else c.textMain,
-                                    fontWeight = if (hasAvailableUpdate) FontWeight.Bold else FontWeight.Normal
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Rounded.SystemUpdate,
-                                    contentDescription = null,
-                                    tint = if (hasAvailableUpdate) c.primary else c.textMain
-                                )
-                            },
-                            onClick = { menuOpen = false; onCheckUpdateClick() }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Exportar CSV") },
-                            leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
-                            onClick = { menuOpen = false; onExportClick() }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(if (isDarkTheme) "Tema claro" else "Tema escuro") },
-                            leadingIcon = {
-                                Icon(
-                                    if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                                    contentDescription = null
-                                )
-                            },
-                            onClick = { menuOpen = false; onThemeToggle() }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Sair", color = c.danger) },
-                            leadingIcon = {
-                                Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, tint = c.danger)
-                            },
-                            onClick = { menuOpen = false; onLogoutClick() }
+                                .border(1.dp, c.bgApp, CircleShape)
                         )
                     }
                 }

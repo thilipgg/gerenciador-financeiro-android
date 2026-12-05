@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.TimePickerDialog
 import android.content.Intent
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -11,12 +12,17 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.automirrored.rounded.StickyNote2
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
@@ -28,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -36,7 +43,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import br.com.fsltda.financeiro.domain.FinanceEngine
 import br.com.fsltda.financeiro.model.DashboardTab
+import br.com.fsltda.financeiro.model.DueAlertItem
+import br.com.fsltda.financeiro.model.DueAlertUrgency
 import br.com.fsltda.financeiro.model.NotificationPrefs
 import br.com.fsltda.financeiro.model.SharedTransactionDraft
 import br.com.fsltda.financeiro.model.Transaction
@@ -50,6 +60,7 @@ import br.com.fsltda.financeiro.ui.theme.FsTheme
 import br.com.fsltda.financeiro.ui.theme.GerenciadorFinanceiroTheme
 import br.com.fsltda.financeiro.util.AppUpdateManager
 import br.com.fsltda.financeiro.util.BiometricAuthHelper
+import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 
 @Composable
@@ -252,10 +263,26 @@ private fun AuthenticatedDashboardShell(
     var editingTransaction by remember { mutableStateOf<Transaction?>(null) }
     var activeExternalDraft by remember { mutableStateOf<SharedTransactionDraft?>(null) }
 
-    var showAndroidSettingsSheet by remember { mutableStateOf(false) }
+    var showNotificationCenter by remember { mutableStateOf(false) }
+    var showSettingsOverlay by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
     var showAvatarDialog by remember { mutableStateOf(false) }
     var showLogoutConfirm by remember { mutableStateOf(false) }
+
+    val dueAlerts = remember(state.transactions) {
+        FinanceEngine.collectDueAlerts(state.transactions)
+    }
+    val hasOverdueAlerts = remember(dueAlerts) {
+        dueAlerts.any { it.urgency == DueAlertUrgency.OVERDUE }
+    }
+    val notificationBadgeCount = remember(dueAlerts, state.availableUpdate) {
+        val urgentBills = dueAlerts.count {
+            it.urgency == DueAlertUrgency.OVERDUE ||
+                it.urgency == DueAlertUrgency.TODAY ||
+                it.urgency == DueAlertUrgency.TOMORROW
+        }
+        urgentBills + if (state.availableUpdate != null) 1 else 0
+    }
 
     // Abre automaticamente o modal de lançamento quando o usuário vem de um Atalho do ícone ou Compartilhar Pix
     LaunchedEffect(state.pendingSharedDraft) {
@@ -318,17 +345,14 @@ private fun AuthenticatedDashboardShell(
                         user = state.user!!,
                         isDemoMode = state.isDemoMode,
                         avatarUri = state.avatarUri,
-                        isDarkTheme = state.isDarkTheme,
                         isPrivacyMode = state.isPrivacyMode,
-                        notificationsGranted = state.notificationsGranted,
+                        notificationBadgeCount = notificationBadgeCount,
+                        hasOverdueAlerts = hasOverdueAlerts,
                         hasAvailableUpdate = state.availableUpdate != null,
                         onAvatarClick = { showAvatarDialog = true },
                         onPrivacyToggle = viewModel::togglePrivacyMode,
-                        onAndroidSettingsClick = { showAndroidSettingsSheet = true },
-                        onExportClick = { showExportDialog = true },
-                        onCheckUpdateClick = viewModel::openUpdateDialog,
-                        onThemeToggle = viewModel::toggleTheme,
-                        onLogoutClick = { showLogoutConfirm = true }
+                        onNotificationsClick = { showNotificationCenter = true },
+                        onSettingsClick = { showSettingsOverlay = true }
                     )
                     if (state.isLoading) {
                         LinearProgressIndicator(
@@ -519,12 +543,41 @@ private fun AuthenticatedDashboardShell(
                 )
             }
         }
+
+        if (showSettingsOverlay) {
+            AppSettingsOverlay(
+                state = state,
+                onDismiss = { showSettingsOverlay = false },
+                onChangeAvatarClick = { showAvatarDialog = true },
+                onRequestNotificationPermission = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        viewModel.refreshNotificationPermissionState()
+                    }
+                },
+                onSaveNotificationPrefs = viewModel::updateNotificationPrefs,
+                onSendTestNotification = viewModel::sendTestNotificationNow,
+                onBiometricToggle = viewModel::setBiometricLockEnabled,
+                onThemeToggle = viewModel::toggleTheme,
+                onPrivacyToggle = viewModel::togglePrivacyMode,
+                onSoundToggle = viewModel::toggleSound,
+                onExportClick = { showExportDialog = true },
+                onCheckUpdateClick = {
+                    showSettingsOverlay = false
+                    viewModel.openUpdateDialog()
+                },
+                onLogoutClick = { showLogoutConfirm = true }
+            )
+        }
     }
 
-    if (showAndroidSettingsSheet) {
-        AndroidSettingsBottomSheet(
+    if (showNotificationCenter) {
+        NotificationCenterBottomSheet(
             state = state,
-            onDismiss = { showAndroidSettingsSheet = false },
+            dueAlerts = dueAlerts,
+            onDismiss = { showNotificationCenter = false },
+            onMarkPaid = viewModel::togglePaidStatus,
             onRequestNotificationPermission = {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -532,13 +585,13 @@ private fun AuthenticatedDashboardShell(
                     viewModel.refreshNotificationPermissionState()
                 }
             },
-            onSaveNotificationPrefs = viewModel::updateNotificationPrefs,
-            onSendTestNotification = viewModel::sendTestNotificationNow,
-            onBiometricToggle = viewModel::setBiometricLockEnabled,
-            onSoundToggle = viewModel::toggleSound,
-            onCheckUpdateClick = {
-                showAndroidSettingsSheet = false
+            onOpenUpdateClick = {
+                showNotificationCenter = false
                 viewModel.openUpdateDialog()
+            },
+            onOpenSettingsClick = {
+                showNotificationCenter = false
+                showSettingsOverlay = true
             }
         )
     }
@@ -707,18 +760,331 @@ private fun AuthenticatedDashboardShell(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AndroidSettingsBottomSheet(
+private fun NotificationCenterBottomSheet(
+    state: MainUiState,
+    dueAlerts: List<DueAlertItem>,
+    onDismiss: () -> Unit,
+    onMarkPaid: (Transaction) -> Unit,
+    onRequestNotificationPermission: () -> Unit,
+    onOpenUpdateClick: () -> Unit,
+    onOpenSettingsClick: () -> Unit
+) {
+    val c = FsTheme.colors
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = c.bgCard
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = 18.dp)
+                .padding(bottom = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Cabeçalho da Central de Notificações
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(c.primarySoft)
+                            .border(1.dp, c.primary.copy(alpha = 0.35f), RoundedCornerShape(11.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.NotificationsActive,
+                            contentDescription = null,
+                            tint = c.primary,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = "Central de Notificações",
+                            color = c.textMain,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 17.sp
+                        )
+                        Text(
+                            text = if (dueAlerts.isEmpty()) "Nenhuma pendência urgente" else "${dueAlerts.size} alerta(s) nos próximos 7 dias",
+                            color = c.textMuted,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+
+                Surface(
+                    onClick = onOpenSettingsClick,
+                    color = c.bgInput,
+                    border = BorderStroke(1.dp, c.border),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = null,
+                            tint = c.primary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "Alertas",
+                            color = c.textMain,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+
+            // Banner de permissão pendente no Android
+            if (!state.notificationsGranted) {
+                Surface(
+                    color = c.warningSoft,
+                    border = BorderStroke(1.dp, c.warning.copy(alpha = 0.4f)),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                text = "Notificações do sistema desativadas",
+                                color = c.warning,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            )
+                            Text(
+                                text = "Ative para receber avisos na tela bloqueada antes do vencimento.",
+                                color = c.textMain,
+                                fontSize = 11.sp
+                            )
+                        }
+                        Button(
+                            onClick = onRequestNotificationPermission,
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = c.warning, contentColor = c.onPrimary),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text("Permitir", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
+            // Aviso de atualização do app
+            state.availableUpdate?.let { remote ->
+                Surface(
+                    color = c.bgInput,
+                    border = BorderStroke(1.dp, c.info.copy(alpha = 0.45f)),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(c.info)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                text = "Atualização v${remote.versionName} disponível",
+                                color = c.textMain,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp
+                            )
+                            Text(
+                                text = "Toque em Ver para baixar direto pelo aplicativo.",
+                                color = c.textMuted,
+                                fontSize = 11.sp
+                            )
+                        }
+                        Button(
+                            onClick = onOpenUpdateClick,
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = c.primary, contentColor = c.onPrimary),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                        ) {
+                            Text("Ver", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
+            // Lista de contas vencidas / vencendo hoje / amanhã / próximos 7 dias
+            if (dueAlerts.isEmpty()) {
+                Surface(
+                    color = c.bgInput,
+                    border = BorderStroke(1.dp, c.border),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 26.dp, horizontal = 18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(c.primarySoft),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = null,
+                                tint = c.primary,
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = "Tudo em dia!",
+                            color = c.textMain,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 15.sp
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Nenhuma conta vencida ou próxima do vencimento nos próximos 7 dias.",
+                            color = c.textMuted,
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    dueAlerts.take(15).forEach { item ->
+                        val dotColor = when (item.urgency) {
+                            DueAlertUrgency.OVERDUE -> c.danger
+                            DueAlertUrgency.TODAY -> c.warning
+                            DueAlertUrgency.TOMORROW -> c.info
+                            DueAlertUrgency.UPCOMING -> c.primary
+                        }
+                        Surface(
+                            color = c.bgInput,
+                            border = BorderStroke(1.dp, dotColor.copy(alpha = 0.28f)),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(9.dp)
+                                        .clip(CircleShape)
+                                        .background(dotColor)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                    Text(
+                                        text = item.badgeLabel,
+                                        color = dotColor,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.sp
+                                    )
+                                    Text(
+                                        text = item.transaction.description,
+                                        color = c.textMain,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = FinanceEngine.formatMaskedCurrency(item.transaction.amount, state.isPrivacyMode),
+                                        color = c.textMuted,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                                Button(
+                                    onClick = { onMarkPaid(item.transaction) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = c.primary,
+                                        contentColor = c.onPrimary
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                ) {
+                                    Text("Pagar", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Atalho discreto no rodapé para abrir preferências de alerta nas Configurações
+            TextButton(
+                onClick = onOpenSettingsClick,
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            ) {
+                Icon(Icons.Rounded.Settings, contentDescription = null, tint = c.textMuted, modifier = Modifier.size(15.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Configurar horários e preferências de alerta",
+                    color = c.textMuted,
+                    fontSize = 12.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppSettingsOverlay(
     state: MainUiState,
     onDismiss: () -> Unit,
+    onChangeAvatarClick: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onSaveNotificationPrefs: (NotificationPrefs) -> Unit,
     onSendTestNotification: () -> Unit,
     onBiometricToggle: (Boolean) -> Unit,
+    onThemeToggle: () -> Unit,
+    onPrivacyToggle: () -> Unit,
     onSoundToggle: () -> Unit,
-    onCheckUpdateClick: () -> Unit
+    onExportClick: () -> Unit,
+    onCheckUpdateClick: () -> Unit,
+    onLogoutClick: () -> Unit
 ) {
     val c = FsTheme.colors
     val context = LocalContext.current
+
+    BackHandler(onBack = onDismiss)
 
     var dayBefore by remember(state.notificationPrefs) { mutableStateOf(state.notificationPrefs.notifyDayBefore) }
     var onDueDate by remember(state.notificationPrefs) { mutableStateOf(state.notificationPrefs.notifyOnDueDate) }
@@ -744,250 +1110,413 @@ private fun AndroidSettingsBottomSheet(
         )
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = c.bgCard
+    Surface(
+        color = c.bgApp,
+        modifier = Modifier.fillMaxSize()
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(horizontal = 18.dp)
-                .padding(bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(
-                text = "Alertas & Recursos Android",
-                color = c.textMain,
-                fontWeight = FontWeight.ExtraBold,
-                fontSize = 18.sp
-            )
+        Box(modifier = Modifier.fillMaxSize()) {
+            ObsidianTechBackdrop()
 
-            // 1. Notificações de Contas a Vencer
-            Surface(
-                color = c.bgInput,
-                border = BorderStroke(1.dp, c.border),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
             ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f).padding(end = 8.dp)
-                        ) {
-                            Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = c.primary)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Column {
-                                Text("Alertas de Vencimento", color = c.textMain, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                Text(
-                                    text = if (state.notificationsGranted) "Permissão ativa no Android" else "Permissão pendente",
-                                    color = if (state.notificationsGranted) c.success else c.warning,
-                                    fontSize = 11.sp
-                                )
-                            }
-                        }
-
-                        if (!state.notificationsGranted) {
-                            Button(
-                                onClick = onRequestNotificationPermission,
-                                shape = RoundedCornerShape(10.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-                            ) {
-                                Text("Permitir", fontSize = 12.sp)
-                            }
-                        }
-                    }
-
-                    SettingsSwitchRow(
-                        title = "Avisar na véspera (1 dia antes)",
-                        subtitle = "Ex.: dia 04 avisa contas que vencem dia 05",
-                        checked = dayBefore,
-                        onCheckedChange = {
-                            dayBefore = it
-                            persistNotificationChanges(nextDayBefore = it)
-                        }
-                    )
-
-                    SettingsSwitchRow(
-                        title = "Avisar no próprio dia do vencimento",
-                        subtitle = "Lembrete com botão 'Marcar como Pago' na notificação",
-                        checked = onDueDate,
-                        onCheckedChange = {
-                            onDueDate = it
-                            persistNotificationChanges(nextOnDue = it)
-                        }
-                    )
-
-                    SettingsSwitchRow(
-                        title = "Avisar contas em atraso",
-                        subtitle = "Alerta sobre despesas vencidas ainda pendentes",
-                        checked = overdue,
-                        onCheckedChange = {
-                            overdue = it
-                            persistNotificationChanges(nextOverdue = it)
-                        }
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                TimePickerDialog(
-                                    context,
-                                    { _, h, m ->
-                                        hour = h
-                                        minute = m
-                                        persistNotificationChanges(nextHour = h, nextMin = m)
-                                    },
-                                    hour,
-                                    minute,
-                                    true
-                                ).show()
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Horário: %02d:%02d".format(hour, minute), fontSize = 12.sp)
-                        }
-
-                        Button(
-                            onClick = {
-                                if (!state.notificationsGranted) {
-                                    onRequestNotificationPermission()
-                                } else {
-                                    onSendTestNotification()
-                                }
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Testar alerta", fontSize = 12.sp)
-                        }
-                    }
-                }
-            }
-
-            // 2. Segurança Biométrica e Som
-            Surface(
-                color = c.bgInput,
-                border = BorderStroke(1.dp, c.border),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    SettingsSwitchRow(
-                        title = "Bloqueio por Biometria / Senha",
-                        subtitle = if (state.isBiometricAvailable) {
-                            "Exigir digital ou rosto ao abrir o aplicativo"
-                        } else {
-                            "Configure uma digital ou bloqueio de tela no Android para usar"
-                        },
-                        checked = state.isBiometricEnabled,
-                        onCheckedChange = onBiometricToggle
-                    )
-
-                    HorizontalDivider(color = c.border)
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = null, tint = c.primary, modifier = Modifier.size(20.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Efeitos sonoros do app", color = c.textMain, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                        Switch(checked = state.isSoundEnabled, onCheckedChange = { onSoundToggle() })
-                    }
-                }
-            }
-
-            // 3. Atualização do Aplicativo
-            Surface(
-                color = c.bgInput,
-                border = BorderStroke(1.dp, c.border),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
+                // Barra superior fixa da tela de Configurações
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Surface(
+                            onClick = onDismiss,
+                            color = c.bgCard.copy(alpha = 0.9f),
+                            border = BorderStroke(1.dp, c.border),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.size(38.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = "Voltar",
+                                    tint = c.textMain,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
                         Text(
-                            text = "Atualização do App (v${AppUpdateManager.currentVersionName})",
+                            text = "Configurações",
                             color = c.textMain,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp
-                        )
-                        Text(
-                            text = if (state.availableUpdate != null) {
-                                "Nova versão v${state.availableUpdate.versionName} pronta para instalar!"
-                            } else {
-                                "Verifica e baixa novas versões direto no app."
-                            },
-                            color = if (state.availableUpdate != null) c.success else c.textMuted,
-                            fontSize = 11.sp
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 19.sp
                         )
                     }
-                    Button(
-                        onClick = onCheckUpdateClick,
-                        enabled = !state.isCheckingUpdate,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (state.availableUpdate != null) c.success else c.primary,
-                            contentColor = c.onPrimary
-                        ),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+
+                    Surface(
+                        color = c.primarySoft,
+                        border = BorderStroke(1.dp, c.primary.copy(alpha = 0.35f)),
+                        shape = RoundedCornerShape(999.dp)
                     ) {
                         Text(
-                            text = when {
-                                state.isCheckingUpdate -> "Checando..."
-                                state.availableUpdate != null -> "Atualizar"
-                                else -> "Verificar"
-                            },
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
+                            text = "v${AppUpdateManager.currentVersionName}",
+                            color = c.primary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
                 }
-            }
 
-            // 4. Dicas de Recursos Nativos Android
-            Surface(
-                color = c.primarySoft,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
                 Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text("Dicas rápidas no Android:", color = c.primary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                    Text("• Widget: segure o dedo na tela inicial do celular → Widgets → F.S. LTDA.", color = c.textMain, fontSize = 11.sp)
-                    Text("• Atalhos: segure o dedo no ícone do app para abrir direto Nova Despesa ou Nova Receita.", color = c.textMain, fontSize = 11.sp)
-                    Text("• Pix rápido: ao pagar um Pix no banco, toque em Compartilhar → F.S. LTDA.", color = c.textMain, fontSize = 11.sp)
+                    // 1. Perfil & Conta
+                    GlassCard(modifier = Modifier.fillMaxWidth(), padding = 14.dp) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(15.dp))
+                                    .background(c.bgElevated)
+                                    .border(1.dp, c.primary.copy(alpha = 0.45f), RoundedCornerShape(15.dp))
+                                    .clickable(onClick = onChangeAvatarClick),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (!state.avatarUri.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = state.avatarUri,
+                                        contentDescription = "Foto do perfil",
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentScale = ContentScale.Crop
+                                    )
+                                } else {
+                                    FsLogoBadge(size = 42.dp)
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = state.user?.displayName ?: "Usuário",
+                                    color = c.textMain,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 15.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (state.isDemoMode) "Modo Visitante (salvo no aparelho)" else "Conta sincronizada na nuvem",
+                                    color = if (state.isDemoMode) c.warning else c.primary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = onChangeAvatarClick,
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text("Alterar foto", fontSize = 11.sp)
+                            }
+                        }
+                    }
+
+                    // 2. Notificações & Lembretes
+                    GlassCard(modifier = Modifier.fillMaxWidth(), padding = 14.dp) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                ) {
+                                    Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = c.primary)
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Column {
+                                        Text("Notificações & Lembretes", color = c.textMain, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                        Text(
+                                            text = if (state.notificationsGranted) "Permissão ativa no Android" else "Permissão pendente",
+                                            color = if (state.notificationsGranted) c.success else c.warning,
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                }
+
+                                if (!state.notificationsGranted) {
+                                    Button(
+                                        onClick = onRequestNotificationPermission,
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = c.primary, contentColor = c.onPrimary),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                                    ) {
+                                        Text("Permitir", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+
+                            SettingsSwitchRow(
+                                title = "Avisar na véspera (1 dia antes)",
+                                subtitle = "Ex.: dia 04 avisa contas que vencem dia 05",
+                                checked = dayBefore,
+                                onCheckedChange = {
+                                    dayBefore = it
+                                    persistNotificationChanges(nextDayBefore = it)
+                                }
+                            )
+
+                            SettingsSwitchRow(
+                                title = "Avisar no próprio dia do vencimento",
+                                subtitle = "Lembrete com botão 'Marcar como Pago' na notificação",
+                                checked = onDueDate,
+                                onCheckedChange = {
+                                    onDueDate = it
+                                    persistNotificationChanges(nextOnDue = it)
+                                }
+                            )
+
+                            SettingsSwitchRow(
+                                title = "Avisar contas em atraso",
+                                subtitle = "Alerta sobre despesas vencidas ainda pendentes",
+                                checked = overdue,
+                                onCheckedChange = {
+                                    overdue = it
+                                    persistNotificationChanges(nextOverdue = it)
+                                }
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        TimePickerDialog(
+                                            context,
+                                            { _, h, m ->
+                                                hour = h
+                                                minute = m
+                                                persistNotificationChanges(nextHour = h, nextMin = m)
+                                            },
+                                            hour,
+                                            minute,
+                                            true
+                                        ).show()
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Horário: %02d:%02d".format(hour, minute), fontSize = 12.sp)
+                                }
+
+                                Button(
+                                    onClick = {
+                                        if (!state.notificationsGranted) {
+                                            onRequestNotificationPermission()
+                                        } else {
+                                            onSendTestNotification()
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = c.primary, contentColor = c.onPrimary),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("Testar alerta", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+
+                    // 3. Segurança
+                    GlassCard(modifier = Modifier.fillMaxWidth(), padding = 14.dp) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.Fingerprint, contentDescription = null, tint = c.primary, modifier = Modifier.size(20.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Segurança", color = c.textMain, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            }
+                            SettingsSwitchRow(
+                                title = "Bloqueio por Biometria / Senha",
+                                subtitle = if (state.isBiometricAvailable) {
+                                    "Exigir digital ou rosto ao abrir o aplicativo"
+                                } else {
+                                    "Configure uma digital ou bloqueio de tela no Android para usar"
+                                },
+                                checked = state.isBiometricEnabled,
+                                onCheckedChange = onBiometricToggle
+                            )
+                        }
+                    }
+
+                    // 4. Aparência & Experiência
+                    GlassCard(modifier = Modifier.fillMaxWidth(), padding = 14.dp) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.Palette, contentDescription = null, tint = c.primary, modifier = Modifier.size(20.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Aparência & Experiência", color = c.textMain, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            }
+
+                            SettingsSwitchRow(
+                                title = "Tema escuro (Obsidian Neon)",
+                                subtitle = if (state.isDarkTheme) "Visual escuro ativado" else "Visual claro ativado",
+                                checked = state.isDarkTheme,
+                                onCheckedChange = { onThemeToggle() }
+                            )
+
+                            HorizontalDivider(color = c.border)
+
+                            SettingsSwitchRow(
+                                title = "Modo privacidade",
+                                subtitle = "Oculta saldos e valores no app e no widget",
+                                checked = state.isPrivacyMode,
+                                onCheckedChange = { onPrivacyToggle() }
+                            )
+
+                            HorizontalDivider(color = c.border)
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = null, tint = c.primary, modifier = Modifier.size(19.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Efeitos sonoros do app", color = c.textMain, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                                Switch(checked = state.isSoundEnabled, onCheckedChange = { onSoundToggle() })
+                            }
+                        }
+                    }
+
+                    // 5. Dados & Sistema (Exportar CSV + Atualização)
+                    GlassCard(modifier = Modifier.fillMaxWidth(), padding = 14.dp) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable(onClick = onExportClick)
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Rounded.Download, contentDescription = null, tint = c.info, modifier = Modifier.size(20.dp))
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column {
+                                        Text("Exportar dados (CSV / Excel)", color = c.textMain, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                        Text("Baixar lançamentos do mês, histórico ou notas", color = c.textMuted, fontSize = 11.sp)
+                                    }
+                                }
+                                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = c.textMuted)
+                            }
+
+                            HorizontalDivider(color = c.border)
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f).padding(end = 10.dp)
+                                ) {
+                                    Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = c.primary, modifier = Modifier.size(20.dp))
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column {
+                                        Text(
+                                            text = "Atualização do App (v${AppUpdateManager.currentVersionName})",
+                                            color = c.textMain,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp
+                                        )
+                                        Text(
+                                            text = if (state.availableUpdate != null) {
+                                                "Nova versão v${state.availableUpdate.versionName} pronta para instalar!"
+                                            } else {
+                                                "Verifica e baixa novas versões direto no app."
+                                            },
+                                            color = if (state.availableUpdate != null) c.success else c.textMuted,
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                }
+                                Button(
+                                    onClick = onCheckUpdateClick,
+                                    enabled = !state.isCheckingUpdate,
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (state.availableUpdate != null) c.success else c.primary,
+                                        contentColor = c.onPrimary
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                                ) {
+                                    Text(
+                                        text = when {
+                                            state.isCheckingUpdate -> "Checando..."
+                                            state.availableUpdate != null -> "Atualizar"
+                                            else -> "Verificar"
+                                        },
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // 6. Dicas rápidas no Android
+                    Surface(
+                        color = c.primarySoft,
+                        border = BorderStroke(1.dp, c.primary.copy(alpha = 0.25f)),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text("Dicas rápidas no Android:", color = c.primary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            Text("• Widget: segure o dedo na tela inicial do celular → Widgets → F.S. LTDA.", color = c.textMain, fontSize = 11.sp)
+                            Text("• Atalhos: segure o dedo no ícone do app para abrir direto Nova Despesa ou Nova Receita.", color = c.textMain, fontSize = 11.sp)
+                            Text("• Pix rápido: ao pagar um Pix no banco, toque em Compartilhar → F.S. LTDA.", color = c.textMain, fontSize = 11.sp)
+                        }
+                    }
+
+                    // 7. Sair da conta
+                    OutlinedButton(
+                        onClick = onLogoutClick,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, c.danger.copy(alpha = 0.55f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = c.danger),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Sair da conta", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    }
                 }
             }
         }

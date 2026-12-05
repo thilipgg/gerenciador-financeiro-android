@@ -1002,5 +1002,50 @@ object FinanceEngine {
             sparklinePoints = sparklinePoints
         )
     }
+
+    /**
+     * Coleta despesas pendentes vencidas, vencendo hoje, amanhã ou nos próximos [upcomingWindowDays] dias
+     * para exibição na Central de Notificações.
+     */
+    fun collectDueAlerts(
+        transactions: List<Transaction>,
+        today: LocalDate = LocalDate.now(),
+        upcomingWindowDays: Long = 7L
+    ): List<DueAlertItem> {
+        val horizon = today.plusDays(upcomingWindowDays.coerceAtLeast(1L))
+        return transactions
+            .asSequence()
+            .filter {
+                normalizeTransactionType(it.type) == "expense" &&
+                    normalizeStatus(it.paidStatus) != "paid"
+            }
+            .mapNotNull { tx ->
+                val due = parseIsoDate(tx.dueDate) ?: parseIsoDate(tx.date) ?: return@mapNotNull null
+                if (due.isAfter(horizon)) return@mapNotNull null
+                val diff = ChronoUnit.DAYS.between(today, due)
+                val (urgency, label) = when {
+                    diff < 0L -> {
+                        val daysLate = -diff
+                        DueAlertUrgency.OVERDUE to if (daysLate == 1L) "Venceu ontem" else "Vencida há ${daysLate}d"
+                    }
+                    diff == 0L -> DueAlertUrgency.TODAY to "Vence hoje"
+                    diff == 1L -> DueAlertUrgency.TOMORROW to "Vence amanhã"
+                    else -> {
+                        val dm = "%02d/%02d".format(due.dayOfMonth, due.monthValue)
+                        DueAlertUrgency.UPCOMING to "Em ${diff}d ($dm)"
+                    }
+                }
+                Triple(due, tx.amount, DueAlertItem(
+                    transaction = tx,
+                    dueDateIso = formatDateISO(due),
+                    urgency = urgency,
+                    badgeLabel = label
+                ))
+            }
+            .sortedWith(compareBy<Triple<LocalDate, Double, DueAlertItem>> { it.first }.thenByDescending { it.second })
+            .map { it.third }
+            .toList()
+    }
 }
+
 

@@ -2,6 +2,7 @@ package br.com.fsltda.financeiro
 
 import br.com.fsltda.financeiro.domain.FinanceEngine
 import br.com.fsltda.financeiro.model.BankAccount
+import br.com.fsltda.financeiro.model.DueAlertUrgency
 import br.com.fsltda.financeiro.model.PaydayMode
 import br.com.fsltda.financeiro.model.Transaction
 import br.com.fsltda.financeiro.model.TransactionInput
@@ -175,4 +176,30 @@ class FinanceEngineTest {
         )
         assertTrue(snapPrivate.nextDueText.contains(FinanceEngine.MASKED_MONEY))
     }
+
+    @Test
+    fun collectDueAlertsClassifiesUrgenciesAndFiltersPaidOrFarFuture() {
+        val today = LocalDate.of(2026, 12, 4)
+        val txs = listOf(
+            Transaction(id = "1", description = "Cartão", amount = 450.0, type = "expense", date = "2026-12-01", dueDate = "2026-12-02", paidStatus = "pending"),
+            Transaction(id = "2", description = "Energia", amount = 180.0, type = "expense", date = "2026-12-04", dueDate = "2026-12-04", paidStatus = "pending"),
+            Transaction(id = "3", description = "Internet", amount = 119.9, type = "expense", date = "2026-12-05", dueDate = "2026-12-05", paidStatus = "pending"),
+            Transaction(id = "4", description = "Aluguel", amount = 1500.0, type = "expense", date = "2026-12-09", dueDate = "2026-12-09", paidStatus = "pending"),
+            Transaction(id = "5", description = "Já paga", amount = 90.0, type = "expense", date = "2026-12-04", dueDate = "2026-12-04", paidStatus = "paid"),
+            Transaction(id = "6", description = "Receita", amount = 3000.0, type = "income", date = "2026-12-04", dueDate = "2026-12-04", paidStatus = "pending"),
+            Transaction(id = "7", description = "Longe", amount = 200.0, type = "expense", date = "2026-12-25", dueDate = "2026-12-25", paidStatus = "pending")
+        )
+
+        val alerts = FinanceEngine.collectDueAlerts(txs, today = today, upcomingWindowDays = 7L)
+        assertEquals(4, alerts.size)
+        assertEquals(DueAlertUrgency.OVERDUE, alerts[0].urgency)
+        assertEquals("Vencida há 2d", alerts[0].badgeLabel)
+        assertEquals(DueAlertUrgency.TODAY, alerts[1].urgency)
+        assertEquals("Vence hoje", alerts[1].badgeLabel)
+        assertEquals(DueAlertUrgency.TOMORROW, alerts[2].urgency)
+        assertEquals("Vence amanhã", alerts[2].badgeLabel)
+        assertEquals(DueAlertUrgency.UPCOMING, alerts[3].urgency)
+        assertTrue(alerts[3].badgeLabel.contains("09/12"))
+    }
 }
+

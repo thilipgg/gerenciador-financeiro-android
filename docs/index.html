@@ -30,7 +30,7 @@
 
     <link rel="stylesheet" href="style.css?v=3" />
     <link rel="stylesheet" href="phone-style.css?v=3" />
-    <link rel="stylesheet" href="obsidian-theme.css?v=4" />
+    <link rel="stylesheet" href="obsidian-theme.css?v=5" />
 
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   </head>
@@ -206,6 +206,38 @@
               >
                 <i class="ri-sun-line sun-icon"></i>
                 <i class="ri-moon-line moon-icon"></i>
+              </button>
+
+              <!-- Trio Opção 1: Privacidade, Central de Notificações (Sininho) e Configurações (Engrenagem) -->
+              <button
+                type="button"
+                id="header-privacy-btn"
+                class="obsidian-hdr-btn"
+                aria-label="Ocultar ou mostrar saldos"
+                title="Modo privacidade"
+              >
+                <i class="ri-eye-line"></i>
+              </button>
+
+              <button
+                type="button"
+                id="obsidian-bell-btn"
+                class="obsidian-hdr-btn"
+                aria-label="Central de notificações"
+                title="Central de notificações"
+              >
+                <i class="ri-notification-3-line"></i>
+                <span id="obsidian-bell-badge" class="obsidian-bell-badge">0</span>
+              </button>
+
+              <button
+                type="button"
+                id="obsidian-settings-btn"
+                class="obsidian-hdr-btn"
+                aria-label="Configurações do aplicativo"
+                title="Configurações"
+              >
+                <i class="ri-settings-3-line"></i>
               </button>
 
               <div class="user-profile" title="Perfil do usuário">
@@ -1586,6 +1618,119 @@
       </button>
     </div>
 
+    <!-- Central de Notificações Obsidian (Opção 1 — iPhone/Web) -->
+    <div id="obsidian-notif-modal" class="obsidian-sheet-backdrop" role="dialog" aria-modal="true" aria-label="Central de Notificações">
+      <div class="obsidian-sheet">
+        <div class="obsidian-sheet-header">
+          <div class="obsidian-sheet-title">
+            <i class="ri-notification-3-line" style="font-size: 20px; color: var(--primary)"></i>
+            <div>
+              <h3>Central de Notificações</h3>
+              <p id="obsidian-notif-subtitle">Acompanhamento de vencimentos</p>
+            </div>
+          </div>
+          <button type="button" class="obsidian-sheet-close" data-close-sheet="obsidian-notif-modal" aria-label="Fechar">
+            <i class="ri-close-line"></i>
+          </button>
+        </div>
+        <div id="obsidian-notif-list" class="obsidian-notif-list"></div>
+        <button type="button" id="obsidian-notif-to-settings" class="obsidian-sheet-footer-btn">
+          <i class="ri-settings-3-line"></i> Configurar alertas e preferências
+        </button>
+      </div>
+    </div>
+
+    <!-- Configurações Unificadas Obsidian (Opção 1 — iPhone/Web) -->
+    <div id="obsidian-settings-modal" class="obsidian-sheet-backdrop" role="dialog" aria-modal="true" aria-label="Configurações">
+      <div class="obsidian-sheet">
+        <div class="obsidian-sheet-header">
+          <div class="obsidian-sheet-title">
+            <i class="ri-settings-3-line" style="font-size: 20px; color: var(--primary)"></i>
+            <div>
+              <h3>Configurações</h3>
+              <p>Aparência, alertas, dados e conta</p>
+            </div>
+          </div>
+          <button type="button" class="obsidian-sheet-close" data-close-sheet="obsidian-settings-modal" aria-label="Fechar">
+            <i class="ri-close-line"></i>
+          </button>
+        </div>
+
+        <div class="obsidian-settings-list">
+          <button type="button" class="obsidian-setting-row" id="set-row-notify">
+            <div class="obsidian-setting-left">
+              <i class="ri-notification-3-line"></i>
+              <div>
+                <strong>Alertas de Vencimento</strong>
+                <span>Ativar ou ajustar lembretes no navegador</span>
+              </div>
+            </div>
+            <span class="obsidian-setting-pill" id="set-status-notify">Abrir</span>
+          </button>
+
+          <button type="button" class="obsidian-setting-row" id="set-row-theme">
+            <div class="obsidian-setting-left">
+              <i class="ri-contrast-2-line"></i>
+              <div>
+                <strong>Tema do Aplicativo</strong>
+                <span>Alternar entre Obsidian Escuro e Claro</span>
+              </div>
+            </div>
+            <span class="obsidian-setting-pill" id="set-status-theme">Escuro</span>
+          </button>
+
+          <button type="button" class="obsidian-setting-row" id="set-row-privacy">
+            <div class="obsidian-setting-left">
+              <i class="ri-eye-off-line"></i>
+              <div>
+                <strong>Modo Privacidade</strong>
+                <span>Ocultar saldos e valores na tela</span>
+              </div>
+            </div>
+            <span class="obsidian-setting-pill" id="set-status-privacy">Desativado</span>
+          </button>
+
+          <button type="button" class="obsidian-setting-row" id="set-row-sound">
+            <div class="obsidian-setting-left">
+              <i class="ri-volume-up-line"></i>
+              <div>
+                <strong>Efeitos Sonoros</strong>
+                <span>Sons ao salvar ou pagar lançamentos</span>
+              </div>
+            </div>
+            <span class="obsidian-setting-pill" id="set-status-sound">Ativo</span>
+          </button>
+
+          <button type="button" class="obsidian-setting-row" id="set-row-variation">
+            <div class="obsidian-setting-left">
+              <i class="ri-pulse-line"></i>
+              <div>
+                <strong>Variação Mensal das Contas</strong>
+                <span>Comparar aumentos e quedas com o mês anterior</span>
+              </div>
+            </div>
+            <i class="ri-arrow-right-s-line" style="color: var(--text-muted)"></i>
+          </button>
+
+          <button type="button" class="obsidian-setting-row" id="set-row-export">
+            <div class="obsidian-setting-left">
+              <i class="ri-download-2-line"></i>
+              <div>
+                <strong>Exportar Dados (CSV / Excel)</strong>
+                <span>Baixar lançamentos e anotações</span>
+              </div>
+            </div>
+            <i class="ri-arrow-right-s-line" style="color: var(--text-muted)"></i>
+          </button>
+
+          <button type="button" class="obsidian-setting-row danger" id="set-row-logout">
+            <i class="ri-logout-box-r-line"></i>
+            <span>Sair da conta</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
     <!-- Container de Toasts -->
     <div id="toast-container" class="toast-container"></div>
 
@@ -1608,7 +1753,7 @@
           });
         }
 
-        // Espelho ao vivo do Cockpit Obsidian (Opção 1) + Modo Privacidade no iPhone/Web
+        // Espelho ao vivo do Cockpit Obsidian + Modo Privacidade + Opção 1 (Sininho e Engrenagem)
         function syncCockpit() {
           var srcBal = document.getElementById('val-balance');
           var dstBal = document.getElementById('cockpit-month-balance');
@@ -1635,28 +1780,227 @@
         }
 
         var privacyBtn = document.getElementById('cockpit-privacy-btn');
+        var headerPrivacyBtn = document.getElementById('header-privacy-btn');
         function applyPrivacy(on) {
           document.body.classList.toggle('fs-privacy-mode', on);
-          if (privacyBtn) {
-            privacyBtn.classList.toggle('active', on);
-            privacyBtn.innerHTML = on ? '<i class="ri-eye-off-line"></i>' : '<i class="ri-eye-line"></i>';
-          }
+          [privacyBtn, headerPrivacyBtn].forEach(function (btn) {
+            if (!btn) return;
+            btn.classList.toggle('active', on);
+            btn.innerHTML = on ? '<i class="ri-eye-off-line"></i>' : '<i class="ri-eye-line"></i>';
+          });
           localStorage.setItem('fs-privacy-mode', on ? '1' : '0');
+          syncSettingsStatus();
         }
-        applyPrivacy(localStorage.getItem('fs-privacy-mode') === '1');
-        if (privacyBtn) {
-          privacyBtn.addEventListener('click', function () {
+        [privacyBtn, headerPrivacyBtn].forEach(function (btn) {
+          if (btn) {
+            btn.addEventListener('click', function () {
+              applyPrivacy(!document.body.classList.contains('fs-privacy-mode'));
+            });
+          }
+        });
+
+        function openSheet(id) {
+          var el = document.getElementById(id);
+          if (el) el.classList.add('open');
+        }
+        function closeSheet(id) {
+          var el = document.getElementById(id);
+          if (el) el.classList.remove('open');
+        }
+
+        document.querySelectorAll('[data-close-sheet]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            closeSheet(btn.getAttribute('data-close-sheet'));
+          });
+        });
+        document.querySelectorAll('.obsidian-sheet-backdrop').forEach(function (backdrop) {
+          backdrop.addEventListener('click', function (e) {
+            if (e.target === backdrop) backdrop.classList.remove('open');
+          });
+        });
+
+        function parseBrDate(str) {
+          var m = String(str || '').match(/(\d{2})\/(\d{2})\/(\d{4})/);
+          if (!m) return null;
+          return new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
+        }
+
+        function refreshNotificationCenter() {
+          var cards = document.querySelectorAll('#mobile-transactions-list .mobile-transaction-card');
+          var today = new Date();
+          today.setHours(0, 0, 0, 0);
+          var alerts = [];
+
+          cards.forEach(function (card) {
+            var amountEl = card.querySelector('.mobile-amount.amount-expense');
+            var pendingBtn = card.querySelector('.btn-toggle-status.status-pending');
+            if (!amountEl || !pendingBtn) return;
+            var dateEl = card.querySelector('.mobile-date');
+            var d = parseBrDate(dateEl ? dateEl.textContent : '');
+            if (!d) return;
+            var diffDays = Math.round((d.getTime() - today.getTime()) / 86400000);
+            if (diffDays > 7) return;
+            var urgency = diffDays < 0 ? 'overdue' : (diffDays === 0 ? 'today' : 'tomorrow');
+            var label = diffDays < 0
+              ? (diffDays === -1 ? 'Venceu ontem' : 'Vencida há ' + Math.abs(diffDays) + 'd')
+              : (diffDays === 0 ? 'Vence hoje' : (diffDays === 1 ? 'Vence amanhã' : 'Em ' + diffDays + 'd'));
+            var descEl = card.querySelector('.mobile-desc');
+            alerts.push({
+              id: card.getAttribute('data-id') || '',
+              diff: diffDays,
+              urgency: urgency,
+              label: label,
+              desc: descEl ? descEl.textContent.trim() : 'Despesa',
+              amount: amountEl.textContent.trim()
+            });
+          });
+
+          alerts.sort(function (a, b) { return a.diff - b.diff; });
+          var urgentCount = alerts.filter(function (a) { return a.diff <= 1; }).length;
+          var hasOverdue = alerts.some(function (a) { return a.diff < 0; });
+
+          var bellBtn = document.getElementById('obsidian-bell-btn');
+          var badge = document.getElementById('obsidian-bell-badge');
+          if (bellBtn) {
+            bellBtn.classList.toggle('has-overdue', hasOverdue);
+            bellBtn.classList.toggle('has-alerts', !hasOverdue && urgentCount > 0);
+          }
+          if (badge) {
+            badge.textContent = urgentCount > 9 ? '9+' : String(urgentCount);
+            badge.classList.toggle('visible', urgentCount > 0);
+            badge.classList.toggle('overdue', hasOverdue);
+          }
+
+          var subtitle = document.getElementById('obsidian-notif-subtitle');
+          if (subtitle) {
+            subtitle.textContent = alerts.length
+              ? alerts.length + ' alerta(s) nos próximos 7 dias'
+              : 'Nenhuma pendência urgente';
+          }
+
+          var listEl = document.getElementById('obsidian-notif-list');
+          if (!listEl) return;
+          listEl.innerHTML = '';
+          if (!alerts.length) {
+            listEl.innerHTML = '<div class="obsidian-notif-empty"><i class="ri-checkbox-circle-line"></i><strong>Tudo em dia!</strong><p>Nenhuma conta vencida ou próxima do vencimento nos próximos 7 dias.</p></div>';
+            return;
+          }
+
+          alerts.slice(0, 12).forEach(function (item) {
+            var row = document.createElement('div');
+            row.className = 'obsidian-notif-row';
+            var colorVar = item.urgency === 'overdue' ? 'var(--danger)' : (item.urgency === 'today' ? 'var(--warning)' : 'var(--info)');
+
+            var dot = document.createElement('span');
+            dot.className = 'obsidian-notif-dot ' + item.urgency;
+
+            var body = document.createElement('div');
+            body.className = 'obsidian-notif-body';
+            var sm = document.createElement('small');
+            sm.style.color = colorVar;
+            sm.textContent = item.label;
+            var st = document.createElement('strong');
+            st.textContent = item.desc + ' · ' + item.amount.replace(/^-\s*/, '');
+            body.appendChild(sm);
+            body.appendChild(st);
+
+            var payBtn = document.createElement('button');
+            payBtn.type = 'button';
+            payBtn.className = 'cockpit-add-btn';
+            payBtn.style.padding = '6px 11px';
+            payBtn.style.fontSize = '11.5px';
+            payBtn.textContent = 'Pagar';
+            payBtn.addEventListener('click', function () {
+              var target = document.querySelector('#mobile-transactions-list .btn-toggle-status[data-id="' + item.id + '"]');
+              if (target) target.click();
+              setTimeout(refreshNotificationCenter, 350);
+            });
+
+            row.appendChild(dot);
+            row.appendChild(body);
+            row.appendChild(payBtn);
+            listEl.appendChild(row);
+          });
+        }
+
+        function syncSettingsStatus() {
+          var themePill = document.getElementById('set-status-theme');
+          if (themePill) themePill.textContent = document.documentElement.classList.contains('dark') ? 'Escuro' : 'Claro';
+
+          var privPill = document.getElementById('set-status-privacy');
+          if (privPill) privPill.textContent = document.body.classList.contains('fs-privacy-mode') ? 'Ativo' : 'Desativado';
+
+          var soundToggle = document.getElementById('sound-toggle');
+          var soundPill = document.getElementById('set-status-sound');
+          if (soundPill && soundToggle) soundPill.textContent = soundToggle.classList.contains('muted') ? 'Mudo' : 'Ativo';
+
+          var notifyToggle = document.getElementById('notify-toggle');
+          var notifyPill = document.getElementById('set-status-notify');
+          if (notifyPill && notifyToggle) notifyPill.textContent = notifyToggle.classList.contains('active') ? 'Ativos' : 'Configurar';
+        }
+
+        var bellTrigger = document.getElementById('obsidian-bell-btn');
+        if (bellTrigger) {
+          bellTrigger.addEventListener('click', function () {
+            refreshNotificationCenter();
+            openSheet('obsidian-notif-modal');
+          });
+        }
+
+        var settingsTrigger = document.getElementById('obsidian-settings-btn');
+        if (settingsTrigger) {
+          settingsTrigger.addEventListener('click', function () {
+            syncSettingsStatus();
+            openSheet('obsidian-settings-modal');
+          });
+        }
+
+        var notifToSettings = document.getElementById('obsidian-notif-to-settings');
+        if (notifToSettings) {
+          notifToSettings.addEventListener('click', function () {
+            closeSheet('obsidian-notif-modal');
+            syncSettingsStatus();
+            openSheet('obsidian-settings-modal');
+          });
+        }
+
+        var proxyMap = [
+          ['set-row-notify', 'notify-toggle', false],
+          ['set-row-theme', 'theme-toggle', false],
+          ['set-row-sound', 'sound-toggle', false],
+          ['set-row-variation', 'variation-toggle', true],
+          ['set-row-export', 'export-btn', true],
+          ['set-row-logout', 'logout-btn', true]
+        ];
+        proxyMap.forEach(function (pair) {
+          var row = document.getElementById(pair[0]);
+          if (!row) return;
+          row.addEventListener('click', function () {
+            if (pair[2]) closeSheet('obsidian-settings-modal');
+            var orig = document.getElementById(pair[1]);
+            if (orig) orig.click();
+            setTimeout(syncSettingsStatus, 120);
+          });
+        });
+        var setRowPriv = document.getElementById('set-row-privacy');
+        if (setRowPriv) {
+          setRowPriv.addEventListener('click', function () {
             applyPrivacy(!document.body.classList.contains('fs-privacy-mode'));
           });
         }
 
-        var observer = new MutationObserver(syncCockpit);
-        ['val-balance', 'card-total-bancos', 'val-daily-allowance'].forEach(function (id) {
+        applyPrivacy(localStorage.getItem('fs-privacy-mode') === '1');
+
+        var observer = new MutationObserver(function () {
+          syncCockpit();
+          refreshNotificationCenter();
+        });
+        ['val-balance', 'card-total-bancos', 'val-daily-allowance', 'mobile-transactions-list'].forEach(function (id) {
           var el = document.getElementById(id);
           if (el) observer.observe(el, { childList: true, subtree: true, characterData: true });
         });
-        setTimeout(syncCockpit, 400);
-        setTimeout(syncCockpit, 1500);
+        setTimeout(function () { syncCockpit(); refreshNotificationCenter(); }, 500);
+        setTimeout(function () { syncCockpit(); refreshNotificationCenter(); }, 1800);
       })();
     </script>
   </body>

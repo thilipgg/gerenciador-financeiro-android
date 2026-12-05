@@ -385,3 +385,18 @@ data class WidgetSnapshot(
     val sparklinePoints: List<Double> = emptyList()
 )
 
+enum class DueAlertUrgency {
+    OVERDUE,
+    TODAY,
+    TOMORROW,
+    UPCOMING
+}
+
+data class DueAlertItem(
+    val transaction: Transaction,
+    val dueDateIso: String,
+    val urgency: DueAlertUrgency,
+    val badgeLabel: String
+)
+
+
