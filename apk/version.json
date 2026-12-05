@@ -1,6 +1,6 @@
 {
-  "versionCode": 11,
-  "versionName": "2.3.1",
+  "versionCode": 12,
+  "versionName": "2.3.2",
   "apkUrl": "https://github.com/thilipgg/gerenciador-financeiro-android/raw/main/apk/FS-LTDA-Gestor-Financeiro.apk",
-  "notes": "• Prévias visuais reais dos 4 widgets direto no seletor da tela inicial (Resumo Financeiro, Saldo Livre & Pendências, Radar de Vencimentos e Barra Compacta 4×1)\n• Descrições mais claras para diferenciar cada modelo antes de adicionar"
+  "notes": "• Correção das bordas neon nos 4 widgets para One UI 7 / Android 12+ (raio nativo do sistema + borda recuada sem corte nos cantos)\n• Novo formato cápsula dedicado para a Barra Compacta Pocket (4×1)\n• Botão de privacidade (olhinho) circular, sparkline alinhado à esquerda, mais folga nas pílulas de valores e ritmo vertical otimizado no Radar de Vencimentos"
 }

@@ -144,10 +144,10 @@ class FsFreeBalanceWidgetProvider : AppWidgetProvider() {
                 hideValues = hide,
                 signed = false
             )
-            val pendingLabel = if (snap.pendingMonthCount > 0 && !hide) {
-                "A pagar (${snap.pendingMonthCount})"
-            } else {
-                "A pagar"
+            val pendingLabel = when {
+                hide || snap.pendingMonthCount <= 0 -> "A pagar"
+                snap.pendingMonthCount >= 10 -> "Pagar (${snap.pendingMonthCount})"
+                else -> "A pagar (${snap.pendingMonthCount})"
             }
             views.setTextViewText(R.id.widget_free_val_bank_total, bankText)
             views.setTextViewText(R.id.widget_free_lbl_pending, pendingLabel)
@@ -195,7 +195,7 @@ class FsFreeBalanceWidgetProvider : AppWidgetProvider() {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
             views.setOnClickPendingIntent(
-                R.id.widget_free_root,
+                android.R.id.background,
                 PendingIntent.getActivity(
                     context,
                     2101,

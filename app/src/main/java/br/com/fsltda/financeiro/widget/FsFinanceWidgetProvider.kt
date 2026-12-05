@@ -149,7 +149,7 @@ class FsFinanceWidgetProvider : AppWidgetProvider() {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
             views.setOnClickPendingIntent(
-                R.id.widget_root,
+                android.R.id.background,
                 PendingIntent.getActivity(
                     context,
                     2001,
@@ -199,16 +199,17 @@ class FsFinanceWidgetProvider : AppWidgetProvider() {
             val maxV = series.maxOrNull() ?: 1.0
             val span = max(1e-6, maxV - minV)
 
-            val padX = 12f
+            val padLeft = 4f
+            val padRight = 13f
             val padTop = 12f
-            val padBottom = 8f
-            val drawW = width - padX * 2f
+            val padBottom = 11f
+            val drawW = width - padLeft - padRight
             val drawH = height - padTop - padBottom
 
             val xs = FloatArray(series.size)
             val ys = FloatArray(series.size)
             series.forEachIndexed { idx, v ->
-                xs[idx] = padX + drawW * (idx.toFloat() / (series.size - 1).coerceAtLeast(1))
+                xs[idx] = padLeft + drawW * (idx.toFloat() / (series.size - 1).coerceAtLeast(1))
                 val norm = if (maxV == minV) 0.5f else ((v - minV) / span).toFloat()
                 ys[idx] = (height - padBottom) - norm * drawH
             }

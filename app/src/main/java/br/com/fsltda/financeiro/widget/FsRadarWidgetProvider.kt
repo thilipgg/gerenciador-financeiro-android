@@ -143,7 +143,7 @@ class FsRadarWidgetProvider : AppWidgetProvider() {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
             views.setOnClickPendingIntent(
-                R.id.widget_radar_root,
+                android.R.id.background,
                 PendingIntent.getActivity(
                     context,
                     2201,

@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/widget_root"
+    android:id="@android:id/background"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg"
+    android:clipToOutline="true"
     android:orientation="vertical"
     android:paddingStart="14dp"
     android:paddingTop="12dp"
@@ -83,7 +84,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginEnd="8dp"
-            android:layout_weight="1.05"
+            android:layout_weight="0.95"
             android:orientation="vertical">
 
             <TextView
@@ -119,7 +120,7 @@
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
+            android:layout_weight="1.05"
             android:orientation="vertical">
 
             <LinearLayout
@@ -128,9 +129,9 @@
                 android:background="@drawable/widget_pill_bg"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingStart="9dp"
+                android:paddingStart="8dp"
                 android:paddingTop="6dp"
-                android:paddingEnd="9dp"
+                android:paddingEnd="8dp"
                 android:paddingBottom="6dp">
 
                 <TextView
@@ -138,7 +139,7 @@
                     android:layout_height="wrap_content"
                     android:text="Contas"
                     android:textColor="#7F97AC"
-                    android:textSize="10sp" />
+                    android:textSize="9.5sp" />
 
                 <TextView
                     android:id="@+id/widget_val_bank_total"
@@ -162,9 +163,9 @@
                 android:background="@drawable/widget_pill_bg"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingStart="9dp"
+                android:paddingStart="8dp"
                 android:paddingTop="6dp"
-                android:paddingEnd="9dp"
+                android:paddingEnd="8dp"
                 android:paddingBottom="6dp">
 
                 <TextView
@@ -172,7 +173,7 @@
                     android:layout_height="wrap_content"
                     android:text="Limite/dia"
                     android:textColor="#7F97AC"
-                    android:textSize="10sp" />
+                    android:textSize="9.5sp" />
 
                 <TextView
                     android:id="@+id/widget_val_daily"
