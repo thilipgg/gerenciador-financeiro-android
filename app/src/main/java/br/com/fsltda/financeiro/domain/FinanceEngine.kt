@@ -996,6 +996,16 @@ object FinanceEngine {
             else -> "✓ Nenhuma conta pendente próxima" to false
         }
 
+        val upcomingDueItems = withDates.take(3).map { (tx, due) ->
+            WidgetDueItem(
+                dateLabel = "%02d/%02d".format(due.dayOfMonth, due.monthValue),
+                description = tx.description.ifBlank { tx.category },
+                amount = tx.amount,
+                isOverdue = due.isBefore(today),
+                isUrgent = !due.isAfter(today.plusDays(1))
+            )
+        }
+
         return WidgetSnapshot(
             monthBalance = monthBalance,
             bankTotal = bankTotal,
@@ -1010,7 +1020,8 @@ object FinanceEngine {
             nextDueAmount = nextDueAmount,
             hasAlert = hasAlert,
             privacyMode = privacyMode,
-            sparklinePoints = sparklinePoints
+            sparklinePoints = sparklinePoints,
+            upcomingDueItems = upcomingDueItems
         )
     }
 

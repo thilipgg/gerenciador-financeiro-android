@@ -63,6 +63,8 @@ class FsFinanceWidgetProvider : AppWidgetProvider() {
                 renderWidget(appCtx, manager, id)
             }
             FsFreeBalanceWidgetProvider.updateAllWidgets(appCtx)
+            FsRadarWidgetProvider.updateAllWidgets(appCtx)
+            FsPocketWidgetProvider.updateAllWidgets(appCtx)
         }
 
         private fun renderWidget(

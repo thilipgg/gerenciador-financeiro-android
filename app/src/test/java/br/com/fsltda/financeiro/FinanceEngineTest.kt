@@ -287,6 +287,45 @@ class FinanceEngineTest {
         assertEquals(0, decoded.pendingMonthCount)
         assertEquals(0, decoded.commitmentPercent)
         assertEquals(1, decoded.daysUntilPayday)
+        assertTrue(decoded.upcomingDueItems.isEmpty())
+    }
+
+    @Test
+    fun `computeWidgetSnapshot populates up to 3 upcoming unpaid due items sorted by date with urgency flags`() {
+        val today = LocalDate.of(2026, 12, 5)
+        val txs = listOf(
+            Transaction(id = "1", description = "Fatura Atrasada", amount = 320.0, type = "expense", date = "2026-12-01", dueDate = "2026-12-03", paidStatus = "pending"),
+            Transaction(id = "2", description = "Mercado Pago", amount = 681.07, type = "expense", date = "2026-12-06", dueDate = "2026-12-06", paidStatus = "pending"),
+            Transaction(id = "3", description = "Aluguel", amount = 1500.0, type = "expense", date = "2026-12-10", dueDate = "2026-12-10", paidStatus = "pending"),
+            Transaction(id = "4", description = "Internet Fibra", amount = 129.90, type = "expense", date = "2026-12-15", dueDate = "2026-12-15", paidStatus = "pending"),
+            Transaction(id = "5", description = "Conta Paga", amount = 90.0, type = "expense", date = "2026-12-04", dueDate = "2026-12-04", paidStatus = "paid"),
+            Transaction(id = "6", description = "Freela", amount = 800.0, type = "income", date = "2026-12-04", dueDate = "2026-12-04", paidStatus = "pending")
+        )
+
+        val snap = FinanceEngine.computeWidgetSnapshot(
+            transactions = txs,
+            accounts = listOf(BankAccount(id = "1", name = "Nubank", balance = 3947.0)),
+            paydayDay = 10,
+            paydayMode = PaydayMode.AFTER_PENDING,
+            privacyMode = false,
+            today = today
+        )
+
+        assertEquals(3, snap.upcomingDueItems.size)
+        assertEquals("03/12", snap.upcomingDueItems[0].dateLabel)
+        assertEquals("Fatura Atrasada", snap.upcomingDueItems[0].description)
+        assertTrue(snap.upcomingDueItems[0].isOverdue)
+        assertTrue(snap.upcomingDueItems[0].isUrgent)
+
+        assertEquals("06/12", snap.upcomingDueItems[1].dateLabel)
+        assertEquals("Mercado Pago", snap.upcomingDueItems[1].description)
+        assertFalse(snap.upcomingDueItems[1].isOverdue)
+        assertTrue(snap.upcomingDueItems[1].isUrgent)
+
+        assertEquals("10/12", snap.upcomingDueItems[2].dateLabel)
+        assertEquals("Aluguel", snap.upcomingDueItems[2].description)
+        assertFalse(snap.upcomingDueItems[2].isOverdue)
+        assertFalse(snap.upcomingDueItems[2].isUrgent)
     }
 }
 
