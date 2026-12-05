@@ -373,10 +373,15 @@ data class SharedTransactionDraft(
 
 @Serializable
 data class WidgetSnapshot(
+    val monthBalance: Double = 0.0,
+    val bankTotal: Double = 0.0,
     val freeBalance: Double = 0.0,
     val dailyAllowance: Double = 0.0,
     val nextDueText: String = "Próximos vencimentos em dia",
+    val nextDuePrefix: String = "",
+    val nextDueAmount: Double? = null,
     val hasAlert: Boolean = false,
-    val privacyMode: Boolean = false
+    val privacyMode: Boolean = false,
+    val sparklinePoints: List<Double> = emptyList()
 )
 

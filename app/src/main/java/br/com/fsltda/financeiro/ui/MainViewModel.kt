@@ -196,6 +196,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         syncWidgetSnapshot(privacyMode = next)
     }
 
+    fun refreshPrivacyModeFromPrefs() {
+        val saved = repository.isPrivacyMode()
+        if (saved != _uiState.value.isPrivacyMode) {
+            _uiState.update { it.copy(isPrivacyMode = saved) }
+        }
+    }
+
     fun refreshNotificationPermissionState() {
         val granted = DueDateNotificationHelper.hasNotificationPermission(getApplication())
         _uiState.update { it.copy(notificationsGranted = granted) }

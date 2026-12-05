@@ -158,6 +158,11 @@ class FinanceEngineTest {
             today = today
         )
         assertTrue(snapVisible.hasAlert)
+        assertEquals(-129.90, snapVisible.monthBalance, 0.01)
+        assertEquals(1500.0, snapVisible.bankTotal, 0.01)
+        assertEquals(6, snapVisible.sparklinePoints.size)
+        assertEquals("Amanhã (05/12): Internet Fibra", snapVisible.nextDuePrefix)
+        assertEquals(129.90, snapVisible.nextDueAmount ?: 0.0, 0.01)
         assertTrue(snapVisible.nextDueText.startsWith("Amanhã (05/12): Internet Fibra"))
 
         val snapPrivate = FinanceEngine.computeWidgetSnapshot(

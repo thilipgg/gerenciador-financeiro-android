@@ -1,6 +1,6 @@
 {
-  "versionCode": 7,
-  "versionName": "2.0.0",
+  "versionCode": 8,
+  "versionName": "2.1.0",
   "apkUrl": "https://github.com/thilipgg/gerenciador-financeiro-android/raw/main/apk/FS-LTDA-Gestor-Financeiro.apk",
-  "notes": "• Novo visual Obsidian Neon Tech (fundo obsidiana, brilho esmeralda/ciano e bordas finas 1px)\n• Card principal de Saldo com curva sparkline em tempo real\n• Dock de navegação flutuante em cápsula fosca\n• Gráficos de barras finas em neon e tema 100% unificado"
+  "notes": "• Novo Widget Obsidian Neon Tech (Opção 1 — Cockpit Completo)\n• Saldo do Mês alinhado à tela principal + curva sparkline ao vivo no widget\n• Pílulas separadas para Em Contas e Limite/Dia + próximo vencimento com indicador\n• Botão Olhinho para ocultar/mostrar valores direto da tela inicial"
 }

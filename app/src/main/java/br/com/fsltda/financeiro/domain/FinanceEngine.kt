@@ -918,9 +918,17 @@ object FinanceEngine {
         val curY = today.year
         val curM0 = today.monthValue - 1
 
-        val pendingMonth = transactions.filter {
-            isTransactionInMonth(it, curY, curM0) &&
-                normalizeTransactionType(it.type) == "expense" &&
+        val monthTxs = transactions.filter { isTransactionInMonth(it, curY, curM0) }
+        val monthIncome = monthTxs
+            .filter { normalizeTransactionType(it.type) == "income" }
+            .sumOf { it.amount }
+        val monthExpense = monthTxs
+            .filter { normalizeTransactionType(it.type) == "expense" }
+            .sumOf { it.amount }
+        val monthBalance = monthIncome - monthExpense
+
+        val pendingMonth = monthTxs.filter {
+            normalizeTransactionType(it.type) == "expense" &&
                 normalizeStatus(it.paidStatus) == "pending"
         }.sumOf { it.amount }
 
@@ -934,6 +942,9 @@ object FinanceEngine {
             useAfterPending = paydayMode == PaydayMode.AFTER_PENDING,
             referenceDate = today
         )
+
+        val sparklinePoints = buildMonthlyCashFlowHistory(transactions, curY, curM0, 6)
+            .map { it.income - it.expense }
 
         val unpaidExpenses = transactions.filter {
             normalizeTransactionType(it.type) == "expense" &&
@@ -950,34 +961,45 @@ object FinanceEngine {
         val dueTomorrow = withDates.firstOrNull { it.second == today.plusDays(1) }
         val upcoming = withDates.firstOrNull { it.second.isAfter(today.plusDays(1)) }
 
+        var nextDuePrefix = ""
+        var nextDueAmount: Double? = null
         val (nextDueText, hasAlert) = when {
             overdue != null -> {
-                val amt = formatMaskedCurrency(overdue.first.amount, privacyMode)
-                "Em atraso: ${overdue.first.description} • $amt" to true
+                nextDuePrefix = "Em atraso: ${overdue.first.description}"
+                nextDueAmount = overdue.first.amount
+                "$nextDuePrefix • ${formatMaskedCurrency(overdue.first.amount, privacyMode)}" to true
             }
             dueToday != null -> {
-                val amt = formatMaskedCurrency(dueToday.first.amount, privacyMode)
-                "Vence hoje: ${dueToday.first.description} • $amt" to true
+                nextDuePrefix = "Vence hoje: ${dueToday.first.description}"
+                nextDueAmount = dueToday.first.amount
+                "$nextDuePrefix • ${formatMaskedCurrency(dueToday.first.amount, privacyMode)}" to true
             }
             dueTomorrow != null -> {
-                val amt = formatMaskedCurrency(dueTomorrow.first.amount, privacyMode)
                 val dm = "%02d/%02d".format(dueTomorrow.second.dayOfMonth, dueTomorrow.second.monthValue)
-                "Amanhã ($dm): ${dueTomorrow.first.description} • $amt" to true
+                nextDuePrefix = "Amanhã ($dm): ${dueTomorrow.first.description}"
+                nextDueAmount = dueTomorrow.first.amount
+                "$nextDuePrefix • ${formatMaskedCurrency(dueTomorrow.first.amount, privacyMode)}" to true
             }
             upcoming != null -> {
-                val amt = formatMaskedCurrency(upcoming.first.amount, privacyMode)
                 val dm = "%02d/%02d".format(upcoming.second.dayOfMonth, upcoming.second.monthValue)
-                "Próx. ($dm): ${upcoming.first.description} • $amt" to false
+                nextDuePrefix = "Próx. ($dm): ${upcoming.first.description}"
+                nextDueAmount = upcoming.first.amount
+                "$nextDuePrefix • ${formatMaskedCurrency(upcoming.first.amount, privacyMode)}" to false
             }
             else -> "✓ Nenhuma conta pendente próxima" to false
         }
 
         return WidgetSnapshot(
+            monthBalance = monthBalance,
+            bankTotal = bankTotal,
             freeBalance = freeBalance,
             dailyAllowance = allowance.dailyAllowance,
             nextDueText = nextDueText,
+            nextDuePrefix = nextDuePrefix,
+            nextDueAmount = nextDueAmount,
             hasAlert = hasAlert,
-            privacyMode = privacyMode
+            privacyMode = privacyMode,
+            sparklinePoints = sparklinePoints
         )
     }
 }

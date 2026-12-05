@@ -30,7 +30,7 @@
 
     <link rel="stylesheet" href="style.css?v=3" />
     <link rel="stylesheet" href="phone-style.css?v=3" />
-    <link rel="stylesheet" href="obsidian-theme.css?v=3" />
+    <link rel="stylesheet" href="obsidian-theme.css?v=4" />
 
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   </head>
@@ -325,6 +325,40 @@
                   </div>
                 </div>
               </div>
+
+              <!-- Cockpit Obsidian (Opção 1 — espelho do Widget Android para iPhone/Web) -->
+              <section id="obsidian-cockpit-card" class="obsidian-cockpit animate-fade">
+                <div class="cockpit-head">
+                  <div class="cockpit-brand">
+                    <img src="./media/logo-fs.svg?v=3" alt="F.S. LTDA" />
+                    <span>Cockpit Rápido</span>
+                  </div>
+                  <div class="cockpit-actions">
+                    <button type="button" id="cockpit-add-btn" class="cockpit-add-btn">
+                      <i class="ri-add-line"></i> Lançar
+                    </button>
+                    <button type="button" id="cockpit-privacy-btn" class="cockpit-eye-btn" title="Ocultar ou mostrar valores" aria-label="Modo privacidade">
+                      <i class="ri-eye-line"></i>
+                    </button>
+                  </div>
+                </div>
+                <div class="cockpit-body">
+                  <div>
+                    <span class="cockpit-hero-label">Saldo do Mês</span>
+                    <strong id="cockpit-month-balance" class="cockpit-hero-value">R$ 0,00</strong>
+                  </div>
+                  <div class="cockpit-pills">
+                    <div class="cockpit-pill">
+                      <span>Contas</span>
+                      <strong id="cockpit-bank-total">R$ 0,00</strong>
+                    </div>
+                    <div class="cockpit-pill daily">
+                      <span>Limite/dia</span>
+                      <strong id="cockpit-daily-limit">R$ 0,00</strong>
+                    </div>
+                  </div>
+                </div>
+              </section>
 
               <section class="summary-container animate-fade">
                 <div class="widget-card widget-balance glass">
@@ -1573,6 +1607,56 @@
             localStorage.setItem('fs-ios-install-dismissed', '1');
           });
         }
+
+        // Espelho ao vivo do Cockpit Obsidian (Opção 1) + Modo Privacidade no iPhone/Web
+        function syncCockpit() {
+          var srcBal = document.getElementById('val-balance');
+          var dstBal = document.getElementById('cockpit-month-balance');
+          if (srcBal && dstBal) {
+            var txt = srcBal.textContent || 'R$ 0,00';
+            dstBal.textContent = txt;
+            dstBal.classList.toggle('negative', txt.indexOf('-') !== -1);
+          }
+          var srcBank = document.querySelector('#card-total-bancos .span-valor');
+          var dstBank = document.getElementById('cockpit-bank-total');
+          if (srcBank && dstBank) dstBank.textContent = srcBank.textContent || 'R$ 0,00';
+
+          var srcDaily = document.getElementById('val-daily-allowance');
+          var dstDaily = document.getElementById('cockpit-daily-limit');
+          if (srcDaily && dstDaily) dstDaily.textContent = srcDaily.textContent || 'R$ 0,00';
+        }
+
+        var cockpitAdd = document.getElementById('cockpit-add-btn');
+        if (cockpitAdd) {
+          cockpitAdd.addEventListener('click', function () {
+            var trigger = document.getElementById('open-add-modal-btn');
+            if (trigger) trigger.click();
+          });
+        }
+
+        var privacyBtn = document.getElementById('cockpit-privacy-btn');
+        function applyPrivacy(on) {
+          document.body.classList.toggle('fs-privacy-mode', on);
+          if (privacyBtn) {
+            privacyBtn.classList.toggle('active', on);
+            privacyBtn.innerHTML = on ? '<i class="ri-eye-off-line"></i>' : '<i class="ri-eye-line"></i>';
+          }
+          localStorage.setItem('fs-privacy-mode', on ? '1' : '0');
+        }
+        applyPrivacy(localStorage.getItem('fs-privacy-mode') === '1');
+        if (privacyBtn) {
+          privacyBtn.addEventListener('click', function () {
+            applyPrivacy(!document.body.classList.contains('fs-privacy-mode'));
+          });
+        }
+
+        var observer = new MutationObserver(syncCockpit);
+        ['val-balance', 'card-total-bancos', 'val-daily-allowance'].forEach(function (id) {
+          var el = document.getElementById(id);
+          if (el) observer.observe(el, { childList: true, subtree: true, characterData: true });
+        });
+        setTimeout(syncCockpit, 400);
+        setTimeout(syncCockpit, 1500);
       })();
     </script>
   </body>
