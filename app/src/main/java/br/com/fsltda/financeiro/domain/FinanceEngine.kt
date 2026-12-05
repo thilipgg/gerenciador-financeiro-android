@@ -927,13 +927,20 @@ object FinanceEngine {
             .sumOf { it.amount }
         val monthBalance = monthIncome - monthExpense
 
-        val pendingMonth = monthTxs.filter {
+        val pendingMonthTxs = monthTxs.filter {
             normalizeTransactionType(it.type) == "expense" &&
                 normalizeStatus(it.paidStatus) == "pending"
-        }.sumOf { it.amount }
+        }
+        val pendingMonth = pendingMonthTxs.sumOf { it.amount }
+        val pendingMonthCount = pendingMonthTxs.size
 
         val bankTotal = accounts.sumOf { it.balance }
         val freeBalance = bankTotal - pendingMonth
+        val commitmentPercent = when {
+            pendingMonth <= 0.0 -> 0
+            bankTotal <= 0.0 -> 100
+            else -> ((pendingMonth / bankTotal) * 100.0).roundToInt().coerceAtLeast(0)
+        }
 
         val allowance = calculatePaydayAllowance(
             totalBankBalance = bankTotal,
@@ -993,6 +1000,10 @@ object FinanceEngine {
             monthBalance = monthBalance,
             bankTotal = bankTotal,
             freeBalance = freeBalance,
+            pendingMonthTotal = pendingMonth,
+            pendingMonthCount = pendingMonthCount,
+            commitmentPercent = commitmentPercent,
+            daysUntilPayday = allowance.daysUntilPayday,
             dailyAllowance = allowance.dailyAllowance,
             nextDueText = nextDueText,
             nextDuePrefix = nextDuePrefix,
