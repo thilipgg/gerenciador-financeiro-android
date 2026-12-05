@@ -59,10 +59,12 @@ class FsFinanceWidgetProvider : AppWidgetProvider() {
             val appCtx = context.applicationContext
             val manager = AppWidgetManager.getInstance(appCtx)
             val ids = manager.getAppWidgetIds(ComponentName(appCtx, FsFinanceWidgetProvider::class.java))
-            if (ids.isEmpty()) return
             for (id in ids) {
                 renderWidget(appCtx, manager, id)
             }
+            FsFreeBalanceWidgetProvider.updateAllWidgets(appCtx)
+            FsRadarWidgetProvider.updateAllWidgets(appCtx)
+            FsPocketWidgetProvider.updateAllWidgets(appCtx)
         }
 
         private fun renderWidget(

@@ -201,5 +201,131 @@ class FinanceEngineTest {
         assertEquals(DueAlertUrgency.UPCOMING, alerts[3].urgency)
         assertTrue(alerts[3].badgeLabel.contains("09/12"))
     }
+
+    @Test
+    fun `computeWidgetSnapshot computes free balance closing stats accurately`() {
+        val today = LocalDate.of(2026, 12, 5)
+        val txs = listOf(
+            Transaction(id = "1", description = "Mercado Pago", amount = 2000.0, type = "expense", date = "2026-12-07", dueDate = "2026-12-07", paidStatus = "pending"),
+            Transaction(id = "2", description = "Aluguel", amount = 1393.70, type = "expense", date = "2026-12-10", dueDate = "2026-12-10", paidStatus = "pending"),
+            Transaction(id = "3", description = "Internet paga", amount = 120.0, type = "expense", date = "2026-12-02", dueDate = "2026-12-02", paidStatus = "paid"),
+            Transaction(id = "4", description = "Salário", amount = 4000.0, type = "income", date = "2026-12-01", paidStatus = "paid"),
+            Transaction(id = "5", description = "Próximo mês", amount = 500.0, type = "expense", date = "2027-01-05", dueDate = "2027-01-05", paidStatus = "pending")
+        )
+        val accs = listOf(
+            BankAccount(id = "1", name = "Nubank", balance = 2947.00),
+            BankAccount(id = "2", name = "Inter", balance = 1000.00)
+        )
+
+        val snap = FinanceEngine.computeWidgetSnapshot(
+            transactions = txs,
+            accounts = accs,
+            paydayDay = 10,
+            paydayMode = PaydayMode.AFTER_PENDING,
+            privacyMode = false,
+            today = today
+        )
+
+        assertEquals(3947.00, snap.bankTotal, 0.01)
+        assertEquals(3393.70, snap.pendingMonthTotal, 0.01)
+        assertEquals(2, snap.pendingMonthCount)
+        assertEquals(553.30, snap.freeBalance, 0.01)
+        assertEquals(86, snap.commitmentPercent)
+        assertEquals(5, snap.daysUntilPayday)
+    }
+
+    @Test
+    fun `computeWidgetSnapshot handles zero pending and deficit bank balances safely`() {
+        val today = LocalDate.of(2026, 12, 5)
+
+        val snapClear = FinanceEngine.computeWidgetSnapshot(
+            transactions = emptyList(),
+            accounts = listOf(BankAccount(id = "1", name = "Nubank", balance = 1200.0)),
+            paydayDay = 10,
+            paydayMode = PaydayMode.AFTER_PENDING,
+            privacyMode = false,
+            today = today
+        )
+        assertEquals(0.0, snapClear.pendingMonthTotal, 0.01)
+        assertEquals(0, snapClear.pendingMonthCount)
+        assertEquals(1200.0, snapClear.freeBalance, 0.01)
+        assertEquals(0, snapClear.commitmentPercent)
+
+        val snapZeroBank = FinanceEngine.computeWidgetSnapshot(
+            transactions = listOf(
+                Transaction(id = "1", description = "Luz", amount = 250.0, type = "expense", date = "2026-12-10", dueDate = "2026-12-10", paidStatus = "pending")
+            ),
+            accounts = listOf(BankAccount(id = "1", name = "Nubank", balance = 0.0)),
+            paydayDay = 10,
+            paydayMode = PaydayMode.AFTER_PENDING,
+            privacyMode = false,
+            today = today
+        )
+        assertEquals(-250.0, snapZeroBank.freeBalance, 0.01)
+        assertEquals(100, snapZeroBank.commitmentPercent)
+
+        val snapDeficit = FinanceEngine.computeWidgetSnapshot(
+            transactions = listOf(
+                Transaction(id = "1", description = "Fatura", amount = 1500.0, type = "expense", date = "2026-12-10", dueDate = "2026-12-10", paidStatus = "pending")
+            ),
+            accounts = listOf(BankAccount(id = "1", name = "Nubank", balance = 1000.0)),
+            paydayDay = 10,
+            paydayMode = PaydayMode.AFTER_PENDING,
+            privacyMode = false,
+            today = today
+        )
+        assertEquals(-500.0, snapDeficit.freeBalance, 0.01)
+        assertEquals(150, snapDeficit.commitmentPercent)
+    }
+
+    @Test
+    fun `WidgetSnapshot deserializes legacy payload without new closing fields`() {
+        val legacyJson = """{"monthBalance": 591.16, "bankTotal": 3947.0, "freeBalance": 553.30, "dailyAllowance": 18.44}"""
+        val decoded = json.decodeFromString<br.com.fsltda.financeiro.model.WidgetSnapshot>(legacyJson)
+        assertEquals(553.30, decoded.freeBalance, 0.01)
+        assertEquals(0.0, decoded.pendingMonthTotal, 0.01)
+        assertEquals(0, decoded.pendingMonthCount)
+        assertEquals(0, decoded.commitmentPercent)
+        assertEquals(1, decoded.daysUntilPayday)
+        assertTrue(decoded.upcomingDueItems.isEmpty())
+    }
+
+    @Test
+    fun `computeWidgetSnapshot populates up to 3 upcoming unpaid due items sorted by date with urgency flags`() {
+        val today = LocalDate.of(2026, 12, 5)
+        val txs = listOf(
+            Transaction(id = "1", description = "Fatura Atrasada", amount = 320.0, type = "expense", date = "2026-12-01", dueDate = "2026-12-03", paidStatus = "pending"),
+            Transaction(id = "2", description = "Mercado Pago", amount = 681.07, type = "expense", date = "2026-12-06", dueDate = "2026-12-06", paidStatus = "pending"),
+            Transaction(id = "3", description = "Aluguel", amount = 1500.0, type = "expense", date = "2026-12-10", dueDate = "2026-12-10", paidStatus = "pending"),
+            Transaction(id = "4", description = "Internet Fibra", amount = 129.90, type = "expense", date = "2026-12-15", dueDate = "2026-12-15", paidStatus = "pending"),
+            Transaction(id = "5", description = "Conta Paga", amount = 90.0, type = "expense", date = "2026-12-04", dueDate = "2026-12-04", paidStatus = "paid"),
+            Transaction(id = "6", description = "Freela", amount = 800.0, type = "income", date = "2026-12-04", dueDate = "2026-12-04", paidStatus = "pending")
+        )
+
+        val snap = FinanceEngine.computeWidgetSnapshot(
+            transactions = txs,
+            accounts = listOf(BankAccount(id = "1", name = "Nubank", balance = 3947.0)),
+            paydayDay = 10,
+            paydayMode = PaydayMode.AFTER_PENDING,
+            privacyMode = false,
+            today = today
+        )
+
+        assertEquals(3, snap.upcomingDueItems.size)
+        assertEquals("03/12", snap.upcomingDueItems[0].dateLabel)
+        assertEquals("Fatura Atrasada", snap.upcomingDueItems[0].description)
+        assertTrue(snap.upcomingDueItems[0].isOverdue)
+        assertTrue(snap.upcomingDueItems[0].isUrgent)
+
+        assertEquals("06/12", snap.upcomingDueItems[1].dateLabel)
+        assertEquals("Mercado Pago", snap.upcomingDueItems[1].description)
+        assertFalse(snap.upcomingDueItems[1].isOverdue)
+        assertTrue(snap.upcomingDueItems[1].isUrgent)
+
+        assertEquals("10/12", snap.upcomingDueItems[2].dateLabel)
+        assertEquals("Aluguel", snap.upcomingDueItems[2].description)
+        assertFalse(snap.upcomingDueItems[2].isOverdue)
+        assertFalse(snap.upcomingDueItems[2].isUrgent)
+    }
 }
 

@@ -372,17 +372,31 @@ data class SharedTransactionDraft(
 )
 
 @Serializable
+data class WidgetDueItem(
+    val dateLabel: String = "",
+    val description: String = "",
+    val amount: Double = 0.0,
+    val isOverdue: Boolean = false,
+    val isUrgent: Boolean = false
+)
+
+@Serializable
 data class WidgetSnapshot(
     val monthBalance: Double = 0.0,
     val bankTotal: Double = 0.0,
     val freeBalance: Double = 0.0,
+    val pendingMonthTotal: Double = 0.0,
+    val pendingMonthCount: Int = 0,
+    val commitmentPercent: Int = 0,
+    val daysUntilPayday: Int = 1,
     val dailyAllowance: Double = 0.0,
     val nextDueText: String = "Próximos vencimentos em dia",
     val nextDuePrefix: String = "",
     val nextDueAmount: Double? = null,
     val hasAlert: Boolean = false,
     val privacyMode: Boolean = false,
-    val sparklinePoints: List<Double> = emptyList()
+    val sparklinePoints: List<Double> = emptyList(),
+    val upcomingDueItems: List<WidgetDueItem> = emptyList()
 )
 
 enum class DueAlertUrgency {

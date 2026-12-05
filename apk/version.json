@@ -1,6 +1,6 @@
 {
-  "versionCode": 9,
-  "versionName": "2.2.0",
+  "versionCode": 10,
+  "versionName": "2.3.0",
   "apkUrl": "https://github.com/thilipgg/gerenciador-financeiro-android/raw/main/apk/FS-LTDA-Gestor-Financeiro.apk",
-  "notes": "• Novo Sininho exclusivo para Central de Notificações (vencidas, hoje, amanhã e próximos 7 dias) com botão rápido Pagar\n• Novo botão Engrenagem (⚙️) no topo abrindo a tela unificada de Configurações (Perfil, Alertas, Biometria, Tema, Som, CSV, Atualização e Sair)\n• Contador automático no sininho e espelho do mesmo padrão no iPhone/Web"
+  "notes": "• Novo Widget 4×2 Saldo Livre & Pendências: mostra quanto sobra após pagar as contas do mês, barra neon de comprometimento, total em bancos, total a pagar e limite/dia\n• Novo Widget 4×2 Radar de Vencimentos: lista as 3 próximas contas pendentes com indicador de urgência e saldo livre após pagar\n• Novo Widget 4×1 Barra Compacta (Pocket): saldo livre, limite/dia, atalho rápido + e privacidade em apenas 1 linha\n• Todos os 4 widgets sincronizados em tempo real com o app e o modo privacidade"
 }

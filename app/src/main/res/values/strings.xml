@@ -8,4 +8,10 @@
     <string name="shortcut_monthly_short">Controle Mensal</string>
     <string name="shortcut_monthly_long">Ver saldo e limite até o pagamento</string>
     <string name="widget_description">Saldo livre, limite diário até o pagamento e próxima conta a vencer.</string>
+    <string name="widget_free_balance_label">F.S. LTDA — Saldo Livre &amp; Pendências</string>
+    <string name="widget_free_balance_description">Quanto sobra após pagar as contas pendentes do mês, total em bancos e limite diário.</string>
+    <string name="widget_radar_label">F.S. LTDA — Radar de Vencimentos</string>
+    <string name="widget_radar_description">Próximas 3 contas pendentes com urgência e saldo livre após pagar.</string>
+    <string name="widget_pocket_label">F.S. LTDA — Barra Compacta (4×1)</string>
+    <string name="widget_pocket_description">Faixa compacta com saldo livre, limite diário, botão rápido e privacidade.</string>
 </resources>
