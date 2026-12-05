@@ -1,6 +1,6 @@
 {
-  "versionCode": 10,
-  "versionName": "2.3.0",
+  "versionCode": 11,
+  "versionName": "2.3.1",
   "apkUrl": "https://github.com/thilipgg/gerenciador-financeiro-android/raw/main/apk/FS-LTDA-Gestor-Financeiro.apk",
-  "notes": "• Novo Widget 4×2 Saldo Livre & Pendências: mostra quanto sobra após pagar as contas do mês, barra neon de comprometimento, total em bancos, total a pagar e limite/dia\n• Novo Widget 4×2 Radar de Vencimentos: lista as 3 próximas contas pendentes com indicador de urgência e saldo livre após pagar\n• Novo Widget 4×1 Barra Compacta (Pocket): saldo livre, limite/dia, atalho rápido + e privacidade em apenas 1 linha\n• Todos os 4 widgets sincronizados em tempo real com o app e o modo privacidade"
+  "notes": "• Prévias visuais reais dos 4 widgets direto no seletor da tela inicial (Resumo Financeiro, Saldo Livre & Pendências, Radar de Vencimentos e Barra Compacta 4×1)\n• Descrições mais claras para diferenciar cada modelo antes de adicionar"
 }
