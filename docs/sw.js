@@ -1,16 +1,16 @@
 // Service Worker PWA (iOS + Android + Desktop)
 // Faz cache apenas do app shell da mesma origem; nunca intercepta chamadas ao Supabase/CDNs.
 
-const CACHE_NAME = 'fs-ltda-obsidian-v6';
+const CACHE_NAME = 'fs-ltda-obsidian-v7';
 const SHELL_ASSETS = [
   './',
   './index.html',
   './style.css',
   './phone-style.css',
   './obsidian-theme.css',
-  './shopping.css',
-  './app.js',
-  './shopping.js',
+  './shopping.css?v=2',
+  './app.js?v=2',
+  './shopping.js?v=2',
   './db.js',
   './ui.js',
   './utils.js',
@@ -46,8 +46,11 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   // Network-first com fallback para cache (garante atualização automática e abertura offline no iPhone)
+  const networkFetch = req.mode === 'navigate'
+    ? fetch(req, { cache: 'no-cache' })
+    : fetch(req);
   event.respondWith(
-    fetch(req)
+    networkFetch
       .then((res) => {
         if (res && res.ok) {
           const copy = res.clone();

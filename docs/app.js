@@ -249,9 +249,24 @@ function closeAvatarEditor() {
 
 if ('serviceWorker' in navigator && (window.isSecureContext || window.location.hostname === 'localhost')) {
     window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js').catch((err) => {
-            console.warn('Service Worker não pôde ser registrado:', err);
+        const hadController = Boolean(navigator.serviceWorker.controller);
+        let reloading = false;
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+            if (hadController && !reloading) {
+                reloading = true;
+                window.location.reload();
+            }
         });
+        navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+            .then((reg) => {
+                reg.update().catch(() => {});
+                document.addEventListener('visibilitychange', () => {
+                    if (!document.hidden) reg.update().catch(() => {});
+                });
+            })
+            .catch((err) => {
+                console.warn('Service Worker não pôde ser registrado:', err);
+            });
     });
 }
 
