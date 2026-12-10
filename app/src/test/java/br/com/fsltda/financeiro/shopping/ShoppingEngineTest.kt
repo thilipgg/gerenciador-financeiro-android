@@ -2,6 +2,7 @@ package br.com.fsltda.financeiro.shopping
 
 import br.com.fsltda.financeiro.shopping.domain.ShoppingEngine
 import br.com.fsltda.financeiro.shopping.model.CompareDimension
+import br.com.fsltda.financeiro.shopping.model.PriceMode
 import br.com.fsltda.financeiro.shopping.model.ShelfCompareOption
 import br.com.fsltda.financeiro.shopping.model.ShoppingBudgetStatus
 import br.com.fsltda.financeiro.shopping.model.ShoppingItem
@@ -229,5 +230,228 @@ class ShoppingEngineTest {
         codes.forEach { code ->
             assertTrue("Código inválido: $code", code.matches(Regex("^FS-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}$")))
         }
+    }
+
+    @Test
+    fun `computeItemSubtotal and normalizedTag scale continuous g ml cm units without 1000x inflation`() {
+        // Caso exato relatado: Patinho 800g a R$ 4,99/kg -> R$ 3,99 (antes dava R$ 3.992,00)
+        val patinhoBarato = ShoppingItem(
+            id = "p1", name = "Patinho", quantity = 800.0, unit = "g",
+            unitPrice = 4.99, priceMode = "per_unit"
+        )
+        assertEquals(3.99, ShoppingEngine.computeItemSubtotal(patinhoBarato), 0.001)
+        val tagBarato = ShoppingEngine.computeItemNormalizedTag(patinhoBarato)
+        assertNotNull(tagBarato)
+        assertEquals(4.99, tagBarato!!.pricePerBaseUnit, 0.001)
+        assertEquals("kg", tagBarato.baseUnitLabel)
+        assertEquals("R$ 4,99 / kg", tagBarato.formattedTag.replace('\u00a0', ' '))
+
+        val patinhoGramas = ShoppingItem(
+            id = "p2", name = "Patinho", quantity = 800.0, unit = "g",
+            unitPrice = 49.90, priceMode = "per_unit"
+        )
+        val patinhoKg = patinhoGramas.copy(quantity = 0.8, unit = "kg")
+        assertEquals(39.92, ShoppingEngine.computeItemSubtotal(patinhoGramas), 0.001)
+        assertEquals(39.92, ShoppingEngine.computeItemSubtotal(patinhoKg), 0.001)
+        assertEquals(49.90, ShoppingEngine.computeItemNormalizedTag(patinhoGramas)!!.pricePerBaseUnit, 0.001)
+        assertEquals(49.90, ShoppingEngine.computeItemNormalizedTag(patinhoKg)!!.pricePerBaseUnit, 0.001)
+
+        val patinhoEtiqueta = ShoppingItem(
+            id = "p3", name = "Patinho", quantity = 800.0, unit = "g",
+            unitPrice = 34.90, priceMode = "total"
+        )
+        assertEquals(34.90, ShoppingEngine.computeItemSubtotal(patinhoEtiqueta), 0.001)
+        val tagEtiqueta = ShoppingEngine.computeItemNormalizedTag(patinhoEtiqueta)!!
+        assertEquals(43.63, tagEtiqueta.pricePerBaseUnit, 0.01)
+        assertEquals("R$ 43,63 / kg", tagEtiqueta.formattedTag.replace('\u00a0', ' '))
+
+        val lata350ml = ShoppingItem(
+            id = "v1", name = "Suco", quantity = 350.0, unit = "ml",
+            unitPrice = 12.00, priceMode = "per_unit"
+        )
+        assertEquals(4.20, ShoppingEngine.computeItemSubtotal(lata350ml), 0.001)
+        val tagMl = ShoppingEngine.computeItemNormalizedTag(lata350ml)!!
+        assertEquals(12.00, tagMl.pricePerBaseUnit, 0.001)
+        assertEquals("R$ 12,00 / L", tagMl.formattedTag.replace('\u00a0', ' '))
+
+        val papel50cm = ShoppingItem(
+            id = "m1", name = "Papel Alumínio", quantity = 50.0, unit = "cm",
+            unitPrice = 10.00, priceMode = "per_unit"
+        )
+        assertEquals(5.00, ShoppingEngine.computeItemSubtotal(papel50cm), 0.001)
+        val tagCm = ShoppingEngine.computeItemNormalizedTag(papel50cm)!!
+        assertEquals(10.00, tagCm.pricePerBaseUnit, 0.001)
+        assertEquals("R$ 10,00 / m", tagCm.formattedTag.replace('\u00a0', ' '))
+    }
+
+    @Test
+    fun `computeItemNormalizedTag ignores stale packageSize for continuous units and keeps package math for un`() {
+        val stalePkgOnGrams = ShoppingItem(
+            id = "s1", name = "Patinho", quantity = 800.0, unit = "g",
+            unitPrice = 4.99, priceMode = "per_unit",
+            packageSize = 500.0, packageUnit = "g"
+        )
+        assertEquals(3.99, ShoppingEngine.computeItemSubtotal(stalePkgOnGrams), 0.001)
+        val staleTag = ShoppingEngine.computeItemNormalizedTag(stalePkgOnGrams)!!
+        assertEquals(4.99, staleTag.pricePerBaseUnit, 0.001)
+        assertEquals("R$ 4,99 / kg", staleTag.formattedTag.replace('\u00a0', ' '))
+
+        val cafe1Pct = ShoppingItem(
+            id = "c1", name = "Café", quantity = 1.0, unit = "un",
+            unitPrice = 6.50, priceMode = "per_unit",
+            packageSize = 500.0, packageUnit = "g"
+        )
+        assertEquals(6.50, ShoppingEngine.computeItemSubtotal(cafe1Pct), 0.001)
+        assertEquals("R$ 13,00 / kg", ShoppingEngine.computeItemNormalizedTag(cafe1Pct)!!.formattedTag.replace('\u00a0', ' '))
+
+        val cafe2Pct = cafe1Pct.copy(quantity = 2.0)
+        assertEquals(13.00, ShoppingEngine.computeItemSubtotal(cafe2Pct), 0.001)
+        assertEquals("R$ 13,00 / kg", ShoppingEngine.computeItemNormalizedTag(cafe2Pct)!!.formattedTag.replace('\u00a0', ' '))
+
+        val cafe2PctPromo = cafe2Pct.copy(unitPrice = 11.00, priceMode = "total")
+        assertEquals(11.00, ShoppingEngine.computeItemSubtotal(cafe2PctPromo), 0.001)
+        assertEquals("R$ 11,00 / kg", ShoppingEngine.computeItemNormalizedTag(cafe2PctPromo)!!.formattedTag.replace('\u00a0', ' '))
+
+        val caps12 = ShoppingItem(
+            id = "u1", name = "Cápsulas", quantity = 1.0, unit = "un",
+            unitPrice = 18.00, priceMode = "per_unit",
+            packageSize = 12.0, packageUnit = "un"
+        )
+        assertEquals(18.00, ShoppingEngine.computeItemSubtotal(caps12), 0.001)
+        assertEquals("R$ 1,50 / un", ShoppingEngine.computeItemNormalizedTag(caps12)!!.formattedTag.replace('\u00a0', ' '))
+    }
+
+    @Test
+    fun `smartConvertQuantity handles intuitive kg g L ml m cm and un transitions`() {
+        assertEquals(800.0, ShoppingEngine.smartConvertQuantity(0.8, "kg", "g"), 0.001)
+        assertEquals(800.0, ShoppingEngine.smartConvertQuantity(800.0, "kg", "g"), 0.001)
+        assertEquals(0.8, ShoppingEngine.smartConvertQuantity(800.0, "g", "kg"), 0.001)
+        assertEquals(1.0, ShoppingEngine.smartConvertQuantity(800.0, "g", "un"), 0.001)
+        assertEquals(1500.0, ShoppingEngine.smartConvertQuantity(1.5, "L", "ml"), 0.001)
+        assertEquals(0.35, ShoppingEngine.smartConvertQuantity(350.0, "ml", "L"), 0.001)
+        assertEquals(200.0, ShoppingEngine.smartConvertQuantity(2.0, "m", "cm"), 0.001)
+        assertEquals(1.5, ShoppingEngine.smartConvertQuantity(150.0, "cm", "m"), 0.001)
+    }
+
+    @Test
+    fun `parseQuickItemInput parses spoken pt-BR voice phrases fractions prepositions and packs`() {
+        ShoppingEngine.parseQuickItemInput("patinho 800g 4,99").let {
+            assertEquals("Patinho", it.name)
+            assertEquals(800.0, it.quantity, 0.001)
+            assertEquals("g", it.unit)
+            assertEquals(4.99, it.unitPrice, 0.001)
+            assertEquals(PriceMode.PER_UNIT, it.priceMode)
+        }
+
+        ShoppingEngine.parseQuickItemInput("patinho 800 gramas 4,99").let {
+            assertEquals("Patinho", it.name)
+            assertEquals(800.0, it.quantity, 0.001)
+            assertEquals("g", it.unit)
+            assertEquals(4.99, it.unitPrice, 0.001)
+            assertEquals(PriceMode.PER_UNIT, it.priceMode)
+        }
+
+        ShoppingEngine.parseQuickItemInput("800 gramas de patinho 4,99").let {
+            assertEquals("Patinho", it.name)
+            assertEquals(800.0, it.quantity, 0.001)
+            assertEquals("g", it.unit)
+            assertEquals(4.99, it.unitPrice, 0.001)
+        }
+
+        ShoppingEngine.parseQuickItemInput("patinho 800 gramas 4,99 o quilo").let {
+            assertEquals("Patinho", it.name)
+            assertEquals(800.0, it.quantity, 0.001)
+            assertEquals("g", it.unit)
+            assertEquals(4.99, it.unitPrice, 0.001)
+            assertEquals(PriceMode.PER_UNIT, it.priceMode)
+        }
+
+        ShoppingEngine.parseQuickItemInput("patinho 800g por 34,90 etiqueta").let {
+            assertEquals("Patinho", it.name)
+            assertEquals(800.0, it.quantity, 0.001)
+            assertEquals("g", it.unit)
+            assertEquals(34.90, it.unitPrice, 0.001)
+            assertEquals(PriceMode.TOTAL, it.priceMode)
+        }
+
+        ShoppingEngine.parseQuickItemInput("patinho 800g 4 reais e 99").let {
+            assertEquals("Patinho", it.name)
+            assertEquals(800.0, it.quantity, 0.001)
+            assertEquals("g", it.unit)
+            assertEquals(4.99, it.unitPrice, 0.001)
+            assertEquals(PriceMode.PER_UNIT, it.priceMode)
+        }
+
+        ShoppingEngine.parseQuickItemInput("patinho 800g 4 reais e 5 centavos").let {
+            assertEquals("Patinho", it.name)
+            assertEquals(800.0, it.quantity, 0.001)
+            assertEquals("g", it.unit)
+            assertEquals(4.05, it.unitPrice, 0.001)
+            assertEquals(PriceMode.PER_UNIT, it.priceMode)
+        }
+
+        ShoppingEngine.parseQuickItemInput("meio quilo de patinho 44,90").let {
+            assertEquals("Patinho", it.name)
+            assertEquals(500.0, it.quantity, 0.001)
+            assertEquals("g", it.unit)
+            assertEquals(44.90, it.unitPrice, 0.001)
+            assertEquals(PriceMode.PER_UNIT, it.priceMode)
+        }
+
+        ShoppingEngine.parseQuickItemInput("leite 6 caixas 4,89").let {
+            assertEquals("Leite", it.name)
+            assertEquals(6.0, it.quantity, 0.001)
+            assertEquals("un", it.unit)
+            assertEquals(4.89, it.unitPrice, 0.001)
+        }
+
+        ShoppingEngine.parseQuickItemInput("6 caixas de leite 4,89").let {
+            assertEquals("Leite", it.name)
+            assertEquals(6.0, it.quantity, 0.001)
+            assertEquals("un", it.unit)
+            assertEquals(4.89, it.unitPrice, 0.001)
+        }
+
+        ShoppingEngine.parseQuickItemInput("café 2 pacotes 500g 18,50").let {
+            assertEquals("Café", it.name)
+            assertEquals(2.0, it.quantity, 0.001)
+            assertEquals("un", it.unit)
+            assertEquals(18.50, it.unitPrice, 0.001)
+            assertEquals(500.0, it.packageSize!!, 0.001)
+            assertEquals("g", it.packageUnit)
+        }
+
+        ShoppingEngine.parseQuickItemInput("patinho 1.200g 40,00").let {
+            assertEquals("Patinho", it.name)
+            assertEquals(1200.0, it.quantity, 0.001)
+            assertEquals("g", it.unit)
+            assertEquals(40.00, it.unitPrice, 0.001)
+        }
+
+        ShoppingEngine.parseQuickItemInput("Patinho 0,8 kg").let {
+            assertEquals("Patinho", it.name)
+            assertEquals(0.8, it.quantity, 0.001)
+            assertEquals("kg", it.unit)
+            assertEquals(0.0, it.unitPrice, 0.001)
+        }
+
+        ShoppingEngine.parseQuickItemInput("Patinho 800g R$ 5").let {
+            assertEquals("Patinho", it.name)
+            assertEquals(800.0, it.quantity, 0.001)
+            assertEquals("g", it.unit)
+            assertEquals(5.0, it.unitPrice, 0.001)
+        }
+    }
+
+    @Test
+    fun `compareShelfOptions returns null when mixing un and m base units`() {
+        val mixed = ShoppingEngine.compareShelfOptions(
+            dimension = CompareDimension.UNIT_COUNT,
+            options = listOf(
+                ShelfCompareOption("Pacote 12un", price = 18.0, amount = 12.0, unit = "un"),
+                ShelfCompareOption("Rolo 30m", price = 15.0, amount = 30.0, unit = "m")
+            )
+        )
+        assertNull(mixed)
     }
 }

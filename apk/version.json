@@ -1,6 +1,6 @@
 {
-  "versionCode": 13,
-  "versionName": "2.4.0",
+  "versionCode": 14,
+  "versionName": "2.4.1",
   "apkUrl": "https://github.com/thilipgg/gerenciador-financeiro-android/raw/main/apk/FS-LTDA-Gestor-Financeiro.apk",
-  "notes": "• Novo módulo F.S. Compras (Super-App Dual): alternador Finanças | Compras com lista compartilhada em tempo real entre Android, Tablet e iPhone 16 e contas financeiras separadas\n• Calculadora e Comparador de Preço por Kg / Litro / Unidade: cálculo automático ≈ R$/kg dentro de cada item + botão rápido ⚖ Kg/L no topo (até 3 marcas/tamanhos)\n• Modo Mercado 1 mão no celular (tela acesa, adição rápida por texto ou voz, trava Pegando, contabilidade interna) e layout responsivo em 2 colunas para Tablet\n• Opção Criar Conta na tela de login para novos usuários\n• Requer rodar 1 vez o arquivo supabase/shopping_schema.sql no Supabase SQL Editor"
+  "notes": "• Correção do alinhamento do seletor superior Finanças | Compras e acabamento visual do cabeçalho (ícone dedicado para tela acesa e tema âmbar consistente no Android e PWA)\n• Correção do cálculo de subtotais e média R$/kg e R$/L para itens em gramas (g), mililitros (ml) e centímetros (cm) — eliminando valores inflados 1000×\n• Reconhecimento por voz e adição rápida aprimorados para português (gramas, quilos, meio quilo, '4 reais e 99', pacotes e etiqueta)\n• Conversão inteligente de quantidade ao alternar unidades na calculadora, campo de quantidade editável e alerta de 1 toque para peso/volume alto (ex.: 800 kg → 800 g)\n• Correções no retorno do comparador Kg/L e aviso quando unidades incompatíveis (un vs m) são misturadas"
 }

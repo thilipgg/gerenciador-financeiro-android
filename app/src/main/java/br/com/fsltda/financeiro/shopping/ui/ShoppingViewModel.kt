@@ -622,7 +622,10 @@ class ShoppingViewModel(application: Application) : AndroidViewModel(application
             category = parsed.category,
             quantity = parsed.quantity,
             unit = parsed.unit,
-            unitPrice = parsed.unitPrice
+            unitPrice = parsed.unitPrice,
+            priceMode = parsed.priceMode,
+            packageSize = parsed.packageSize,
+            packageUnit = parsed.packageUnit
         )
     }
 
@@ -632,19 +635,22 @@ class ShoppingViewModel(application: Application) : AndroidViewModel(application
         quantity: Double = 1.0,
         unit: String = "un",
         unitPrice: Double = 0.0,
+        priceMode: PriceMode = PriceMode.PER_UNIT,
         packageSize: Double? = null,
         packageUnit: String? = null
     ) {
         val activeList = _uiState.value.activeList
         if (activeList == null) {
             createList("Compra do Mês", null) {
-                addOrUpdateNewItem(name, category, quantity, unit, unitPrice, packageSize, packageUnit)
+                addOrUpdateNewItem(name, category, quantity, unit, unitPrice, priceMode, packageSize, packageUnit)
             }
             return
         }
 
         val uid = _uiState.value.currentUserId.ifBlank { null }
         val nowIso = Instant.now().toString()
+        val cleanPkgSize = packageSize?.takeIf { it > 0.0 }
+        val cleanPkgUnit = if (cleanPkgSize != null) packageUnit?.takeIf { it.isNotBlank() } else null
         val newItem = ShoppingItem(
             id = UUID.randomUUID().toString(),
             listId = activeList.id,
@@ -652,10 +658,10 @@ class ShoppingViewModel(application: Application) : AndroidViewModel(application
             category = category.ifBlank { ShoppingEngine.inferCategory(name) },
             quantity = quantity.coerceAtLeast(0.001),
             unit = unit.ifBlank { "un" },
-            unitPrice = unitPrice.coerceAtLeast(0.0),
-            priceMode = PriceMode.PER_UNIT.storageValue,
-            packageSize = packageSize?.takeIf { it > 0.0 },
-            packageUnit = packageUnit?.takeIf { it.isNotBlank() },
+            unitPrice = ShoppingEngine.roundMoney(unitPrice.coerceAtLeast(0.0)),
+            priceMode = priceMode.storageValue,
+            packageSize = cleanPkgSize,
+            packageUnit = cleanPkgUnit,
             checked = false,
             createdBy = uid,
             updatedBy = uid,
@@ -756,18 +762,23 @@ class ShoppingViewModel(application: Application) : AndroidViewModel(application
         val uid = _uiState.value.currentUserId.ifBlank { "local" }
         val uName = _uiState.value.currentUserName
         val nowIso = Instant.now().toString()
+        val safeQty = quantity.coerceAtLeast(0.001)
+        val safeUnit = unit.ifBlank { "un" }
+        val safePrice = ShoppingEngine.roundMoney(unitPrice.coerceAtLeast(0.0))
+        val safePkgSize = packageSize?.takeIf { s -> s > 0.0 }
+        val safePkgUnit = if (safePkgSize != null) packageUnit?.takeIf { u -> u.isNotBlank() } else null
 
         if (alsoCheck == true) soundManager.playSuccess() else soundManager.playClick()
 
         val nextItems = _uiState.value.items.map {
             if (it.id != item.id) it
             else it.copy(
-                quantity = quantity,
-                unit = unit,
-                unitPrice = unitPrice,
+                quantity = safeQty,
+                unit = safeUnit,
+                unitPrice = safePrice,
                 priceMode = priceMode.storageValue,
-                packageSize = packageSize?.takeIf { s -> s > 0.0 },
-                packageUnit = packageUnit?.takeIf { u -> u.isNotBlank() },
+                packageSize = safePkgSize,
+                packageUnit = safePkgUnit,
                 checked = alsoCheck ?: it.checked,
                 checkedBy = when (alsoCheck) {
                     true -> uid
@@ -797,12 +808,12 @@ class ShoppingViewModel(application: Application) : AndroidViewModel(application
                 repository.patchItemPriceAndQty(
                     listId = item.listId,
                     itemId = item.id,
-                    quantity = quantity,
-                    unit = unit,
-                    unitPrice = unitPrice,
+                    quantity = safeQty,
+                    unit = safeUnit,
+                    unitPrice = safePrice,
                     priceMode = priceMode.storageValue,
-                    packageSize = packageSize,
-                    packageUnit = packageUnit,
+                    packageSize = safePkgSize,
+                    packageUnit = safePkgUnit,
                     alsoCheck = alsoCheck,
                     userId = uid,
                     userName = uName

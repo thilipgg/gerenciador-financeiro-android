@@ -44,16 +44,24 @@ html:not(.dark) .shop-auth-pill.active {
   color: #059669;
 }
 
-/* Alternador Dual no Finanças */
+/* Alternador Dual no Finanças & Compras */
 .fs-app-switcher {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 6px;
-  padding: 4px;
-  margin: 0 0 14px 0;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  margin: 0;
+  min-height: 42px;
+  box-sizing: border-box;
   border-radius: 14px;
   background: rgba(12, 18, 25, 0.85);
   border: 1px solid rgba(27, 43, 58, 0.95);
+}
+
+#dashboard-screen .fs-app-switcher {
+  width: 100%;
+  max-width: 520px;
 }
 
 html:not(.dark) .fs-app-switcher {
@@ -62,19 +70,27 @@ html:not(.dark) .fs-app-switcher {
 }
 
 .fs-switcher-pill {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 8px 10px;
-  border-radius: 10px;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 11px;
   border: 1px solid transparent;
   background: transparent;
   color: #8ea3b8;
   font-weight: 700;
-  font-size: 0.86rem;
+  font-size: 0.82rem;
+  line-height: 1;
+  white-space: nowrap;
   cursor: pointer;
   transition: all 0.18s ease;
+}
+
+.fs-switcher-pill i {
+  font-size: 0.98rem;
+  line-height: 1;
 }
 
 .fs-switcher-pill[data-fs-app="finance"].active {
@@ -83,24 +99,20 @@ html:not(.dark) .fs-app-switcher {
   color: #2ee6a6;
 }
 
-.fs-switcher-pill[data-fs-app="shopping"] {
-  color: #fbbf24;
-}
-
 .fs-switcher-pill[data-fs-app="shopping"].active {
   background: rgba(251, 191, 36, 0.18);
   border-color: rgba(251, 191, 36, 0.52);
   color: #fbbf24;
 }
 
+html:not(.dark) .fs-switcher-pill {
+  color: #64748b;
+}
+
 html:not(.dark) .fs-switcher-pill[data-fs-app="finance"].active {
   background: #ffffff;
   border-color: #059669;
   color: #059669;
-}
-
-html:not(.dark) .fs-switcher-pill[data-fs-app="shopping"] {
-  color: #b45309;
 }
 
 html:not(.dark) .fs-switcher-pill[data-fs-app="shopping"].active {
@@ -117,8 +129,9 @@ html:not(.dark) .fs-switcher-pill[data-fs-app="shopping"].active {
   height: 18px;
   padding: 0 5px;
   border-radius: 999px;
-  font-size: 0.72rem;
+  font-size: 0.68rem;
   font-weight: 800;
+  line-height: 1;
   background: #fbbf24;
   color: #1a1103;
 }
@@ -276,21 +289,26 @@ html:not(.dark) .shop-root {
 }
 
 .shop-kgl-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 38px;
+  padding: 0 10px;
   background: var(--shop-accent-soft);
   border: 1px solid color-mix(in srgb, var(--shop-accent) 55%, transparent);
   color: var(--shop-accent);
   font-weight: 800;
   font-size: 0.76rem;
-  padding: 7px 10px;
-  border-radius: 10px;
+  border-radius: 11px;
   cursor: pointer;
   white-space: nowrap;
 }
 
 .shop-icon-btn {
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
   border: 1px solid var(--shop-border);
   background: var(--shop-elevated);
   color: var(--shop-muted);
@@ -298,7 +316,8 @@ html:not(.dark) .shop-root {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  font-size: 0.98rem;
+  font-size: 1.02rem;
+  flex-shrink: 0;
 }
 
 .shop-icon-btn.active {
@@ -310,12 +329,19 @@ html:not(.dark) .shop-root {
 .shop-switcher-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .shop-switcher-row .fs-app-switcher {
   flex: 1;
+  min-width: 0;
   margin: 0;
+}
+
+.shop-switcher-row .shop-icon-btn {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
 }
 
 .shop-live-banner {
@@ -337,7 +363,7 @@ html:not(.dark) .shop-root {
   width: 100%;
   max-width: 1360px;
   margin: 0 auto;
-  padding: 10px 14px calc(136px + env(safe-area-inset-bottom, 0px));
+  padding: 10px 14px calc(152px + env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -710,8 +736,8 @@ html:not(.dark) .shop-root {
 }
 
 .shop-round-btn {
-  width: 42px;
-  height: 42px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
   border: 1px solid var(--shop-border);
   background: var(--shop-elevated);
@@ -731,22 +757,26 @@ html:not(.dark) .shop-root {
 }
 
 .shop-dock {
-  margin: 6px 14px 8px;
-  padding: 6px 8px;
-  border-radius: 20px;
+  margin: 6px auto 8px;
+  width: calc(100% - 28px);
+  max-width: 500px;
+  padding: 6px;
+  border-radius: 28px;
   background: color-mix(in srgb, var(--shop-card) 96%, transparent);
-  border: 1px solid var(--shop-border);
+  border: 1px solid color-mix(in srgb, var(--shop-accent) 28%, var(--shop-border));
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 4px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.38);
 }
 
 .shop-dock-btn {
   border: 1px solid transparent;
   background: transparent;
   color: var(--shop-muted);
-  border-radius: 14px;
+  border-radius: 22px;
   padding: 7px 6px;
   display: flex;
   flex-direction: column;
@@ -796,6 +826,11 @@ html:not(.dark) .shop-root {
   font-weight: 800;
 }
 
+html:not(.dark) .shop-btn.green,
+html:not(.dark) .shop-check-circle {
+  color: #ffffff;
+}
+
 .shop-btn.danger {
   background: var(--shop-danger);
   border-color: var(--shop-danger);
@@ -816,6 +851,56 @@ html:not(.dark) .shop-root {
 
 .shop-input:focus {
   border-color: var(--shop-accent);
+}
+
+.shop-root input[type="checkbox"] {
+  min-height: 18px !important;
+  height: 18px !important;
+  width: 18px !important;
+  accent-color: var(--shop-accent);
+  flex-shrink: 0;
+}
+
+.shop-calc-qty-wrap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--shop-elevated);
+  border: 1px solid var(--shop-border);
+  padding: 4px 6px;
+  border-radius: 12px;
+}
+
+.shop-calc-qty-input {
+  width: 56px;
+  min-height: 30px !important;
+  height: 30px !important;
+  background: var(--shop-input);
+  border: 1px solid var(--shop-border);
+  border-radius: 8px;
+  color: var(--shop-text);
+  text-align: center;
+  font-weight: 800;
+  font-size: 0.88rem !important;
+  padding: 0 4px;
+  outline: none;
+}
+
+.shop-calc-qty-input:focus {
+  border-color: var(--shop-accent);
+}
+
+.shop-sanity-warn {
+  width: 100%;
+  text-align: left;
+  background: var(--shop-accent-soft);
+  border: 1px solid color-mix(in srgb, var(--shop-accent) 60%, transparent);
+  color: var(--shop-accent);
+  border-radius: 11px;
+  padding: 8px 11px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
 }
 
 /* Modais / Sheets exclusivos do F.S. Compras */
@@ -876,7 +961,7 @@ html:not(.dark) .shop-root {
 
 .shop-toast {
   position: fixed;
-  top: calc(env(safe-area-inset-top, 0px) + 12px);
+  bottom: calc(146px + env(safe-area-inset-bottom, 0px));
   left: 50%;
   transform: translateX(-50%);
   z-index: 110;

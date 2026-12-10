@@ -58,7 +58,8 @@ function formatCurrency(value) {
 function roundMoney(value) {
   const num = Number(value);
   if (!Number.isFinite(num)) return 0;
-  return Math.round((num + Number.EPSILON) * 100) / 100;
+  const rounded = (Math.sign(num) * Math.round(Math.abs(num) * 100 + 1e-9)) / 100;
+  return Object.is(rounded, -0) ? 0 : rounded;
 }
 
 function parseAmount(raw) {
@@ -87,6 +88,14 @@ function formatQty(qty, unit) {
   return `${numStr} ${cleanUnit}`;
 }
 
+function formatRawQty(val) {
+  const num = Number(val);
+  if (!Number.isFinite(num) || num <= 0) return '1';
+  const isWhole = Math.abs(num - Math.round(num)) < 0.001;
+  if (isWhole) return String(Math.round(num));
+  return Number(num.toFixed(3)).toString().replace('.', ',');
+}
+
 function formatRawDecimal(val) {
   const num = Number(val) || 0;
   if (num <= 0) return '';
@@ -112,41 +121,275 @@ function inferCategory(name) {
   return 'Geral';
 }
 
+function isContinuousMeasureUnit(unit) {
+  const u = String(unit || '').trim().toLowerCase();
+  return ['kg', 'g', 'l', 'lt', 'litro', 'litros', 'ml', 'm', 'metro', 'metros', 'cm'].includes(u);
+}
+
+function toBillingFactor(unit) {
+  const u = String(unit || '').trim().toLowerCase();
+  if (u === 'g' || u === 'ml') return 0.001;
+  if (u === 'cm') return 0.01;
+  return 1.0;
+}
+
+function pricingUnitLabel(unit) {
+  const u = String(unit || '').trim().toLowerCase();
+  if (u === 'kg' || u === 'g') return 'kg';
+  if (u === 'l' || u === 'lt' || u === 'litro' || u === 'litros' || u === 'ml') return 'L';
+  if (u === 'm' || u === 'metro' || u === 'metros' || u === 'cm') return 'm';
+  return String(unit || '').trim() || 'un';
+}
+
+function effectiveBillingQuantity(quantity, unit) {
+  const q = Number(quantity);
+  const safeQty = Number.isFinite(q) && q > 0 ? q : 1;
+  return safeQty * toBillingFactor(unit);
+}
+
+function smartConvertQuantity(quantity, fromUnit, toUnit) {
+  const q = Number(quantity);
+  const safeQty = Number.isFinite(q) && q > 0 ? q : 1;
+  const from = String(fromUnit || '').trim().toLowerCase();
+  const to = String(toUnit || '').trim().toLowerCase();
+  if (from === to) return safeQty;
+
+  let converted = safeQty;
+  if ((from === 'kg' && to === 'g') || ((from === 'l' || from === 'lt') && to === 'ml')) {
+    converted = safeQty < 20 ? safeQty * 1000 : safeQty;
+  } else if ((from === 'g' && to === 'kg') || (from === 'ml' && (to === 'l' || to === 'lt'))) {
+    converted = safeQty >= 20 ? safeQty / 1000 : safeQty;
+  } else if (['m', 'metro', 'metros'].includes(from) && to === 'cm') {
+    converted = safeQty < 20 ? safeQty * 100 : safeQty;
+  } else if (from === 'cm' && ['m', 'metro', 'metros'].includes(to)) {
+    converted = safeQty >= 20 ? safeQty / 100 : safeQty;
+  } else if (['g', 'ml', 'cm'].includes(from) && to === 'un') {
+    converted = safeQty >= 20 ? 1 : safeQty;
+  }
+  return Math.max(0.001, Math.round(converted * 1000) / 1000);
+}
+
+function canonicalizeSpokenUnit(rawUnit) {
+  const norm = stripAccents(rawUnit).trim().toLowerCase();
+  if (['g', 'gr', 'grs', 'grama', 'gramas'].includes(norm)) return 'g';
+  if (['kg', 'kgs', 'quilo', 'quilos', 'kilo', 'kilos', 'quilograma', 'quilogramas'].includes(norm)) return 'kg';
+  if (['ml', 'mls', 'mililitro', 'mililitros'].includes(norm)) return 'ml';
+  if (['l', 'lt', 'lts', 'litro', 'litros'].includes(norm)) return 'L';
+  if (['m', 'metro', 'metros'].includes(norm)) return 'm';
+  if (['cm', 'centimetro', 'centimetros'].includes(norm)) return 'cm';
+  return 'un';
+}
+
+function parseQuickNumericToken(rawNum, canonicalUnit) {
+  const clean = String(rawNum || '').trim();
+  if (['g', 'ml', 'un'].includes(canonicalUnit) && /^[1-9]\d{0,2}\.\d{3}$/.test(clean)) {
+    return Number(clean.replace(/\./g, ''));
+  }
+  return Number(clean.replace(',', '.'));
+}
+
 function parseQuickItemInput(rawInput) {
   let working = String(rawInput || '').trim().replace(/\s+/g, ' ');
-  if (!working) return { name: '', quantity: 1, unit: 'un', unit_price: 0, category: 'Geral' };
+  if (!working) {
+    return {
+      name: '',
+      quantity: 1,
+      unit: 'un',
+      unit_price: 0,
+      price_mode: 'per_unit',
+      package_size: null,
+      package_unit: null,
+      category: 'Geral',
+    };
+  }
+
+  const unitPattern =
+    'kg|kgs|quilos?|kilos?|quilogramas?|' +
+    'gramas?|grs?|g|' +
+    'mililitros?|mls?|ml|' +
+    'litros?|lts?|lt|l|' +
+    'cent[ií]metros?|cm|metros?|m|' +
+    'unidades?|unids?|und|un|x|' +
+    'caixas?|cx|pacotes?|pcts?|pct|latas?|garrafas?|bandejas?|bdj|sacos?|potes?|fardos?|pe[cç]as?|frascos?|vidros?|rolos?|barras?|d[uú]zias?|dz';
+
+  const measureUnitPattern =
+    'kg|kgs|quilos?|kilos?|quilogramas?|' +
+    'gramas?|grs?|g|' +
+    'mililitros?|mls?|ml|' +
+    'litros?|lts?|lt|l|' +
+    'cent[ií]metros?|cm|metros?|m';
+
+  const countUnitPattern =
+    'unidades?|unids?|und|un|x|' +
+    'caixas?|cx|pacotes?|pcts?|pct|latas?|garrafas?|bandejas?|bdj|sacos?|potes?|fardos?|pe[cç]as?|frascos?|vidros?|rolos?|barras?|d[uú]zias?|dz';
+
+  working = working
+    .replace(/\bmeio\s+(?:quilo|kilo|kg)\b/gi, '500 g')
+    .replace(/\bmeio\s+(?:litro|lt|l)\b/gi, '500 ml')
+    .replace(/\bmeia\s+d[uú]zia\b/gi, '6 un');
+
+  const spokenNumbers = {
+    um: '1', uma: '1', dois: '2', duas: '2', três: '3', tres: '3',
+    quatro: '4', cinco: '5', seis: '6', sete: '7', oito: '8',
+    nove: '9', dez: '10', doze: '12',
+  };
+  const spokenBeforeUnitRegex = new RegExp(
+    `\\b(${Object.keys(spokenNumbers).join('|')})\\s+(${unitPattern})\\b`,
+    'gi'
+  );
+  working = working.replace(spokenBeforeUnitRegex, (_, word, u) => {
+    const digit = spokenNumbers[word.toLowerCase()] || word;
+    return `${digit} ${u}`;
+  });
 
   let unitPrice = 0;
   let quantity = 1;
   let unit = 'un';
+  let priceMode = 'per_unit';
+  let packageSize = null;
+  let packageUnit = null;
 
-  const priceRegex = /(?:\bR\$\s*(\d+(?:[.,]\d{1,2})?)|\s+(\d+[.,]\d{1,2}))\s*$/i;
-  const priceMatch = working.match(priceRegex);
-  if (priceMatch) {
-    const token = priceMatch[1] || priceMatch[2] || '';
-    const parsed = parseAmount(token);
-    if (parsed > 0) {
-      unitPrice = roundMoney(parsed);
-      working = working.slice(0, priceMatch.index).trim();
+  const qualifierPattern =
+    '(?:\\s+(?:reais|real|cada|total|etiqueta)|(?:\\s+(?:o|por|a|no|na)\\s+|\\s*/\\s*)(?:kg|quilo|kilo|litro|lt|l|un|unidade|bandeja|pacote|pct|caixa))';
+
+  const spokenReaisCentsRegex = new RegExp(
+    `(?:^|\\s)(?:(?:a|por|de|custa|custando)\\s+)?(\\d{1,5})\\s+reais?\\s+e\\s+(\\d{1,2})(?:\\s+centavos?)?(${qualifierPattern}*)\\s*$`,
+    'i'
+  );
+  const spokenPriceMatch = working.match(spokenReaisCentsRegex);
+  if (spokenPriceMatch) {
+    const reais = Number(spokenPriceMatch[1]) || 0;
+    const centsStr = spokenPriceMatch[2];
+    const cents = Number(centsStr) || 0;
+    const totalVal = roundMoney(reais + cents / 100);
+    if (totalVal > 0) {
+      unitPrice = totalVal;
+      const qual = stripAccents(spokenPriceMatch[3] || '').toLowerCase();
+      if (qual.includes('total') || qual.includes('etiqueta')) priceMode = 'total';
+      working = working.slice(0, spokenPriceMatch.index).trim();
+    }
+  } else {
+    const explicitPriceRegex = new RegExp(
+      `(?:^|\\s)(?:(?:a|por|de|custa|custando)\\s+)?(?:R\\$\\s*(\\d{1,5}(?:[,.]\\d{1,2})?)|(\\d{1,5}(?:[,.]\\d{1,2})?)\\s+reais?)(${qualifierPattern}*)\\s*$`,
+      'i'
+    );
+    const explicitMatch = working.match(explicitPriceRegex);
+    if (explicitMatch) {
+      const token = explicitMatch[1] || explicitMatch[2] || '';
+      const parsed = parseAmount(token);
+      if (parsed > 0) {
+        unitPrice = roundMoney(parsed);
+        const qual = stripAccents(explicitMatch[3] || '').toLowerCase();
+        if (qual.includes('total') || qual.includes('etiqueta')) priceMode = 'total';
+        working = working.slice(0, explicitMatch.index).trim();
+      }
+    } else {
+      const trailingDecimalRegex = new RegExp(
+        `(?:^|\\s)(?:(?:a|por|de)\\s+)?(\\d{1,5}[,.]\\d{1,2})(${qualifierPattern}*)\\s*$`,
+        'i'
+      );
+      const decMatch = working.match(trailingDecimalRegex);
+      if (decMatch) {
+        const parsed = parseAmount(decMatch[1]);
+        if (parsed > 0) {
+          unitPrice = roundMoney(parsed);
+          const qual = stripAccents(decMatch[2] || '').toLowerCase();
+          if (qual.includes('total') || qual.includes('etiqueta')) priceMode = 'total';
+          working = working.slice(0, decMatch.index).trim();
+        }
+      }
     }
   }
 
-  const qtyUnitRegex = /(?:^|\s)(\d+(?:[,.]\d+)?)\s*(kg|g|ml|lt|l|un|x|m|cm)\b\s*$/i;
-  const qtyMatch = working.match(qtyUnitRegex);
-  if (qtyMatch) {
-    const num = Number(qtyMatch[1].replace(',', '.'));
-    const rawUnit = qtyMatch[2].toLowerCase();
-    if (num > 0) {
-      quantity = num;
-      unit = rawUnit === 'x' || rawUnit === 'un'
-        ? 'un'
-        : rawUnit === 'l' || rawUnit === 'lt'
-          ? 'L'
-          : rawUnit;
-      const candidate = working.slice(0, qtyMatch.index).trim();
-      if (candidate) working = candidate;
+  working = working.replace(/\s+(?:a|por|de|custa|custando)\s*$/i, '').trim();
+
+  const compoundTrailingRegex = new RegExp(
+    `(?:^|\\s)(\\d+(?:[,.]\\d+)?)\\s*(?:${countUnitPattern})\\b(?:\\s+de)?\\s+(\\d+(?:[.,]\\d+)?)\\s*(${measureUnitPattern})\\b\\s*$`,
+    'i'
+  );
+  const compoundLeadingRegex = new RegExp(
+    `^\\s*(\\d+(?:[,.]\\d+)?)\\s*(?:${countUnitPattern})\\b(?:\\s+de)?\\s+(\\d+(?:[.,]\\d+)?)\\s*(${measureUnitPattern})\\b(?:\\s+de)?\\s+(.+)$`,
+    'i'
+  );
+
+  let qtyExtracted = false;
+  const compTrailMatch = working.match(compoundTrailingRegex);
+  if (compTrailMatch) {
+    const countNum = Number(compTrailMatch[1].replace(',', '.'));
+    const pUnit = canonicalizeSpokenUnit(compTrailMatch[3]);
+    const pSize = parseQuickNumericToken(compTrailMatch[2], pUnit);
+    const candidateName = working.slice(0, compTrailMatch.index).trim();
+    if (countNum > 0 && pSize > 0 && candidateName) {
+      quantity = countNum;
+      unit = 'un';
+      packageSize = pSize;
+      packageUnit = pUnit;
+      working = candidateName;
+      qtyExtracted = true;
     }
   }
+
+  if (!qtyExtracted) {
+    const compLeadMatch = working.match(compoundLeadingRegex);
+    if (compLeadMatch) {
+      const countNum = Number(compLeadMatch[1].replace(',', '.'));
+      const pUnit = canonicalizeSpokenUnit(compLeadMatch[3]);
+      const pSize = parseQuickNumericToken(compLeadMatch[2], pUnit);
+      const candidateName = compLeadMatch[4].trim();
+      if (countNum > 0 && pSize > 0 && candidateName) {
+        quantity = countNum;
+        unit = 'un';
+        packageSize = pSize;
+        packageUnit = pUnit;
+        working = candidateName;
+        qtyExtracted = true;
+      }
+    }
+  }
+
+  if (!qtyExtracted) {
+    const qtyUnitTrailingRegex = new RegExp(
+      `(?:^|\\s)(\\d+(?:[.,]\\d+)?)\\s*(${unitPattern})\\b\\s*$`,
+      'i'
+    );
+    const qtyMatch = working.match(qtyUnitTrailingRegex);
+    if (qtyMatch) {
+      const canonical = canonicalizeSpokenUnit(qtyMatch[2]);
+      const num = parseQuickNumericToken(qtyMatch[1], canonical);
+      if (num > 0) {
+        quantity = num;
+        unit = canonical;
+        const candidate = working.slice(0, qtyMatch.index).trim();
+        if (candidate) {
+          working = candidate;
+          qtyExtracted = true;
+        }
+      }
+    }
+  }
+
+  if (!qtyExtracted) {
+    const qtyUnitLeadingRegex = new RegExp(
+      `^\\s*(\\d+(?:[.,]\\d+)?)\\s*(${unitPattern})\\b(?:\\s+de)?\\s+(.+)$`,
+      'i'
+    );
+    const leadMatch = working.match(qtyUnitLeadingRegex);
+    if (leadMatch) {
+      const canonical = canonicalizeSpokenUnit(leadMatch[2]);
+      const num = parseQuickNumericToken(leadMatch[1], canonical);
+      const candidate = leadMatch[3].trim();
+      if (num > 0 && candidate) {
+        quantity = num;
+        unit = canonical;
+        working = candidate;
+      }
+    }
+  }
+
+  working = working
+    .replace(/^(?:de|do|da)\s+/i, '')
+    .replace(/\s+(?:de|do|da)$/i, '')
+    .trim();
 
   const cleanName = working.charAt(0).toUpperCase() + working.slice(1);
   return {
@@ -154,6 +397,9 @@ function parseQuickItemInput(rawInput) {
     quantity,
     unit,
     unit_price: unitPrice,
+    price_mode: priceMode,
+    package_size: packageSize,
+    package_unit: packageUnit,
     category: inferCategory(cleanName),
   };
 }
@@ -164,8 +410,7 @@ function computeItemSubtotal(item) {
   if (String(item?.price_mode || '').toLowerCase() === 'total') {
     return roundMoney(price);
   }
-  const qty = Number(item?.quantity) > 0 ? Number(item.quantity) : 1;
-  return roundMoney(qty * price);
+  return roundMoney(effectiveBillingQuantity(item?.quantity, item?.unit) * price);
 }
 
 function computeNormalizedUnitPrice(price, amount, unit) {
@@ -203,18 +448,29 @@ function computeNormalizedUnitPrice(price, amount, unit) {
 function computeItemNormalizedTag(item) {
   const subtotal = computeItemSubtotal(item);
   if (subtotal <= 0) return null;
+  const mode = String(item?.price_mode || 'per_unit').toLowerCase();
+  const safeQty = Number(item?.quantity) > 0 ? Number(item.quantity) : 1;
+
+  if (isContinuousMeasureUnit(item?.unit)) {
+    if (mode === 'per_unit') {
+      const basePrice = roundMoney(Number(item?.unit_price) || 0);
+      const baseLabel = pricingUnitLabel(item?.unit);
+      return {
+        pricePerBaseUnit: basePrice,
+        baseUnitLabel: baseLabel,
+        formattedTag: `${formatCurrency(basePrice)} / ${baseLabel}`,
+      };
+    }
+    return computeNormalizedUnitPrice(subtotal, safeQty, item.unit);
+  }
+
   const pkgSize = Number(item?.package_size);
   const pkgUnit = item?.package_unit;
   if (pkgSize > 0 && pkgUnit) {
-    const qty = Number(item?.quantity) > 0 ? Number(item.quantity) : 1;
-    const totalContent = String(item?.price_mode || '').toLowerCase() === 'total'
-      ? pkgSize
-      : pkgSize * qty;
-    return computeNormalizedUnitPrice(subtotal, totalContent, pkgUnit);
-  }
-  const u = String(item?.unit || '').trim().toLowerCase();
-  if (['kg', 'g', 'l', 'lt', 'ml', 'm', 'cm'].includes(u)) {
-    return computeNormalizedUnitPrice(subtotal, Number(item.quantity) || 1, u);
+    if (mode === 'per_unit') {
+      return computeNormalizedUnitPrice(Number(item?.unit_price) || 0, pkgSize, pkgUnit);
+    }
+    return computeNormalizedUnitPrice(subtotal, pkgSize * safeQty, pkgUnit);
   }
   return null;
 }
@@ -229,7 +485,7 @@ function compareShelfOptions(dimension, options) {
     const norm = computeNormalizedUnitPrice(price, amount, unit);
     if (norm) valid.push({ index: idx, opt: { ...opt, price, amount, unit }, norm });
   });
-  if (valid.length < 2) return null;
+  if (valid.length < 2 || new Set(valid.map((v) => v.norm.baseUnitLabel)).size > 1) return null;
 
   const minNorm = Math.min(...valid.map((v) => v.norm.pricePerBaseUnit));
   const maxNorm = Math.max(...valid.map((v) => v.norm.pricePerBaseUnit));
@@ -1144,8 +1400,8 @@ function renderItemCardHtml(item) {
       <div class="shop-item-right">
         <button type="button" class="shop-price-pill ${subtotal > 0 ? '' : 'missing'}" data-action="open-price" data-id="${escapeHtml(item.id)}">
           <div class="shop-price-main">${subtotal > 0 ? escapeHtml(formatCurrency(subtotal)) : '+ Preço'}</div>
-          ${subtotal > 0 && item.price_mode !== 'total' && Number(item.quantity) > 1
-            ? `<div class="shop-price-sub">${escapeHtml(formatCurrency(item.unit_price))}/${escapeHtml(item.unit)}</div>`
+          ${subtotal > 0 && item.price_mode !== 'total' && (isContinuousMeasureUnit(item.unit) || Number(item.quantity) > 1)
+            ? `<div class="shop-price-sub">${escapeHtml(formatCurrency(item.unit_price))}/${escapeHtml(pricingUnitLabel(item.unit))}</div>`
             : ''}
         </button>
         ${!item.checked ? `<button type="button" class="shop-claim-btn ${claimedByMe ? 'mine' : claimed ? 'partner' : ''}" data-action="toggle-claim" data-id="${escapeHtml(item.id)}">${escapeHtml(claimLabel)}</button>` : ''}
@@ -1208,7 +1464,7 @@ function renderListsCardsHtml(lists, activeListId) {
     <div class="shop-card accent-border">
       <div style="font-weight:800; color:var(--shop-accent); margin-bottom:4px;">Casal Sincronizado</div>
       <div style="font-size:0.76rem; color:var(--shop-muted); margin-bottom:10px;">
-        Suas contas financeiras ficam 100% separadas, mas a lista sincroniza ao vivo entre iPhone 16, Android e Tablet.
+        Suas contas financeiras ficam 100% separadas, mas a lista sincroniza ao vivo entre iPhone / Web, Android e Tablet.
       </div>
       <div style="display:flex; gap:8px;">
         <button type="button" class="shop-btn primary" style="flex:1" data-action="open-share">Convidar / Código</button>
@@ -1376,14 +1632,14 @@ function renderShoppingApp() {
         </div>
         <div class="shop-header-actions">
           <button type="button" class="shop-kgl-trigger" data-action="open-comparator">⚖ Kg/L</button>
-          <button type="button" class="shop-icon-btn ${state.keepScreenOn ? 'active' : ''}" data-action="toggle-wake" title="Manter tela acesa"><i class="ri-sun-line"></i></button>
-          <button type="button" class="shop-icon-btn" data-action="toggle-theme" title="Alternar tema"><i class="${isDark ? 'ri-lightbulb-line' : 'ri-moon-line'}"></i></button>
+          <button type="button" class="shop-icon-btn ${state.keepScreenOn ? 'active' : ''}" data-action="toggle-wake" title="Manter tela acesa"><i class="ri-lightbulb-line"></i></button>
+          <button type="button" class="shop-icon-btn" data-action="toggle-theme" title="Alternar tema"><i class="${isDark ? 'ri-sun-line' : 'ri-moon-line'}"></i></button>
         </div>
       </div>
       <div class="shop-switcher-row">
         <div class="fs-app-switcher" role="tablist" aria-label="Alternar aplicativo">
-          <button type="button" class="fs-switcher-pill" data-fs-app="finance">💵 Finanças</button>
-          <button type="button" class="fs-switcher-pill active" data-fs-app="shopping">🛒 Compras${summary.pendingCount > 0 ? ` (${summary.pendingCount})` : ''}</button>
+          <button type="button" class="fs-switcher-pill" data-fs-app="finance"><i class="ri-wallet-3-line"></i><span>Finanças</span></button>
+          <button type="button" class="fs-switcher-pill active" data-fs-app="shopping"><i class="ri-shopping-cart-2-line"></i><span>Compras</span>${summary.pendingCount > 0 ? `<span class="shop-switcher-badge">${summary.pendingCount}</span>` : ''}</button>
         </div>
         <button type="button" class="shop-icon-btn" data-action="open-share" title="Casal sincronizado"><i class="ri-group-line"></i></button>
         <button type="button" class="shop-icon-btn" data-action="refresh" title="Atualizar"><i class="ri-refresh-line ${state.isLoading ? 'ri-spin' : ''}"></i></button>
@@ -1484,20 +1740,25 @@ function renderModalHost() {
       host.innerHTML = '';
       return;
     }
-    const subtotal = computeItemSubtotal({
-      quantity: m.qty,
+    const parsedQty = parseAmount(m.qtyStr);
+    const effectiveQty = parsedQty > 0 ? parsedQty : 0.001;
+    const isCont = isContinuousMeasureUnit(m.unit);
+    const pkgNum = isCont ? 0 : parseAmount(m.pkgSizeStr);
+    const previewItem = {
+      quantity: effectiveQty,
+      unit: m.unit,
       unit_price: parseAmount(m.priceStr),
       price_mode: m.priceMode,
-    });
-    const norm = (Number(m.pkgSize) > 0 || ['kg', 'g', 'L', 'ml', 'm', 'cm'].includes(m.unit))
-      ? computeNormalizedUnitPrice(
-          subtotal,
-          Number(m.pkgSize) > 0
-            ? (m.priceMode === 'total' ? Number(m.pkgSize) : Number(m.pkgSize) * m.qty)
-            : m.qty,
-          Number(m.pkgSize) > 0 ? m.pkgUnit : m.unit
-        )
-      : null;
+      package_size: pkgNum > 0 ? pkgNum : null,
+      package_unit: pkgNum > 0 ? m.pkgUnit : null,
+    };
+    const subtotal = (parsedQty <= 0 && m.priceMode === 'per_unit')
+      ? 0
+      : computeItemSubtotal(previewItem);
+    const norm = subtotal > 0 ? computeItemNormalizedTag(previewItem) : null;
+    const pricePlaceholder = m.priceMode === 'total'
+      ? 'Total da etiqueta R$'
+      : `Preço / ${pricingUnitLabel(m.unit)} R$ (ex: 14,90)`;
 
     host.innerHTML = `
       <div class="shop-modal-backdrop" data-action="close-modal-backdrop">
@@ -1514,22 +1775,25 @@ function renderModalHost() {
           </div>
 
           <div class="shop-seg-row">
-            <button type="button" class="shop-chip ${m.priceMode === 'per_unit' ? 'active' : ''}" data-action="price-mode" data-mode="per_unit">Preço por ${escapeHtml(m.unit)}</button>
+            <button type="button" class="shop-chip ${m.priceMode === 'per_unit' ? 'active' : ''}" data-action="price-mode" data-mode="per_unit">Preço por ${escapeHtml(pricingUnitLabel(m.unit))}</button>
             <button type="button" class="shop-chip ${m.priceMode === 'total' ? 'active' : ''}" data-action="price-mode" data-mode="total">Total da etiqueta</button>
           </div>
 
           <div style="display:grid; grid-template-columns:auto 1fr auto; gap:8px; align-items:center;">
-            <div style="display:flex; align-items:center; gap:6px; background:var(--shop-elevated); padding:6px 8px; border-radius:12px;">
-              <button type="button" class="shop-icon-btn" style="width:28px;height:28px;" data-action="qty-step" data-delta="-1">−</button>
-              <strong id="shop-calc-qty">${escapeHtml(formatQty(m.qty, m.unit))}</strong>
-              <button type="button" class="shop-icon-btn" style="width:28px;height:28px;" data-action="qty-step" data-delta="1">+</button>
+            <div class="shop-calc-qty-wrap">
+              <button type="button" class="shop-icon-btn" style="width:28px;height:28px;" data-action="qty-step" data-delta="-1" aria-label="Diminuir quantidade">−</button>
+              <input id="shop-calc-qty-input" class="shop-calc-qty-input" inputmode="decimal" value="${escapeHtml(m.qtyStr)}" aria-label="Quantidade" />
+              <span style="font-size:0.76rem; font-weight:800; color:var(--shop-muted); padding:0 2px;">${escapeHtml(m.unit)}</span>
+              <button type="button" class="shop-icon-btn" style="width:28px;height:28px;" data-action="qty-step" data-delta="1" aria-label="Aumentar quantidade">+</button>
             </div>
-            <input id="shop-calc-price" class="shop-input" inputmode="decimal" placeholder="Preço R$ (ex: 14,90)" value="${escapeHtml(m.priceStr)}" />
+            <input id="shop-calc-price" class="shop-input" inputmode="decimal" placeholder="${escapeHtml(pricePlaceholder)}" value="${escapeHtml(m.priceStr)}" />
             <div style="text-align:right;">
               <div style="font-size:0.64rem; color:var(--shop-muted); font-weight:700;">SUBTOTAL</div>
               <div id="shop-calc-subtotal" style="font-weight:900; color:var(--shop-accent);">${escapeHtml(formatCurrency(subtotal))}</div>
             </div>
           </div>
+
+          <div id="shop-calc-sanity-host">${renderSanityWarnHtml(m)}</div>
 
           <div class="shop-seg-row">
             ${['un', 'kg', 'g', 'L', 'ml'].map((u) => `
@@ -1539,17 +1803,19 @@ function renderModalHost() {
 
           <div style="background:var(--shop-elevated); padding:10px; border-radius:12px; display:flex; flex-direction:column; gap:8px;">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-              <span style="font-size:0.74rem; color:var(--shop-muted); font-weight:700;">Tamanho da embalagem (p/ média kg/L)</span>
+              <span style="font-size:0.74rem; color:var(--shop-muted); font-weight:700;">${isCont ? 'Média normalizada por peso/volume' : 'Tamanho da embalagem (p/ média kg/L)'}</span>
               <button type="button" class="shop-kgl-trigger" data-action="compare-from-item">⚖ Comparar opções</button>
             </div>
-            <div style="display:grid; grid-template-columns:1fr auto; gap:6px;">
-              <input id="shop-calc-pkgsize" class="shop-input" inputmode="decimal" placeholder="Ex.: 500 (g/ml) ou 1 (kg/L)" value="${escapeHtml(m.pkgSizeStr)}" />
-              <div class="shop-seg-row">
-                ${['g', 'kg', 'ml', 'L'].map((pu) => `
-                  <button type="button" class="shop-chip ${m.pkgUnit === pu ? 'active' : ''}" data-action="pkg-unit" data-unit="${pu}">${pu}</button>
-                `).join('')}
+            ${!isCont ? `
+              <div style="display:grid; grid-template-columns:1fr auto; gap:6px;">
+                <input id="shop-calc-pkgsize" class="shop-input" inputmode="decimal" placeholder="Ex.: 500 (g/ml) ou 1 (kg/L)" value="${escapeHtml(m.pkgSizeStr)}" />
+                <div class="shop-seg-row">
+                  ${['g', 'kg', 'ml', 'L'].map((pu) => `
+                    <button type="button" class="shop-chip ${m.pkgUnit === pu ? 'active' : ''}" data-action="pkg-unit" data-unit="${pu}">${pu}</button>
+                  `).join('')}
+                </div>
               </div>
-            </div>
+            ` : ''}
             <div id="shop-calc-norm-live" style="font-size:0.78rem; font-weight:800; color:var(--shop-green);">
               ${norm ? `≈ ${escapeHtml(norm.formattedTag)}` : 'Informe preço e peso/volume para ver R$/kg ou R$/L'}
             </div>
@@ -1619,17 +1885,7 @@ function renderModalHost() {
           </div>
 
           <div id="shop-cmp-result">
-            ${res ? `
-              <div style="background:var(--shop-green-soft); border:1px solid var(--shop-green); color:var(--shop-green); padding:10px 12px; border-radius:12px; font-weight:800; font-size:0.82rem; margin-bottom:8px;">
-                ${res.isTie
-                  ? `Empate exato no preço por ${escapeHtml(res.baseUnitLabel)}!`
-                  : `🏆 ${escapeHtml(activeSlots[res.winnerIndex].label)} compensa mais! Economize ${escapeHtml(formatCurrency(res.savingsPerBaseUnit))}/${escapeHtml(res.baseUnitLabel)} (${res.savingsPercent}%)`}
-              </div>
-              ${!m.fromItemCalc ? `<input id="shop-cmp-name" class="shop-input" placeholder="Nome do produto (p/ adicionar à lista)" value="${escapeHtml(m.productName || '')}" style="margin-bottom:8px;" />` : ''}
-              <button type="button" class="shop-btn primary" style="width:100%;" data-action="cmp-apply">
-                ${m.fromItemCalc ? `Usar ${escapeHtml(activeSlots[res.winnerIndex].label)} neste item ✓` : '+ Adicionar vencedor à lista'}
-              </button>
-            ` : `<div style="font-size:0.78rem; color:var(--shop-muted); text-align:center;">Digite preço e quantidade em pelo menos 2 opções para ver qual compensa mais.</div>`}
+            ${renderCompareResultHtml(m, activeSlots, res)}
           </div>
         </div>
       </div>
@@ -1647,7 +1903,7 @@ function renderModalHost() {
             <div style="background:var(--shop-elevated); border:1px solid color-mix(in srgb, var(--shop-accent) 45%, transparent); border-radius:16px; padding:14px; text-align:center;">
               <div style="font-size:0.68rem; font-weight:800; color:var(--shop-muted);">CÓDIGO DESTA LISTA</div>
               <div style="font-size:1.6rem; font-weight:900; color:var(--shop-accent); letter-spacing:2px; margin:6px 0;">${escapeHtml(active.share_code)}</div>
-              <div style="font-size:0.74rem; color:var(--shop-muted); margin-bottom:10px;">Compartilhe com seu marido/esposa para sincronizarem na mesma lista em contas separadas.</div>
+              <div style="font-size:0.74rem; color:var(--shop-muted); margin-bottom:10px;">Compartilhe com seu parceiro(a) para sincronizarem na mesma lista em contas separadas.</div>
               <div style="display:flex; gap:8px; justify-content:center;">
                 <button type="button" class="shop-btn" data-action="copy-code" data-code="${escapeHtml(active.share_code)}">Copiar Código</button>
                 <button type="button" class="shop-btn green" data-action="invite-share" data-code="${escapeHtml(active.share_code)}">Enviar Convite</button>
@@ -1731,20 +1987,56 @@ function renderModalHost() {
 // CONTROLE DE EVENTOS & INTEGRAÇÃO SUPER-APP DUAL
 // =====================================================================
 
+function renderSanityWarnHtml(m) {
+  if (!m || m.type !== 'price') return '';
+  const unitLow = String(m.unit || '').toLowerCase();
+  const parsedQty = parseAmount(m.qtyStr);
+  if (m.priceMode !== 'per_unit' || !['kg', 'l', 'lt'].includes(unitLow) || parsedQty < 50) {
+    return '';
+  }
+  const target = unitLow === 'kg' ? 'g' : 'ml';
+  return `<button type="button" class="shop-sanity-warn" data-action="sanity-convert-unit" data-unit="${target}">⚠️ ${escapeHtml(formatQty(parsedQty, m.unit))} parece alto — tocar para trocar para ${escapeHtml(formatRawQty(parsedQty))} ${target}</button>`;
+}
+
+function renderCompareResultHtml(m, activeSlots, res) {
+  if (res) {
+    return `
+      <div style="background:var(--shop-green-soft); border:1px solid var(--shop-green); color:var(--shop-green); padding:10px 12px; border-radius:12px; font-weight:800; font-size:0.82rem; margin-bottom:8px;">
+        ${res.isTie
+          ? `Empate exato no preço por ${escapeHtml(res.baseUnitLabel)}!`
+          : `🏆 ${escapeHtml(activeSlots[res.winnerIndex].label)} compensa mais! Economize ${escapeHtml(formatCurrency(res.savingsPerBaseUnit))}/${escapeHtml(res.baseUnitLabel)} (${res.savingsPercent}%)`}
+      </div>
+      ${!m.fromItemCalc ? `<input id="shop-cmp-name" class="shop-input" placeholder="Nome do produto (p/ adicionar à lista)" value="${escapeHtml(m.productName || '')}" style="margin-bottom:8px;" />` : ''}
+      <button type="button" class="shop-btn primary" style="width:100%;" data-action="cmp-apply">
+        ${m.fromItemCalc ? `Usar ${escapeHtml(activeSlots[res.winnerIndex].label)} neste item ✓` : '+ Adicionar vencedor à lista'}
+      </button>
+    `;
+  }
+  const filled = activeSlots.filter((s) => parseAmount(s.price) > 0 && parseAmount(s.amount) > 0);
+  if (m.dimension === 'unit' && filled.length >= 2 && new Set(filled.map((s) => pricingUnitLabel(s.unit))).size > 1) {
+    return `<div style="font-size:0.78rem; color:var(--shop-accent); font-weight:700; text-align:center;">Use a mesma unidade (un ou m) nas opções comparadas para calcular o vencedor.</div>`;
+  }
+  return `<div style="font-size:0.78rem; color:var(--shop-muted); text-align:center;">Digite preço e quantidade em pelo menos 2 opções para ver qual compensa mais.</div>`;
+}
+
 function openPriceCalculator(itemId) {
   const item = state.items.find((i) => i.id === itemId);
   if (!item) return;
+  const qty = Number(item.quantity) > 0 ? Number(item.quantity) : 1;
+  const unit = item.unit || 'un';
+  const isCont = isContinuousMeasureUnit(unit);
   state.editingItemId = itemId;
   state.modal = {
     type: 'price',
     itemId,
-    qty: Number(item.quantity) > 0 ? Number(item.quantity) : 1,
-    unit: item.unit || 'un',
+    qty,
+    qtyStr: formatRawQty(qty),
+    unit,
     priceMode: item.price_mode || 'per_unit',
     priceStr: formatRawDecimal(item.unit_price),
-    pkgSizeStr: item.package_size > 0 ? String(item.package_size).replace('.', ',') : '',
-    pkgSize: Number(item.package_size) || 0,
-    pkgUnit: item.package_unit || 'kg',
+    pkgSizeStr: !isCont && item.package_size > 0 ? formatRawQty(item.package_size) : '',
+    pkgSize: !isCont ? (Number(item.package_size) || 0) : 0,
+    pkgUnit: item.package_unit || 'g',
   };
   renderModalHost();
 }
@@ -1769,7 +2061,7 @@ function openShelfComparator(initialOpt = null, fromItemCalc = false) {
       {
         label: 'Opção A',
         price: initialOpt?.price > 0 ? formatRawDecimal(initialOpt.price) : '',
-        amount: initialOpt?.amount > 0 ? String(initialOpt.amount).replace('.', ',') : (dim === 'weight' ? '500' : dim === 'volume' ? '500' : '6'),
+        amount: initialOpt?.amount > 0 ? formatRawQty(initialOpt.amount) : (dim === 'weight' ? '500' : dim === 'volume' ? '500' : '6'),
         unit: initialOpt?.unit || (dim === 'weight' ? 'g' : dim === 'volume' ? 'ml' : 'un'),
       },
       {
@@ -1820,25 +2112,35 @@ function updateLivePriceCalcReadout() {
   if (!m || m.type !== 'price') return;
   const subEl = document.getElementById('shop-calc-subtotal');
   const normEl = document.getElementById('shop-calc-norm-live');
-  const subtotal = computeItemSubtotal({
-    quantity: m.qty,
+  const sanityHost = document.getElementById('shop-calc-sanity-host');
+
+  const parsedQty = parseAmount(m.qtyStr);
+  if (parsedQty > 0) m.qty = parsedQty;
+  const isCont = isContinuousMeasureUnit(m.unit);
+  const pkgNum = isCont ? 0 : parseAmount(m.pkgSizeStr);
+  m.pkgSize = pkgNum;
+
+  const previewItem = {
+    quantity: parsedQty > 0 ? parsedQty : 0.001,
+    unit: m.unit,
     unit_price: parseAmount(m.priceStr),
     price_mode: m.priceMode,
-  });
+    package_size: pkgNum > 0 ? pkgNum : null,
+    package_unit: pkgNum > 0 ? m.pkgUnit : null,
+  };
+  const subtotal = (parsedQty <= 0 && m.priceMode === 'per_unit')
+    ? 0
+    : computeItemSubtotal(previewItem);
   if (subEl) subEl.textContent = formatCurrency(subtotal);
-  const pkgNum = parseAmount(m.pkgSizeStr);
-  m.pkgSize = pkgNum;
-  const norm = (pkgNum > 0 || ['kg', 'g', 'L', 'ml', 'm', 'cm'].includes(m.unit))
-    ? computeNormalizedUnitPrice(
-        subtotal,
-        pkgNum > 0 ? (m.priceMode === 'total' ? pkgNum : pkgNum * m.qty) : m.qty,
-        pkgNum > 0 ? m.pkgUnit : m.unit
-      )
-    : null;
+
+  const norm = subtotal > 0 ? computeItemNormalizedTag(previewItem) : null;
   if (normEl) {
     normEl.textContent = norm
       ? `≈ ${norm.formattedTag}`
       : 'Informe preço e peso/volume para ver R$/kg ou R$/L';
+  }
+  if (sanityHost) {
+    sanityHost.innerHTML = renderSanityWarnHtml(m);
   }
 }
 
@@ -2005,23 +2307,56 @@ document.addEventListener('DOMContentLoaded', async () => {
       state.modal.priceMode = el.dataset.mode;
       renderModalHost();
     } else if (action === 'price-unit' && state.modal?.type === 'price') {
-      state.modal.unit = el.dataset.unit;
+      const m = state.modal;
+      const nextUnit = el.dataset.unit;
+      const parsedQty = parseAmount(m.qtyStr);
+      const currentQty = parsedQty > 0 ? parsedQty : m.qty;
+      const converted = smartConvertQuantity(currentQty, m.unit, nextUnit);
+      m.unit = nextUnit;
+      m.qty = converted;
+      m.qtyStr = formatRawQty(converted);
+      if (isContinuousMeasureUnit(nextUnit)) {
+        m.pkgSizeStr = '';
+        m.pkgSize = 0;
+      }
+      renderModalHost();
+    } else if (action === 'sanity-convert-unit' && state.modal?.type === 'price') {
+      const m = state.modal;
+      const nextUnit = el.dataset.unit || 'g';
+      const parsedQty = parseAmount(m.qtyStr);
+      const currentQty = parsedQty > 0 ? parsedQty : m.qty;
+      const converted = smartConvertQuantity(currentQty, m.unit, nextUnit);
+      m.unit = nextUnit;
+      m.qty = converted;
+      m.qtyStr = formatRawQty(converted);
+      m.pkgSizeStr = '';
+      m.pkgSize = 0;
       renderModalHost();
     } else if (action === 'pkg-unit' && state.modal?.type === 'price') {
       state.modal.pkgUnit = el.dataset.unit;
       renderModalHost();
     } else if (action === 'qty-step' && state.modal?.type === 'price') {
+      const m = state.modal;
       const delta = Number(el.dataset.delta) || 0;
-      const step = ['kg', 'L'].includes(state.modal.unit) ? 0.5 : 1;
-      state.modal.qty = Math.max(0.1, roundMoney(state.modal.qty + delta * step));
+      const unitLow = String(m.unit || '').toLowerCase();
+      const step = ['kg', 'l', 'lt'].includes(unitLow) ? 0.1 : ['g', 'ml'].includes(unitLow) ? 50 : 1;
+      const minQty = ['kg', 'l', 'lt'].includes(unitLow) ? 0.05 : 1;
+      const parsed = parseAmount(m.qtyStr);
+      const base = parsed > 0 ? parsed : (delta > 0 ? 0 : minQty);
+      const next = Math.max(minQty, Math.round((base + delta * step) * 1000) / 1000);
+      m.qty = next;
+      m.qtyStr = formatRawQty(next);
       renderModalHost();
     } else if (action === 'save-price' && state.modal?.type === 'price') {
       const m = state.modal;
       const checkOpt = el.dataset.check === 'true';
+      const parsedQty = parseAmount(m.qtyStr);
+      const cleanQty = Math.max(0.001, parsedQty > 0 ? parsedQty : (Number(m.qty) > 0 ? Number(m.qty) : 1));
+      const isCont = isContinuousMeasureUnit(m.unit);
       const priceVal = roundMoney(parseAmount(m.priceStr));
-      const pkgVal = parseAmount(m.pkgSizeStr);
+      const pkgVal = isCont ? 0 : parseAmount(m.pkgSizeStr);
       const patch = {
-        quantity: m.qty,
+        quantity: cleanQty,
         unit: m.unit,
         unit_price: priceVal,
         price_mode: m.priceMode,
@@ -2043,12 +2378,38 @@ document.addEventListener('DOMContentLoaded', async () => {
     } else if (action === 'compare-from-item' && state.modal?.type === 'price') {
       const liveItem = state.items.find((i) => i.id === state.modal.itemId);
       const m = state.modal;
-      const pkgVal = parseAmount(m.pkgSizeStr);
+      const parsedQty = parseAmount(m.qtyStr);
+      const effectiveQty = parsedQty > 0 ? parsedQty : (Number(m.qty) > 0 ? Number(m.qty) : 1);
+      m.qty = effectiveQty;
+      const isCont = isContinuousMeasureUnit(m.unit);
+      const pkgVal = isCont ? 0 : parseAmount(m.pkgSizeStr);
+      const subtotal = computeItemSubtotal({
+        quantity: effectiveQty,
+        unit: m.unit,
+        unit_price: parseAmount(m.priceStr),
+        price_mode: m.priceMode,
+      });
+      let optPrice;
+      let optAmount;
+      let optUnit;
+      if (!isCont && pkgVal > 0) {
+        optPrice = m.priceMode === 'total' ? subtotal : parseAmount(m.priceStr);
+        optAmount = m.priceMode === 'total' ? pkgVal * effectiveQty : pkgVal;
+        optUnit = m.pkgUnit || 'g';
+      } else if (isCont) {
+        optPrice = subtotal;
+        optAmount = effectiveQty;
+        optUnit = m.unit;
+      } else {
+        optPrice = parseAmount(m.priceStr);
+        optAmount = 1;
+        optUnit = 'kg';
+      }
       openShelfComparator({
         label: liveItem?.name || 'Opção A',
-        price: parseAmount(m.priceStr),
-        amount: pkgVal > 0 ? pkgVal : m.qty,
-        unit: pkgVal > 0 ? m.pkgUnit : (['g', 'kg', 'ml', 'L', 'm', 'un'].includes(m.unit) ? m.unit : 'g'),
+        price: optPrice,
+        amount: optAmount,
+        unit: optUnit,
       }, true);
     } else if (action === 'cmp-dim' && state.modal?.type === 'compare') {
       state.modal.dimension = el.dataset.dim;
@@ -2078,30 +2439,29 @@ document.addEventListener('DOMContentLoaded', async () => {
       const winAmt = parseAmount(win.amount);
       if (m.fromItemCalc && m.returnPriceModal) {
         const ret = m.returnPriceModal;
+        ret.priceMode = 'per_unit';
+        ret.unit = 'un';
+        ret.qty = 1;
+        ret.qtyStr = '1';
         ret.priceStr = formatRawDecimal(winPrice);
-        if (['g', 'kg', 'ml', 'L'].includes(win.unit)) {
-          ret.pkgSizeStr = String(winAmt).replace('.', ',');
-          ret.pkgSize = winAmt;
-          ret.pkgUnit = win.unit;
-        } else {
-          ret.qty = Math.max(1, winAmt);
-          ret.unit = win.unit || 'un';
-        }
+        ret.pkgSize = winAmt > 0 ? winAmt : 0;
+        ret.pkgSizeStr = winAmt > 0 ? formatRawQty(winAmt) : '';
+        ret.pkgUnit = win.unit || 'un';
         state.modal = ret;
         renderModalHost();
       } else {
         const name = (document.getElementById('shop-cmp-name')?.value || '').trim() || `Produto (${win.amount}${win.unit})`;
-        const isWv = ['g', 'kg', 'ml', 'L'].includes(win.unit);
         state.modal = null;
         renderModalHost();
         await addItem({
           name,
           category: inferCategory(name),
-          quantity: isWv ? 1 : Math.max(1, winAmt),
-          unit: isWv ? 'un' : (win.unit || 'un'),
+          quantity: 1,
+          unit: 'un',
           unit_price: winPrice,
-          package_size: isWv ? winAmt : null,
-          package_unit: isWv ? win.unit : null,
+          price_mode: 'per_unit',
+          package_size: winAmt > 0 ? winAmt : null,
+          package_unit: winAmt > 0 ? (win.unit || 'un') : null,
         });
         state.tab = 'cart';
         renderShoppingApp();
@@ -2138,6 +2498,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.addEventListener('input', (e) => {
     if (e.target.classList?.contains('shop-quick-input')) {
       state.quickDraft = e.target.value;
+    } else if (e.target.id === 'shop-calc-qty-input' && state.modal?.type === 'price') {
+      state.modal.qtyStr = e.target.value;
+      updateLivePriceCalcReadout();
     } else if (e.target.id === 'shop-calc-price' && state.modal?.type === 'price') {
       state.modal.priceStr = e.target.value;
       updateLivePriceCalcReadout();
@@ -2152,21 +2515,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       const res = compareShelfOptions(state.modal.dimension, activeSlots);
       const resBox = document.getElementById('shop-cmp-result');
       if (resBox) {
-        if (res) {
-          resBox.innerHTML = `
-            <div style="background:var(--shop-green-soft); border:1px solid var(--shop-green); color:var(--shop-green); padding:10px 12px; border-radius:12px; font-weight:800; font-size:0.82rem; margin-bottom:8px;">
-              ${res.isTie
-                ? `Empate exato no preço por ${escapeHtml(res.baseUnitLabel)}!`
-                : `🏆 ${escapeHtml(activeSlots[res.winnerIndex].label)} compensa mais! Economize ${escapeHtml(formatCurrency(res.savingsPerBaseUnit))}/${escapeHtml(res.baseUnitLabel)} (${res.savingsPercent}%)`}
-            </div>
-            ${!state.modal.fromItemCalc ? `<input id="shop-cmp-name" class="shop-input" placeholder="Nome do produto (p/ adicionar à lista)" value="${escapeHtml(state.modal.productName || '')}" style="margin-bottom:8px;" />` : ''}
-            <button type="button" class="shop-btn primary" style="width:100%;" data-action="cmp-apply">
-              ${state.modal.fromItemCalc ? `Usar ${escapeHtml(activeSlots[res.winnerIndex].label)} neste item ✓` : '+ Adicionar vencedor à lista'}
-            </button>
-          `;
-        } else {
-          resBox.innerHTML = `<div style="font-size:0.78rem; color:var(--shop-muted); text-align:center;">Digite preço e quantidade em pelo menos 2 opções para ver qual compensa mais.</div>`;
-        }
+        resBox.innerHTML = renderCompareResultHtml(state.modal, activeSlots, res);
       }
     } else if (e.target.id === 'shop-cmp-name' && state.modal?.type === 'compare') {
       state.modal.productName = e.target.value;

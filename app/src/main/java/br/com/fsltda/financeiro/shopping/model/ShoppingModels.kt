@@ -176,6 +176,9 @@ data class ParsedQuickItem(
     val quantity: Double = 1.0,
     val unit: String = "un",
     val unitPrice: Double = 0.0,
+    val priceMode: PriceMode = PriceMode.PER_UNIT,
+    val packageSize: Double? = null,
+    val packageUnit: String? = null,
     val category: String = "Geral"
 )
 

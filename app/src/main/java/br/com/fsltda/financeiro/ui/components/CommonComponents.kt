@@ -384,54 +384,151 @@ fun AppTopHeader(
             }
         }
         if (onOpenShoppingClick != null) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Surface(
-                color = c.bgElevated,
-                border = BorderStroke(1.dp, c.border),
-                shape = RoundedCornerShape(12.dp),
+            Spacer(modifier = Modifier.height(10.dp))
+            AppModeSwitcher(
+                activeModule = AppModule.FINANCE,
+                shoppingPendingCount = shoppingPendingCount,
+                trackBg = c.bgElevated,
+                trackBorder = c.border,
+                financeAccent = c.primary,
+                financeSoft = c.primarySoft,
+                shoppingAccent = c.warning,
+                shoppingSoft = c.warningSoft,
+                shoppingOnAccent = if (c.isDark) Color(0xFF1A1103) else Color.White,
+                textMuted = c.textMuted,
+                onSelectFinance = {},
+                onSelectShopping = onOpenShoppingClick,
                 modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+enum class AppModule {
+    FINANCE,
+    SHOPPING
+}
+
+@Composable
+fun AppModeSwitcher(
+    activeModule: AppModule,
+    shoppingPendingCount: Int,
+    trackBg: Color,
+    trackBorder: Color,
+    financeAccent: Color,
+    financeSoft: Color,
+    shoppingAccent: Color,
+    shoppingSoft: Color,
+    shoppingOnAccent: Color,
+    textMuted: Color,
+    onSelectFinance: () -> Unit,
+    onSelectShopping: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .height(42.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(trackBg)
+            .border(1.dp, trackBorder, RoundedCornerShape(14.dp))
+            .padding(3.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            val isFinance = activeModule == AppModule.FINANCE
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(if (isFinance) financeSoft else Color.Transparent)
+                    .then(
+                        if (isFinance) {
+                            Modifier.border(1.dp, financeAccent.copy(alpha = 0.55f), RoundedCornerShape(11.dp))
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .clickable(enabled = !isFinance, onClick = onSelectFinance)
+                    .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.Center
             ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Surface(
-                        color = c.primarySoft,
-                        border = BorderStroke(1.dp, c.primary.copy(alpha = 0.5f)),
-                        shape = RoundedCornerShape(9.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Box(
-                            modifier = Modifier.padding(vertical = 6.dp, horizontal = 6.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "💵 Finanças",
-                                color = c.primary,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 12.sp,
-                                maxLines = 1
-                            )
+                    Icon(
+                        imageVector = Icons.Rounded.AccountBalanceWallet,
+                        contentDescription = null,
+                        tint = if (isFinance) financeAccent else textMuted,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "Finanças",
+                        color = if (isFinance) financeAccent else textMuted,
+                        fontWeight = if (isFinance) FontWeight.ExtraBold else FontWeight.SemiBold,
+                        fontSize = 12.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            val isShopping = activeModule == AppModule.SHOPPING
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(if (isShopping) shoppingSoft else Color.Transparent)
+                    .then(
+                        if (isShopping) {
+                            Modifier.border(1.dp, shoppingAccent.copy(alpha = 0.55f), RoundedCornerShape(11.dp))
+                        } else {
+                            Modifier
                         }
-                    }
-                    Surface(
-                        onClick = onOpenShoppingClick,
-                        color = Color.Transparent,
-                        shape = RoundedCornerShape(9.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        val badge = if (shoppingPendingCount > 0) " ($shoppingPendingCount)" else ""
+                    )
+                    .clickable(enabled = !isShopping, onClick = onSelectShopping)
+                    .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ShoppingCart,
+                        contentDescription = null,
+                        tint = if (isShopping) shoppingAccent else textMuted,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "Compras",
+                        color = if (isShopping) shoppingAccent else textMuted,
+                        fontWeight = if (isShopping) FontWeight.ExtraBold else FontWeight.SemiBold,
+                        fontSize = 12.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (shoppingPendingCount > 0) {
                         Box(
-                            modifier = Modifier.padding(vertical = 6.dp, horizontal = 6.dp),
+                            modifier = Modifier
+                                .height(18.dp)
+                                .defaultMinSize(minWidth = 18.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(shoppingAccent)
+                                .padding(horizontal = 5.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "🛒 Compras$badge",
-                                color = if (c.isDark) Color(0xFFFBBF24) else Color(0xFFB45309),
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
+                                text = if (shoppingPendingCount > 99) "99+" else shoppingPendingCount.toString(),
+                                color = shoppingOnAccent,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                lineHeight = 10.sp,
                                 maxLines = 1
                             )
                         }

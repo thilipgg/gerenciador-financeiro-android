@@ -44,7 +44,7 @@ import br.com.fsltda.financeiro.shopping.model.ShoppingItem
 import br.com.fsltda.financeiro.shopping.model.ShoppingList
 import java.util.Locale
 
-private enum class CalcTargetField { PRICE, PACKAGE }
+private enum class CalcTargetField { QTY, PRICE, PACKAGE }
 
 private fun formatRawDecimalForKeypad(value: Double): String {
     if (value <= 0.0) return ""
@@ -54,11 +54,11 @@ private fun formatRawDecimalForKeypad(value: Double): String {
 
 private fun formatRawQty(value: Double): String {
     val isWhole = kotlin.math.abs(value - kotlin.math.round(value)) < 0.001
-    return if (isWhole) value.toInt().toString()
+    return if (isWhole) kotlin.math.round(value).toInt().toString()
     else String.format(FinanceEngine.LOCALE_PT_BR, "%.3f", value).trimEnd('0').trimEnd(',')
 }
 
-private fun appendKeypadChar(current: String, char: String): String {
+private fun appendKeypadChar(current: String, char: String, maxDecimals: Int = 2): String {
     if (char == "BACK") {
         return if (current.isNotEmpty()) current.dropLast(1) else ""
     }
@@ -67,7 +67,7 @@ private fun appendKeypadChar(current: String, char: String): String {
         return if (current.isEmpty()) "0," else "$current,"
     }
     val commaIdx = current.indexOf(',')
-    if (commaIdx >= 0 && current.length - commaIdx - 1 >= 3) return current
+    if (commaIdx >= 0 && current.length - commaIdx - 1 >= maxDecimals) return current
     if (current == "0") return char
     if (current.length >= 9) return current
     return current + char
@@ -96,46 +96,74 @@ fun ItemPriceCalculatorSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var priceMode by remember(item.id) { mutableStateOf(PriceMode.fromStorage(item.priceMode)) }
-    var qty by remember(item.id) { mutableDoubleStateOf(item.quantity.coerceAtLeast(0.001)) }
     var unit by remember(item.id) { mutableStateOf(item.unit.ifBlank { "un" }) }
+    var qtyText by remember(item.id) { mutableStateOf(formatRawQty(item.quantity.coerceAtLeast(0.001))) }
     var priceText by remember(item.id) { mutableStateOf(formatRawDecimalForKeypad(item.unitPrice)) }
     var pkgSizeText by remember(item.id) {
-        mutableStateOf(item.packageSize?.let { formatRawQty(it) }.orEmpty())
+        mutableStateOf(
+            if (!ShoppingEngine.isContinuousMeasureUnit(item.unit)) {
+                item.packageSize?.let { formatRawQty(it) }.orEmpty()
+            } else ""
+        )
     }
-    var pkgUnit by remember(item.id) { mutableStateOf(item.packageUnit ?: "kg") }
+    var pkgUnit by remember(item.id) { mutableStateOf(item.packageUnit ?: "g") }
     var showPackageRow by remember(item.id) {
-        mutableStateOf(item.packageSize != null && item.packageSize > 0.0)
+        mutableStateOf(
+            !ShoppingEngine.isContinuousMeasureUnit(item.unit) &&
+                item.packageSize != null &&
+                item.packageSize > 0.0
+        )
     }
     var activeTarget by remember(item.id) { mutableStateOf(CalcTargetField.PRICE) }
+
+    fun switchUnit(nextUnit: String) {
+        val currentQty = FinanceEngine.parseAmount(qtyText).takeIf { it > 0.0 } ?: 1.0
+        val converted = ShoppingEngine.smartConvertQuantity(currentQty, unit, nextUnit)
+        unit = nextUnit
+        qtyText = formatRawQty(converted)
+        if (ShoppingEngine.isContinuousMeasureUnit(nextUnit)) {
+            showPackageRow = false
+            pkgSizeText = ""
+            if (activeTarget == CalcTargetField.PACKAGE) activeTarget = CalcTargetField.PRICE
+        }
+    }
 
     // Aplica vencedor retornado do Comparador Kg/L
     LaunchedEffect(pendingCompareApply) {
         val applied = pendingCompareApply ?: return@LaunchedEffect
+        priceMode = PriceMode.PER_UNIT
+        unit = "un"
+        qtyText = "1"
         priceText = formatRawDecimalForKeypad(applied.price)
-        val u = applied.unit.trim()
-        if (u in setOf("kg", "g", "L", "ml")) {
-            showPackageRow = true
-            pkgSizeText = formatRawQty(applied.amount)
-            pkgUnit = u
-        } else {
-            qty = applied.amount.coerceAtLeast(1.0)
-            unit = u.ifBlank { "un" }
-        }
+        showPackageRow = true
+        pkgSizeText = formatRawQty(applied.amount)
+        pkgUnit = applied.unit.ifBlank { "un" }
+        activeTarget = CalcTargetField.QTY
         onConsumeCompareApply()
     }
 
+    val parsedQtyRaw = FinanceEngine.parseAmount(qtyText)
+    val effectiveQty = parsedQtyRaw.coerceAtLeast(0.001)
     val parsedPrice = FinanceEngine.parseAmount(priceText)
     val parsedPkgSize = FinanceEngine.parseAmount(pkgSizeText)
+    val isContinuous = ShoppingEngine.isContinuousMeasureUnit(unit)
     val previewItem = item.copy(
-        quantity = qty,
+        quantity = effectiveQty,
         unit = unit,
         unitPrice = parsedPrice,
         priceMode = priceMode.storageValue,
-        packageSize = if (showPackageRow && parsedPkgSize > 0.0) parsedPkgSize else null,
-        packageUnit = if (showPackageRow && parsedPkgSize > 0.0) pkgUnit else null
+        packageSize = if (!isContinuous && showPackageRow && parsedPkgSize > 0.0) parsedPkgSize else null,
+        packageUnit = if (!isContinuous && showPackageRow && parsedPkgSize > 0.0) pkgUnit else null
     )
-    val subtotal = ShoppingEngine.computeItemSubtotal(previewItem)
-    val normalizedTag = ShoppingEngine.computeItemNormalizedTag(previewItem)
+    val subtotal = if (parsedQtyRaw <= 0.0 && priceMode == PriceMode.PER_UNIT) {
+        0.0
+    } else {
+        ShoppingEngine.computeItemSubtotal(previewItem)
+    }
+    val normalizedTag = if (subtotal > 0.0) ShoppingEngine.computeItemNormalizedTag(previewItem) else null
+    val showHighWeightHint = priceMode == PriceMode.PER_UNIT &&
+        unit.lowercase(Locale.ROOT) in setOf("kg", "l", "lt") &&
+        parsedQtyRaw >= 50.0
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -195,15 +223,17 @@ fun ItemPriceCalculatorSheet(
             // Atalho 1-toque do último preço pago
             val lastPrice = item.lastUnitPrice
             if (lastPrice != null && lastPrice > 0.0) {
-                Surface(
-                    onClick = { priceText = formatRawDecimalForKeypad(lastPrice) },
-                    color = c.accentSoft,
-                    border = BorderStroke(1.dp, c.accent.copy(alpha = 0.45f)),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(c.accentSoft)
+                        .border(1.dp, c.accent.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                        .clickable { priceText = formatRawDecimalForKeypad(lastPrice) }
+                        .padding(horizontal = 12.dp, vertical = 9.dp)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -218,47 +248,96 @@ fun ItemPriceCalculatorSheet(
                 }
             }
 
-            // Seletor de 3 modos: Unidade | Peso (kg/g) | Etiqueta Balança
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                val isWeightMode = priceMode == PriceMode.PER_UNIT && unit in setOf("kg", "g")
-                val isUnitMode = priceMode == PriceMode.PER_UNIT && !isWeightMode
-                val isTotalMode = priceMode == PriceMode.TOTAL
+            // Seletor de 3 modos: Unidade | Peso / Vol. | Etiqueta Balança
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(38.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(c.bgApp)
+                    .border(1.dp, c.border, RoundedCornerShape(12.dp))
+                    .padding(3.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    val isMeasureMode = priceMode == PriceMode.PER_UNIT && isContinuous
+                    val isUnitMode = priceMode == PriceMode.PER_UNIT && !isMeasureMode
+                    val isTotalMode = priceMode == PriceMode.TOTAL
 
-                listOf(
-                    Triple(isUnitMode, "Unidade") {
-                        priceMode = PriceMode.PER_UNIT
-                        if (unit in setOf("kg", "g")) unit = "un"
-                    },
-                    Triple(isWeightMode, "Peso (kg/g)") {
-                        priceMode = PriceMode.PER_UNIT
-                        if (unit !in setOf("kg", "g")) unit = "kg"
-                    },
-                    Triple(isTotalMode, "Etiqueta Balança") {
-                        priceMode = PriceMode.TOTAL
+                    listOf(
+                        Triple(isUnitMode, "Unidade") {
+                            priceMode = PriceMode.PER_UNIT
+                            if (isContinuous) switchUnit("un")
+                        },
+                        Triple(isMeasureMode, "Peso / Vol.") {
+                            priceMode = PriceMode.PER_UNIT
+                            if (!isContinuous) switchUnit("kg")
+                        },
+                        Triple(isTotalMode, "Etiqueta Balança") {
+                            priceMode = PriceMode.TOTAL
+                        }
+                    ).forEach { (selected, label, onSelect) ->
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(if (selected) c.accentSoft else Color.Transparent)
+                                .then(
+                                    if (selected) Modifier.border(1.dp, c.accent, RoundedCornerShape(9.dp))
+                                    else Modifier
+                                )
+                                .clickable(onClick = onSelect),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (selected) c.accent else c.textMuted,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.5.sp,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 4.dp)
+                            )
+                        }
                     }
-                ).forEach { (selected, label, onSelect) ->
-                    Surface(
-                        onClick = onSelect,
-                        color = if (selected) c.accentSoft else c.bgElevated,
-                        border = BorderStroke(1.dp, if (selected) c.accent else c.border),
-                        shape = RoundedCornerShape(11.dp),
-                        modifier = Modifier.weight(1f)
+                }
+            }
+
+            // Chips explícitos de unidade (sem ciclo oculto)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                listOf("un", "kg", "g", "L", "ml").forEach { u ->
+                    val selected = unit.equals(u, ignoreCase = true)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(32.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(if (selected) c.accentSoft else c.bgElevated)
+                            .border(1.dp, if (selected) c.accent else c.border, RoundedCornerShape(9.dp))
+                            .clickable { switchUnit(u) },
+                        contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = label,
+                            text = u,
                             color = if (selected) c.accent else c.textMuted,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.5.sp,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp)
+                            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                            fontSize = 12.sp,
+                            maxLines = 1
                         )
                     }
                 }
             }
 
-            // Linha principal: Stepper Qtd + Campo Preço + Subtotal ao vivo
+            // Linha principal: Stepper + Qtd Editável + Preço + Subtotal ao vivo
             Surface(
                 color = c.bgApp,
                 border = BorderStroke(1.dp, c.border),
@@ -270,207 +349,321 @@ fun ItemPriceCalculatorSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // Stepper de quantidade
-                    Surface(
-                        color = c.bgElevated,
-                        shape = RoundedCornerShape(11.dp),
-                        border = BorderStroke(1.dp, c.border)
+                    // Grupo Quantidade (tocar no valor foca o teclado numérico em QTD)
+                    val qtyFocused = activeTarget == CalcTargetField.QTY
+                    Row(
+                        modifier = Modifier
+                            .weight(1.05f)
+                            .height(50.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(c.bgElevated)
+                            .border(
+                                width = if (qtyFocused) 1.6.dp else 1.dp,
+                                color = if (qtyFocused) c.accent else c.border,
+                                shape = RoundedCornerShape(11.dp)
+                            ),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            val step = if (unit == "kg") 0.25 else if (unit == "g" || unit == "ml") 100.0 else 1.0
-                            IconButton(
-                                onClick = { qty = (qty - step).coerceAtLeast(if (unit == "kg") 0.1 else 1.0) },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(Icons.Rounded.Remove, contentDescription = "Diminuir", tint = c.textMuted, modifier = Modifier.size(16.dp))
-                            }
+                        val unitLow = unit.lowercase(Locale.ROOT)
+                        val step = when (unitLow) {
+                            "kg", "l", "lt" -> 0.1
+                            "g", "ml" -> 50.0
+                            else -> 1.0
+                        }
+                        val minQty = when (unitLow) {
+                            "kg", "l", "lt" -> 0.05
+                            else -> 1.0
+                        }
+                        Box(
+                            modifier = Modifier
+                                .width(28.dp)
+                                .fillMaxHeight()
+                                .clickable {
+                                    val base = parsedQtyRaw.takeIf { it > 0.0 } ?: minQty
+                                    val next = (base - step).coerceAtLeast(minQty)
+                                    qtyText = formatRawQty(next)
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Rounded.Remove, contentDescription = "Diminuir", tint = c.textMuted, modifier = Modifier.size(15.dp))
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clickable { activeTarget = CalcTargetField.QTY }
+                                .padding(horizontal = 2.dp, vertical = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
                             Text(
-                                text = ShoppingEngine.formatQuantity(qty, unit),
-                                color = c.textMain,
+                                text = "QTD (${unit})",
+                                color = if (qtyFocused) c.accent else c.textMuted,
+                                fontSize = 8.5.sp,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 12.5.sp,
-                                modifier = Modifier
-                                    .clickable {
-                                        unit = when (unit) {
-                                            "un" -> "kg"
-                                            "kg" -> "g"
-                                            "g" -> "L"
-                                            "L" -> "ml"
-                                            else -> "un"
-                                        }
-                                    }
-                                    .padding(horizontal = 4.dp)
+                                maxLines = 1
                             )
-                            IconButton(
-                                onClick = { qty += step },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(Icons.Rounded.Add, contentDescription = "Aumentar", tint = c.accent, modifier = Modifier.size(16.dp))
-                            }
+                            Text(
+                                text = if (qtyText.isBlank()) "0" else qtyText,
+                                color = if (qtyText.isBlank()) c.textMuted else c.textMain,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .width(28.dp)
+                                .fillMaxHeight()
+                                .clickable {
+                                    val base = parsedQtyRaw.takeIf { it > 0.0 } ?: 0.0
+                                    val next = (base + step).coerceAtLeast(minQty)
+                                    qtyText = formatRawQty(next)
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = "Aumentar", tint = c.accent, modifier = Modifier.size(15.dp))
                         }
                     }
 
                     // Campo de preço focado pelo teclado numérico
-                    Surface(
-                        onClick = { activeTarget = CalcTargetField.PRICE },
-                        color = c.bgElevated,
-                        border = BorderStroke(
-                            width = if (activeTarget == CalcTargetField.PRICE) 1.6.dp else 1.dp,
-                            color = if (activeTarget == CalcTargetField.PRICE) c.accent else c.border
-                        ),
-                        shape = RoundedCornerShape(11.dp),
-                        modifier = Modifier.weight(1f)
+                    val priceFocused = activeTarget == CalcTargetField.PRICE
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(50.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(c.bgElevated)
+                            .border(
+                                width = if (priceFocused) 1.6.dp else 1.dp,
+                                color = if (priceFocused) c.accent else c.border,
+                                shape = RoundedCornerShape(11.dp)
+                            )
+                            .clickable { activeTarget = CalcTargetField.PRICE }
+                            .padding(horizontal = 9.dp, vertical = 5.dp),
+                        verticalArrangement = Arrangement.Center
                     ) {
-                        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                            Text(
-                                text = if (priceMode == PriceMode.TOTAL) "TOTAL ETIQUETA" else "PREÇO / ${unit.uppercase()}",
-                                color = c.textMuted,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = if (priceText.isBlank()) "R$ 0,00" else "R$ $priceText",
-                                color = if (priceText.isBlank()) c.textMuted else c.textMain,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 15.sp,
-                                maxLines = 1
-                            )
+                        val priceLabel = if (priceMode == PriceMode.TOTAL) {
+                            "TOTAL ETIQUETA"
+                        } else {
+                            "PREÇO / ${ShoppingEngine.pricingUnitLabel(unit).uppercase()}"
                         }
+                        Text(
+                            text = priceLabel,
+                            color = if (priceFocused) c.accent else c.textMuted,
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = if (priceText.isBlank()) "R$ 0,00" else "R$ $priceText",
+                            color = if (priceText.isBlank()) c.textMuted else c.textMain,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 14.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
 
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text("SUBTOTAL", color = c.textMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        modifier = Modifier.widthIn(min = 72.dp)
+                    ) {
+                        Text("SUBTOTAL", color = c.textMuted, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
                         Text(
                             text = FinanceEngine.formatCurrency(subtotal),
                             color = c.accent,
                             fontWeight = FontWeight.ExtraBold,
-                            fontSize = 15.sp
+                            fontSize = 14.5.sp,
+                            maxLines = 1
                         )
                     }
                 }
             }
 
-            // Opção 1 integrada: Conteúdo da embalagem + Pílula ao vivo ≈ R$/kg ou /L + Botão Comparar
+            // Alerta de sanidade para peso/volume alto digitado ou reconhecido por voz em kg/L (ex.: 800 kg -> 800 g)
+            if (showHighWeightHint) {
+                val targetSmallUnit = if (unit.equals("kg", ignoreCase = true)) "g" else "ml"
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(c.accentSoft)
+                        .border(1.dp, c.accent.copy(alpha = 0.6f), RoundedCornerShape(11.dp))
+                        .clickable { switchUnit(targetSmallUnit) }
+                        .padding(horizontal = 11.dp, vertical = 8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = c.accent, modifier = Modifier.size(16.dp))
+                        Text(
+                            text = "${ShoppingEngine.formatQuantity(parsedQtyRaw, unit)} parece alto — toque para trocar para ${formatRawQty(parsedQtyRaw)} $targetSmallUnit",
+                            color = c.accent,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.5.sp,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
+            // Pílula ao vivo ≈ R$/kg ou /L + botão embalagem (quando un) + Comparar marca
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 if (normalizedTag != null) {
-                    Surface(
-                        color = c.financeGreenSoft,
-                        border = BorderStroke(1.dp, c.financeGreen.copy(alpha = 0.45f)),
-                        shape = RoundedCornerShape(999.dp)
+                    Box(
+                        modifier = Modifier
+                            .height(32.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(c.financeGreenSoft)
+                            .border(1.dp, c.financeGreen.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                            .padding(horizontal = 10.dp),
+                        contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = "≈ ${normalizedTag.formattedTag}",
                             color = c.financeGreen,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 11.5.sp,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            maxLines = 1
                         )
                     }
-                } else {
-                    Surface(
-                        onClick = {
-                            showPackageRow = !showPackageRow
-                            if (showPackageRow) activeTarget = CalcTargetField.PACKAGE
-                        },
-                        color = c.bgElevated,
-                        border = BorderStroke(1.dp, c.border),
-                        shape = RoundedCornerShape(999.dp)
+                }
+
+                if (!isContinuous) {
+                    Box(
+                        modifier = Modifier
+                            .height(32.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (showPackageRow) c.accentSoft else c.bgElevated)
+                            .border(1.dp, if (showPackageRow) c.accent else c.border, RoundedCornerShape(999.dp))
+                            .clickable {
+                                showPackageRow = !showPackageRow
+                                if (showPackageRow) activeTarget = CalcTargetField.PACKAGE
+                                else if (activeTarget == CalcTargetField.PACKAGE) activeTarget = CalcTargetField.PRICE
+                            }
+                            .padding(horizontal = 10.dp),
+                        contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = if (showPackageRow) "Ocultar peso/volume" else "+ Peso/L p/ média kg/L",
-                            color = c.textMuted,
+                            text = if (showPackageRow) "Ocultar emb." else if (normalizedTag != null) "Editar emb." else "+ Emb. kg/L",
+                            color = if (showPackageRow) c.accent else c.textMuted,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            maxLines = 1
                         )
                     }
                 }
 
                 Spacer(modifier = Modifier.weight(1f))
 
-                Surface(
-                    onClick = {
-                        val optAmount = when {
-                            showPackageRow && parsedPkgSize > 0.0 -> parsedPkgSize
-                            unit in setOf("kg", "g", "L", "ml") -> qty
-                            else -> 1.0
-                        }
-                        val optUnit = when {
-                            showPackageRow && parsedPkgSize > 0.0 -> pkgUnit
-                            unit in setOf("kg", "g", "L", "ml") -> unit
-                            else -> "kg"
-                        }
-                        onOpenCompareWithOption(
-                            ShelfCompareOption(
-                                label = item.name,
-                                price = if (priceMode == PriceMode.TOTAL) subtotal else parsedPrice,
-                                amount = optAmount,
-                                unit = optUnit
+                Box(
+                    modifier = Modifier
+                        .height(32.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(c.accentSoft)
+                        .border(1.dp, c.accent.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
+                        .clickable {
+                            val optPrice: Double
+                            val optAmount: Double
+                            val optUnit: String
+                            when {
+                                !isContinuous && showPackageRow && parsedPkgSize > 0.0 -> {
+                                    optPrice = if (priceMode == PriceMode.TOTAL) subtotal else parsedPrice
+                                    optAmount = if (priceMode == PriceMode.TOTAL) parsedPkgSize * effectiveQty else parsedPkgSize
+                                    optUnit = pkgUnit
+                                }
+                                isContinuous -> {
+                                    optPrice = subtotal
+                                    optAmount = effectiveQty
+                                    optUnit = unit
+                                }
+                                else -> {
+                                    optPrice = parsedPrice
+                                    optAmount = 1.0
+                                    optUnit = "kg"
+                                }
+                            }
+                            onOpenCompareWithOption(
+                                ShelfCompareOption(
+                                    label = item.name,
+                                    price = optPrice,
+                                    amount = optAmount,
+                                    unit = optUnit
+                                )
                             )
-                        )
-                    },
-                    color = c.accentSoft,
-                    border = BorderStroke(1.dp, c.accent.copy(alpha = 0.5f)),
-                    shape = RoundedCornerShape(999.dp)
+                        }
+                        .padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "⚖ Comparar marca",
                         color = c.accent,
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.5.sp,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        maxLines = 1
                     )
                 }
             }
 
-            if (showPackageRow) {
+            if (showPackageRow && !isContinuous) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    Surface(
-                        onClick = { activeTarget = CalcTargetField.PACKAGE },
-                        color = c.bgElevated,
-                        border = BorderStroke(
-                            width = if (activeTarget == CalcTargetField.PACKAGE) 1.5.dp else 1.dp,
-                            color = if (activeTarget == CalcTargetField.PACKAGE) c.accent else c.border
-                        ),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Embalagem:", color = c.textMuted, fontSize = 11.sp)
-                            Text(
-                                text = if (pkgSizeText.isBlank()) "Ex: 500" else pkgSizeText,
-                                color = if (pkgSizeText.isBlank()) c.textMuted else c.textMain,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp
+                    val pkgFocused = activeTarget == CalcTargetField.PACKAGE
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(c.bgElevated)
+                            .border(
+                                width = if (pkgFocused) 1.5.dp else 1.dp,
+                                color = if (pkgFocused) c.accent else c.border,
+                                shape = RoundedCornerShape(10.dp)
                             )
-                        }
+                            .clickable { activeTarget = CalcTargetField.PACKAGE }
+                            .padding(horizontal = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Embalagem:", color = if (pkgFocused) c.accent else c.textMuted, fontSize = 11.sp, maxLines = 1)
+                        Text(
+                            text = if (pkgSizeText.isBlank()) "Ex: 500" else pkgSizeText,
+                            color = if (pkgSizeText.isBlank()) c.textMuted else c.textMain,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            maxLines = 1
+                        )
                     }
                     listOf("g", "kg", "ml", "L", "un").forEach { u ->
                         val sel = pkgUnit == u
-                        Surface(
-                            onClick = { pkgUnit = u },
-                            color = if (sel) c.accentSoft else c.bgElevated,
-                            border = BorderStroke(1.dp, if (sel) c.accent else c.border),
-                            shape = RoundedCornerShape(9.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(width = 32.dp, height = 34.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(if (sel) c.accentSoft else c.bgElevated)
+                                .border(1.dp, if (sel) c.accent else c.border, RoundedCornerShape(9.dp))
+                                .clickable { pkgUnit = u },
+                            contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = u,
                                 color = if (sel) c.accent else c.textMuted,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 11.sp,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp)
+                                maxLines = 1
                             )
                         }
                     }
@@ -491,37 +684,42 @@ fun ItemPriceCalculatorSheet(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         row.forEach { key ->
-                            Surface(
-                                onClick = {
-                                    if (activeTarget == CalcTargetField.PRICE) {
-                                        priceText = appendKeypadChar(priceText, key)
-                                    } else {
-                                        pkgSizeText = appendKeypadChar(pkgSizeText, key)
-                                    }
-                                },
-                                color = c.bgElevated,
-                                border = BorderStroke(1.dp, c.border),
-                                shape = RoundedCornerShape(11.dp),
+                            Box(
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(44.dp)
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .background(c.bgElevated)
+                                    .border(1.dp, c.border, RoundedCornerShape(11.dp))
+                                    .clickable {
+                                        when (activeTarget) {
+                                            CalcTargetField.QTY -> {
+                                                qtyText = appendKeypadChar(qtyText, key, maxDecimals = 3)
+                                            }
+                                            CalcTargetField.PRICE -> {
+                                                priceText = appendKeypadChar(priceText, key, maxDecimals = 2)
+                                            }
+                                            CalcTargetField.PACKAGE -> {
+                                                pkgSizeText = appendKeypadChar(pkgSizeText, key, maxDecimals = 3)
+                                            }
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    if (key == "BACK") {
-                                        Icon(
-                                            Icons.AutoMirrored.Rounded.Backspace,
-                                            contentDescription = "Apagar",
-                                            tint = c.textMuted,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    } else {
-                                        Text(
-                                            text = key,
-                                            color = c.textMain,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 17.sp
-                                        )
-                                    }
+                                if (key == "BACK") {
+                                    Icon(
+                                        Icons.AutoMirrored.Rounded.Backspace,
+                                        contentDescription = "Apagar",
+                                        tint = c.textMuted,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                } else {
+                                    Text(
+                                        text = key,
+                                        color = c.textMain,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 17.sp
+                                    )
                                 }
                             }
                         }
@@ -533,12 +731,12 @@ fun ItemPriceCalculatorSheet(
             Button(
                 onClick = {
                     onSavePriceAndQty(
-                        qty,
+                        effectiveQty,
                         unit,
                         parsedPrice,
                         priceMode,
-                        if (showPackageRow && parsedPkgSize > 0.0) parsedPkgSize else null,
-                        if (showPackageRow && parsedPkgSize > 0.0) pkgUnit else null,
+                        if (!isContinuous && showPackageRow && parsedPkgSize > 0.0) parsedPkgSize else null,
+                        if (!isContinuous && showPackageRow && parsedPkgSize > 0.0) pkgUnit else null,
                         true
                     )
                 },
@@ -558,12 +756,12 @@ fun ItemPriceCalculatorSheet(
             TextButton(
                 onClick = {
                     onSavePriceAndQty(
-                        qty,
+                        effectiveQty,
                         unit,
                         parsedPrice,
                         priceMode,
-                        if (showPackageRow && parsedPkgSize > 0.0) parsedPkgSize else null,
-                        if (showPackageRow && parsedPkgSize > 0.0) pkgUnit else null,
+                        if (!isContinuous && showPackageRow && parsedPkgSize > 0.0) parsedPkgSize else null,
+                        if (!isContinuous && showPackageRow && parsedPkgSize > 0.0) pkgUnit else null,
                         null
                     )
                 },
@@ -719,32 +917,54 @@ fun ShelfUnitComparatorDialog(
                 }
 
                 // Seletor de Grandeza
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    CompareDimension.entries.forEach { dim ->
-                        val sel = dimension == dim
-                        Surface(
-                            onClick = {
-                                dimension = dim
-                                val defUnit = when (dim) {
-                                    CompareDimension.WEIGHT -> "g"
-                                    CompareDimension.VOLUME -> "ml"
-                                    CompareDimension.UNIT_COUNT -> "un"
-                                }
-                                slots = slots.map { it.copy(unit = defUnit) }
-                            },
-                            color = if (sel) c.accentSoft else c.bgElevated,
-                            border = BorderStroke(1.dp, if (sel) c.accent else c.border),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(
-                                text = dim.label,
-                                color = if (sel) c.accent else c.textMuted,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 11.sp,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp)
-                            )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(36.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(c.bgApp)
+                        .border(1.dp, c.border, RoundedCornerShape(11.dp))
+                        .padding(3.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        CompareDimension.entries.forEach { dim ->
+                            val sel = dimension == dim
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (sel) c.accentSoft else Color.Transparent)
+                                    .then(
+                                        if (sel) Modifier.border(1.dp, c.accent, RoundedCornerShape(8.dp))
+                                        else Modifier
+                                    )
+                                    .clickable {
+                                        dimension = dim
+                                        val defUnit = when (dim) {
+                                            CompareDimension.WEIGHT -> "g"
+                                            CompareDimension.VOLUME -> "ml"
+                                            CompareDimension.UNIT_COUNT -> "un"
+                                        }
+                                        slots = slots.map { it.copy(unit = defUnit) }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = dim.label,
+                                    color = if (sel) c.accent else c.textMuted,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 4.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -764,22 +984,26 @@ fun ShelfUnitComparatorDialog(
                         fontWeight = FontWeight.Bold
                     )
                     presetChips.forEach { (amt, u) ->
-                        Surface(
-                            onClick = {
-                                slots = slots.mapIndexed { idx, s ->
-                                    if (idx == focusedSlotIndex) s.copy(amountText = amt, unit = u) else s
+                        Box(
+                            modifier = Modifier
+                                .height(28.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(c.bgElevated)
+                                .border(1.dp, c.border, RoundedCornerShape(999.dp))
+                                .clickable {
+                                    slots = slots.mapIndexed { idx, s ->
+                                        if (idx == focusedSlotIndex) s.copy(amountText = amt, unit = u) else s
+                                    }
                                 }
-                            },
-                            color = c.bgElevated,
-                            border = BorderStroke(1.dp, c.border),
-                            shape = RoundedCornerShape(999.dp)
+                                .padding(horizontal = 10.dp),
+                            contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = "$amt$u",
                                 color = c.textMain,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                maxLines = 1
                             )
                         }
                     }
@@ -865,24 +1089,24 @@ fun ShelfUnitComparatorDialog(
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     unitChoices.forEach { u ->
                                         val sel = slot.unit == u
-                                        Surface(
-                                            onClick = {
-                                                focusedSlotIndex = idx
-                                                slots = slots.mapIndexed { i, s -> if (i == idx) s.copy(unit = u) else s }
-                                            },
-                                            color = if (sel) c.accentSoft else c.bgCard,
-                                            border = BorderStroke(1.dp, if (sel) c.accent else c.border),
-                                            shape = RoundedCornerShape(8.dp)
+                                        Box(
+                                            modifier = Modifier
+                                                .size(width = 42.dp, height = 26.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(if (sel) c.accentSoft else c.bgCard)
+                                                .border(1.dp, if (sel) c.accent else c.border, RoundedCornerShape(8.dp))
+                                                .clickable {
+                                                    focusedSlotIndex = idx
+                                                    slots = slots.mapIndexed { i, s -> if (i == idx) s.copy(unit = u) else s }
+                                                },
+                                            contentAlignment = Alignment.Center
                                         ) {
                                             Text(
                                                 text = u,
                                                 color = if (sel) c.accent else c.textMuted,
                                                 fontWeight = FontWeight.Bold,
                                                 fontSize = 11.sp,
-                                                textAlign = TextAlign.Center,
-                                                modifier = Modifier
-                                                    .width(42.dp)
-                                                    .padding(vertical = 4.dp)
+                                                maxLines = 1
                                             )
                                         }
                                     }
@@ -909,7 +1133,16 @@ fun ShelfUnitComparatorDialog(
                 }
 
                 // Placar vencedor ao vivo
-                if (compareResult != null) {
+                val hasMixedUnits = dimension == CompareDimension.UNIT_COUNT &&
+                    activeSlots.map { it.unit.lowercase(Locale.ROOT) }.distinct().size > 1
+                if (hasMixedUnits) {
+                    Text(
+                        text = "Use a mesma unidade (só un ou só m) nas opções para comparar.",
+                        color = c.accent,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                } else if (compareResult != null) {
                     val winnerOpt = compareResult.options.firstOrNull { it.index == compareResult.winnerIndex }
                     Surface(
                         color = c.successSoft,
@@ -1085,7 +1318,7 @@ fun ShareAndJoinDialog(
                                 letterSpacing = 2.sp
                             )
                             Text(
-                                text = "Envie este código para sua esposa entrar com a conta dela no iPhone 16 ou Android.",
+                                text = "Envie este código para seu parceiro(a) entrar com a conta dele(a) no iPhone / Web ou Android.",
                                 color = c.textMuted,
                                 fontSize = 11.5.sp,
                                 textAlign = TextAlign.Center
@@ -1102,7 +1335,7 @@ fun ShareAndJoinDialog(
                                 }
                                 Button(
                                     onClick = {
-                                        val msg = "Entre na nossa lista \"${activeList.title}\" no F.S. Compras com o código: ${activeList.shareCode}\n\nNo iPhone, abra: https://thilipgg.github.io/gerenciador-financeiro-android/"
+                                        val msg = "Entre na nossa lista \"${activeList.title}\" no F.S. Compras com o código: ${activeList.shareCode}\n\nNo iPhone / Web, abra: https://thilipgg.github.io/gerenciador-financeiro-android/"
                                         val send = Intent(Intent.ACTION_SEND).apply {
                                             type = "text/plain"
                                             putExtra(Intent.EXTRA_TEXT, msg)
@@ -1182,18 +1415,22 @@ fun ItemDetailsEditorDialog(
                 ) {
                     ShoppingEngine.AISLE_CATEGORIES.forEach { cat ->
                         val sel = category == cat
-                        Surface(
-                            onClick = { category = cat },
-                            color = if (sel) c.accentSoft else c.bgElevated,
-                            border = BorderStroke(1.dp, if (sel) c.accent else c.border),
-                            shape = RoundedCornerShape(999.dp)
+                        Box(
+                            modifier = Modifier
+                                .height(32.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (sel) c.accentSoft else c.bgElevated)
+                                .border(1.dp, if (sel) c.accent else c.border, RoundedCornerShape(999.dp))
+                                .clickable { category = cat }
+                                .padding(horizontal = 10.dp),
+                            contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = "${ShoppingEngine.aisleEmoji(cat)} $cat",
                                 color = if (sel) c.accent else c.textMuted,
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                maxLines = 1
                             )
                         }
                     }
