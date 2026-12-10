@@ -49,6 +49,13 @@
                 android:resource="@xml/shortcuts" />
         </activity>
 
+        <activity
+            android:name=".shopping.ShoppingActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.GerenciadorFinanceiro" />
+
         <!-- Ações rápidas da notificação ("Marcar como Pago" e alarme diário) -->
         <receiver
             android:name=".util.NotificationActionReceiver"

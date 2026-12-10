@@ -224,7 +224,9 @@ fun AppTopHeader(
     onAvatarClick: () -> Unit,
     onPrivacyToggle: () -> Unit,
     onNotificationsClick: () -> Unit,
-    onSettingsClick: () -> Unit
+    onSettingsClick: () -> Unit,
+    onOpenShoppingClick: (() -> Unit)? = null,
+    shoppingPendingCount: Int = 0
 ) {
     val c = FsTheme.colors
     Column(
@@ -377,6 +379,62 @@ fun AppTopHeader(
                                 .background(c.primary)
                                 .border(1.dp, c.bgApp, CircleShape)
                         )
+                    }
+                }
+            }
+        }
+        if (onOpenShoppingClick != null) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Surface(
+                color = c.bgElevated,
+                border = BorderStroke(1.dp, c.border),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Surface(
+                        color = c.primarySoft,
+                        border = BorderStroke(1.dp, c.primary.copy(alpha = 0.5f)),
+                        shape = RoundedCornerShape(9.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(vertical = 6.dp, horizontal = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "💵 Finanças",
+                                color = c.primary,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 12.sp,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    Surface(
+                        onClick = onOpenShoppingClick,
+                        color = Color.Transparent,
+                        shape = RoundedCornerShape(9.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        val badge = if (shoppingPendingCount > 0) " ($shoppingPendingCount)" else ""
+                        Box(
+                            modifier = Modifier.padding(vertical = 6.dp, horizontal = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "🛒 Compras$badge",
+                                color = if (c.isDark) Color(0xFFFBBF24) else Color(0xFFB45309),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }

@@ -1,6 +1,6 @@
 {
-  "versionCode": 12,
-  "versionName": "2.3.2",
+  "versionCode": 13,
+  "versionName": "2.4.0",
   "apkUrl": "https://github.com/thilipgg/gerenciador-financeiro-android/raw/main/apk/FS-LTDA-Gestor-Financeiro.apk",
-  "notes": "• Correção das bordas neon nos 4 widgets para One UI 7 / Android 12+ (raio nativo do sistema + borda recuada sem corte nos cantos)\n• Novo formato cápsula dedicado para a Barra Compacta Pocket (4×1)\n• Botão de privacidade (olhinho) circular, sparkline alinhado à esquerda, mais folga nas pílulas de valores e ritmo vertical otimizado no Radar de Vencimentos"
+  "notes": "• Novo módulo F.S. Compras (Super-App Dual): alternador Finanças | Compras com lista compartilhada em tempo real entre Android, Tablet e iPhone 16 e contas financeiras separadas\n• Calculadora e Comparador de Preço por Kg / Litro / Unidade: cálculo automático ≈ R$/kg dentro de cada item + botão rápido ⚖ Kg/L no topo (até 3 marcas/tamanhos)\n• Modo Mercado 1 mão no celular (tela acesa, adição rápida por texto ou voz, trava Pegando, contabilidade interna) e layout responsivo em 2 colunas para Tablet\n• Opção Criar Conta na tela de login para novos usuários\n• Requer rodar 1 vez o arquivo supabase/shopping_schema.sql no Supabase SQL Editor"
 }

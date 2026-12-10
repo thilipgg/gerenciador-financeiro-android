@@ -35,4 +35,15 @@
             android:targetPackage="br.com.fsltda.financeiro"
             android:targetClass="br.com.fsltda.financeiro.MainActivity" />
     </shortcut>
+    <shortcut
+        android:shortcutId="shopping_list"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_shopping_short"
+        android:shortcutLongLabel="@string/shortcut_shopping_long">
+        <intent
+            android:action="br.com.fsltda.financeiro.ACTION_SHORTCUT_SHOPPING"
+            android:targetPackage="br.com.fsltda.financeiro"
+            android:targetClass="br.com.fsltda.financeiro.shopping.ShoppingActivity" />
+    </shortcut>
 </shortcuts>

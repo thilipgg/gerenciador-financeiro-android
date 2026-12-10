@@ -21,6 +21,7 @@ import {
     replicarTransacoesParaProximoMes,
     saveAccounts,
     setDemoMode,
+    signUpComEmail,
     supabase,
     updateGoalContribution,
     updateNote,
@@ -284,22 +285,55 @@ window.addEventListener('month-changed', async (e) => {
 document.addEventListener('DOMContentLoaded', () => {
     const loginForm = document.getElementById('login-form');
     const btnVisitante = document.getElementById('btn-login-visitante');
+    const btnModeLogin = document.getElementById('auth-mode-login');
+    const btnModeSignUp = document.getElementById('auth-mode-signup');
+    const nameGroup = document.getElementById('user-name-group');
+    const submitBtn = document.getElementById('btn-login-real');
+    let isSignUpMode = false;
 
-    // ---- Login Real ----
+    const setAuthMode = (signUp) => {
+        isSignUpMode = Boolean(signUp);
+        btnModeLogin?.classList.toggle('active', !isSignUpMode);
+        btnModeSignUp?.classList.toggle('active', isSignUpMode);
+        if (nameGroup) nameGroup.style.display = isSignUpMode ? 'flex' : 'none';
+        if (submitBtn) {
+            submitBtn.innerHTML = isSignUpMode
+                ? 'Criar Conta <i class="ri-user-add-line" style="margin-left: 5px"></i>'
+                : 'Entrar <i class="ri-arrow-right-line" style="margin-left: 5px"></i>';
+        }
+    };
+
+    btnModeLogin?.addEventListener('click', () => setAuthMode(false));
+    btnModeSignUp?.addEventListener('click', () => setAuthMode(true));
+
+    // ---- Login Real / Criação de Conta ----
     loginForm?.addEventListener('submit', async (e) => {
         e.preventDefault();
         const email = document.getElementById('user-email')?.value.trim();
         const password = document.getElementById('user-pass')?.value;
+        const fullName = document.getElementById('user-fullname')?.value.trim() || '';
 
         if (!email || !password) {
             showToast('Por favor, preencha e-mail e senha.', 'error');
+            return;
+        }
+        if (isSignUpMode && password.length < 6) {
+            showToast('A senha precisa ter pelo menos 6 caracteres.', 'error');
             return;
         }
 
         const btn = document.getElementById('btn-login-real');
         await withSubmitLock(btn, async () => {
             try {
-                await loginComEmail(email, password);
+                if (isSignUpMode) {
+                    const res = await signUpComEmail(email, password, fullName);
+                    if (!res?.session) {
+                        showToast('Conta criada! Verifique seu e-mail para confirmar ou faça login.', 'success');
+                        setAuthMode(false);
+                    }
+                } else {
+                    await loginComEmail(email, password);
+                }
             } catch (err) {
                 console.error(err);
                 const message = String(err?.message || '').toLowerCase();
@@ -307,11 +341,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 showToast(
                     isNetworkError
                         ? 'Não foi possível conectar ao Supabase. Verifique sua internet ou bloqueadores de conteúdo.'
-                        : 'E-mail ou senha incorretos.',
+                        : (isSignUpMode ? (err?.message || 'Não foi possível criar a conta.') : 'E-mail ou senha incorretos.'),
                     'error'
                 );
             }
-        }, 'Entrando...');
+        }, isSignUpMode ? 'Criando conta...' : 'Entrando...');
     });
 
     // ---- Modo Visitante (100% funcional localmente!) ----
@@ -325,6 +359,7 @@ document.addEventListener('DOMContentLoaded', () => {
         showDashboardScreen(currentAppUser, true);
         applySavedAvatar(currentAppUser);
         await loadDashboardData();
+        window.dispatchEvent(new CustomEvent('fs-auth-state', { detail: { user: currentAppUser, isDemo: true } }));
         showToast('Modo Visitante ativado com dados locais.', 'success');
     });
 
@@ -1330,7 +1365,9 @@ supabase.auth.onAuthStateChange((event, session) => {
         showDashboardScreen(session.user, false);
         applySavedAvatar(session.user);
         loadDashboardData();
+        window.dispatchEvent(new CustomEvent('fs-auth-state', { detail: { user: session.user, isDemo: false } }));
     } else {
+        window.dispatchEvent(new CustomEvent('fs-auth-state', { detail: { user: null, isDemo: false } }));
         showLoginScreen();
     }
 });

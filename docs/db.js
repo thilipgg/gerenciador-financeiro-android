@@ -242,6 +242,18 @@ export async function loginComEmail(email, password) {
     return data;
 }
 
+export async function signUpComEmail(email, password, fullName = '') {
+    setDemoMode(false);
+    const cleanName = String(fullName || '').trim();
+    const { data, error } = await supabase.auth.signUp({
+        email,
+        password,
+        options: cleanName ? { data: { full_name: cleanName } } : undefined,
+    });
+    if (error) throw error;
+    return data;
+}
+
 export async function logout() {
     if (isDemoMode()) {
         setDemoMode(false);

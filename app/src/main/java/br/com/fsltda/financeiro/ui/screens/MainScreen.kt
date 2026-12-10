@@ -98,6 +98,7 @@ fun MainAppRoot(viewModel: MainViewModel) {
                     LoginScreen(
                         isSubmitting = state.isSubmitting,
                         onLogin = viewModel::loginWithEmail,
+                        onSignUp = viewModel::signUpWithEmail,
                         onVisitorLogin = viewModel::enterVisitorMode
                     )
                 }
@@ -341,6 +342,33 @@ private fun AuthenticatedDashboardShell(
             containerColor = Color.Transparent,
             topBar = {
                 Column {
+                    val shoppingCtx = androidx.compose.ui.platform.LocalContext.current
+                    val shoppingLifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+                    var shoppingPendingCount by remember {
+                        mutableIntStateOf(
+                            br.com.fsltda.financeiro.shopping.data.ShoppingRepository(shoppingCtx).let { repo ->
+                                val snap = repo.readCache()
+                                val activeId = repo.getLastActiveListId()?.takeIf { id -> snap.lists.any { it.id == id } }
+                                    ?: snap.lists.firstOrNull { it.status == "active" }?.id
+                                activeId?.let { id -> snap.itemsByList[id].orEmpty().count { !it.checked } } ?: 0
+                            }
+                        )
+                    }
+                    DisposableEffect(shoppingLifecycleOwner) {
+                        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                                val repo = br.com.fsltda.financeiro.shopping.data.ShoppingRepository(shoppingCtx)
+                                val snap = repo.readCache()
+                                val activeId = repo.getLastActiveListId()?.takeIf { id -> snap.lists.any { it.id == id } }
+                                    ?: snap.lists.firstOrNull { it.status == "active" }?.id
+                                shoppingPendingCount = activeId?.let { id ->
+                                    snap.itemsByList[id].orEmpty().count { !it.checked }
+                                } ?: 0
+                            }
+                        }
+                        shoppingLifecycleOwner.lifecycle.addObserver(observer)
+                        onDispose { shoppingLifecycleOwner.lifecycle.removeObserver(observer) }
+                    }
                     AppTopHeader(
                         user = state.user!!,
                         isDemoMode = state.isDemoMode,
@@ -352,7 +380,13 @@ private fun AuthenticatedDashboardShell(
                         onAvatarClick = { showAvatarDialog = true },
                         onPrivacyToggle = viewModel::togglePrivacyMode,
                         onNotificationsClick = { showNotificationCenter = true },
-                        onSettingsClick = { showSettingsOverlay = true }
+                        onSettingsClick = { showSettingsOverlay = true },
+                        onOpenShoppingClick = {
+                            shoppingCtx.startActivity(
+                                br.com.fsltda.financeiro.shopping.ShoppingActivity.createIntent(shoppingCtx)
+                            )
+                        },
+                        shoppingPendingCount = shoppingPendingCount
                     )
                     if (state.isLoading) {
                         LinearProgressIndicator(

@@ -28,40 +28,35 @@ class ApiException(message: String, val statusCode: Int = 0) : IOException(messa
 
 class FinanceRepository(context: Context) {
 
-    private val prefs: SharedPreferences =
-        context.applicationContext.getSharedPreferences("fs_ltda_prefs", Context.MODE_PRIVATE)
+    private val appContext: Context = context.applicationContext
 
-    private val json = Json {
-        ignoreUnknownKeys = true
-        isLenient = true
-        encodeDefaults = true
-        explicitNulls = false
-    }
+    private val prefs: SharedPreferences = SupabaseSessionClient.prefs(appContext)
 
-    private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+    private val json: Json
+        get() = SupabaseSessionClient.json
 
-    // HTTP/1.1 evita falhas de stream HTTP/2 em proxies/redes móveis com PostgREST
-    private val httpClient: OkHttpClient = OkHttpClient.Builder()
-        .protocols(listOf(Protocol.HTTP_1_1))
-        .retryOnConnectionFailure(true)
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
-        .writeTimeout(25, TimeUnit.SECONDS)
-        .build()
+    private val jsonMediaType
+        get() = SupabaseSessionClient.jsonMediaType
 
-    private val baseUrl: String = BuildConfig.SUPABASE_URL.trimEnd('/')
-    private val anonKey: String = BuildConfig.SUPABASE_ANON_KEY
+    private val httpClient: OkHttpClient
+        get() = SupabaseSessionClient.httpClient
 
-    private val authMutex = Mutex()
+    private val baseUrl: String
+        get() = SupabaseSessionClient.baseUrl
+
+    private val anonKey: String
+        get() = SupabaseSessionClient.anonKey
+
     private val demoMutex = Mutex()
 
-    @Volatile
-    var isDemoMode: Boolean = prefs.getBoolean(KEY_DEMO_MODE, false)
-        private set
+    var isDemoMode: Boolean
+        get() = SupabaseSessionClient.isDemoMode(appContext)
+        private set(value) {
+            SupabaseSessionClient.setDemoModeEnabled(appContext, value)
+        }
 
     fun setDemoModeEnabled(enabled: Boolean) {
-        isDemoMode = enabled
-        prefs.edit().putBoolean(KEY_DEMO_MODE, enabled).apply()
+        SupabaseSessionClient.setDemoModeEnabled(appContext, enabled)
     }
 
     // =========================================================
@@ -328,46 +323,20 @@ class FinanceRepository(context: Context) {
     }
 
     // =========================================================
-    // AUTENTICAÇÃO SUPABASE
+    // AUTENTICAÇÃO SUPABASE (Delegada ao SupabaseSessionClient)
     // =========================================================
 
-    private fun readStoredSession(): AuthSession? {
-        val raw = prefs.getString(KEY_AUTH_SESSION, null) ?: return null
-        return runCatching { json.decodeFromString<AuthSession>(raw) }.getOrNull()
-    }
+    private fun readStoredSession(): AuthSession? =
+        SupabaseSessionClient.readStoredSession(appContext)
 
-    private fun saveSession(session: AuthSession?) {
-        if (session == null) {
-            prefs.edit().remove(KEY_AUTH_SESSION).apply()
-        } else {
-            prefs.edit().putString(KEY_AUTH_SESSION, json.encodeToString(session)).apply()
-        }
-    }
+    private fun saveSession(session: AuthSession?) =
+        SupabaseSessionClient.saveSession(appContext, session)
 
-    suspend fun loginWithEmail(email: String, password: String): AppUser = withContext(Dispatchers.IO) {
-        setDemoModeEnabled(false)
-        val bodyJson = buildJsonObject {
-            put("email", email.trim())
-            put("password", password)
-        }.toString()
+    suspend fun loginWithEmail(email: String, password: String): AppUser =
+        SupabaseSessionClient.loginWithEmail(appContext, email, password)
 
-        val req = Request.Builder()
-            .url("$baseUrl/auth/v1/token?grant_type=password")
-            .addHeader("apikey", anonKey)
-            .addHeader("Content-Type", "application/json")
-            .post(bodyJson.toRequestBody(jsonMediaType))
-            .build()
-
-        httpClient.newCall(req).execute().use { resp ->
-            val respBody = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) {
-                throw ApiException(parseSupabaseError(respBody, "E-mail ou senha incorretos."), resp.code)
-            }
-            val session = json.decodeFromString<AuthSession>(respBody)
-            saveSession(session)
-            session.user
-        }
-    }
+    suspend fun signUpWithEmail(fullName: String, email: String, password: String): SignUpOutcome =
+        SupabaseSessionClient.signUpWithEmail(appContext, fullName, email, password)
 
     fun enterDemoMode(): AppUser {
         setDemoModeEnabled(true)
@@ -392,118 +361,25 @@ class FinanceRepository(context: Context) {
         session.user
     }
 
-    suspend fun logout() = withContext(Dispatchers.IO) {
-        if (isDemoMode) {
-            setDemoModeEnabled(false)
-            return@withContext
-        }
-        val session = readStoredSession()
-        saveSession(null)
-        if (session != null) {
-            runCatching {
-                val req = Request.Builder()
-                    .url("$baseUrl/auth/v1/logout")
-                    .addHeader("apikey", anonKey)
-                    .addHeader("Authorization", "Bearer ${session.accessToken}")
-                    .post("{}".toRequestBody(jsonMediaType))
-                    .build()
-                httpClient.newCall(req).execute().close()
-            }
-        }
-    }
+    suspend fun logout() = SupabaseSessionClient.logout(appContext)
 
     private suspend fun getValidSessionOrNull(forceRefresh: Boolean = false): AuthSession? =
-        authMutex.withLock {
-            val current = readStoredSession() ?: return@withLock null
-            val nowSec = Instant.now().epochSecond
-            val needsRefresh = forceRefresh ||
-                (current.expiresAt != null && nowSec >= current.expiresAt - 90)
+        SupabaseSessionClient.getValidSessionOrNull(appContext, forceRefresh)
 
-            if (!needsRefresh || current.refreshToken.isBlank()) {
-                return@withLock current
-            }
-
-            runCatching {
-                val payload = buildJsonObject {
-                    put("refresh_token", current.refreshToken)
-                }.toString()
-                val req = Request.Builder()
-                    .url("$baseUrl/auth/v1/token?grant_type=refresh_token")
-                    .addHeader("apikey", anonKey)
-                    .addHeader("Content-Type", "application/json")
-                    .post(payload.toRequestBody(jsonMediaType))
-                    .build()
-
-                httpClient.newCall(req).execute().use { resp ->
-                    val body = resp.body?.string().orEmpty()
-                    if (!resp.isSuccessful) {
-                        if (resp.code in listOf(400, 401, 403)) {
-                            saveSession(null)
-                            return@use null
-                        }
-                        return@use current
-                    }
-                    val refreshed = json.decodeFromString<AuthSession>(body)
-                    saveSession(refreshed)
-                    refreshed
-                }
-            }.getOrElse { current }
-        }
-
-    private fun fetchRemoteAuthUser(accessToken: String): AppUser {
-        val req = Request.Builder()
-            .url("$baseUrl/auth/v1/user")
-            .addHeader("apikey", anonKey)
-            .addHeader("Authorization", "Bearer $accessToken")
-            .get()
-            .build()
-
-        httpClient.newCall(req).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) {
-                throw ApiException(parseSupabaseError(body, "Sessão expirada"), resp.code)
-            }
-            return json.decodeFromString<AppUser>(body)
-        }
-    }
+    private fun fetchRemoteAuthUser(accessToken: String): AppUser =
+        SupabaseSessionClient.fetchRemoteAuthUser(accessToken)
 
     private suspend fun requireSession(): AuthSession =
-        getValidSessionOrNull() ?: throw ApiException("Usuário não autenticado.", 401)
+        SupabaseSessionClient.requireSession(appContext)
 
     private suspend fun executeAuthenticatedRequest(
         buildRequest: (AuthSession) -> Request
-    ): String {
-        var session = requireSession()
-        httpClient.newCall(buildRequest(session)).execute().use { firstResp ->
-            val firstBody = firstResp.body?.string().orEmpty()
-            if (firstResp.isSuccessful) return firstBody
-
-            if (firstResp.code == 401 && session.refreshToken.isNotBlank()) {
-                session = getValidSessionOrNull(forceRefresh = true)
-                    ?: throw ApiException("Sessão expirada. Faça login novamente.", 401)
-                httpClient.newCall(buildRequest(session)).execute().use { retryResp ->
-                    val retryBody = retryResp.body?.string().orEmpty()
-                    if (retryResp.isSuccessful) return retryBody
-                    throw ApiException(parseSupabaseError(retryBody, "Erro na requisição."), retryResp.code)
-                }
-            }
-
-            throw ApiException(parseSupabaseError(firstBody, "Erro ao comunicar com o servidor."), firstResp.code)
-        }
-    }
+    ): String = SupabaseSessionClient.executeAuthenticatedRequest(appContext, buildRequest)
 
     private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
 
-    private fun parseSupabaseError(rawBody: String, fallback: String): String {
-        if (rawBody.isBlank()) return fallback
-        return runCatching {
-            val obj = json.parseToJsonElement(rawBody).jsonObject
-            obj["msg"]?.jsonPrimitive?.contentOrNull
-                ?: obj["error_description"]?.jsonPrimitive?.contentOrNull
-                ?: obj["message"]?.jsonPrimitive?.contentOrNull
-                ?: fallback
-        }.getOrDefault(fallback)
-    }
+    private fun parseSupabaseError(rawBody: String, fallback: String): String =
+        SupabaseSessionClient.parseSupabaseError(rawBody, fallback)
 
     // =========================================================
     // TRANSAÇÕES

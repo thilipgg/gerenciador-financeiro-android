@@ -35,11 +35,14 @@ import br.com.fsltda.financeiro.ui.theme.FsTheme
 fun LoginScreen(
     isSubmitting: Boolean,
     onLogin: (String, String) -> Unit,
+    onSignUp: (String, String, String) -> Unit,
     onVisitorLogin: () -> Unit
 ) {
     val c = FsTheme.colors
     val focusManager = LocalFocusManager.current
 
+    var isSignUpMode by remember { mutableStateOf(false) }
+    var fullName by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
@@ -81,13 +84,67 @@ fun LoginScreen(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Seu gestor financeiro inteligente",
+                        text = if (isSignUpMode) {
+                            "Crie sua conta individual (finanças privadas + compras do casal)"
+                        } else {
+                            "Seu gestor financeiro & compras inteligente"
+                        },
                         color = c.textMuted,
-                        fontSize = 14.sp,
+                        fontSize = 13.sp,
                         textAlign = TextAlign.Center
                     )
 
-                    Spacer(modifier = Modifier.height(26.dp))
+                    Spacer(modifier = Modifier.height(18.dp))
+
+                    // Alternador Entrar / Criar conta
+                    Surface(
+                        color = c.bgElevated,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, c.border),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(modifier = Modifier.padding(4.dp)) {
+                            listOf(false to "Entrar", true to "Criar conta").forEach { (signUp, label) ->
+                                val selected = isSignUpMode == signUp
+                                Surface(
+                                    onClick = { if (!isSubmitting) isSignUpMode = signUp },
+                                    color = if (selected) c.primarySoft else Color.Transparent,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(
+                                        text = label,
+                                        color = if (selected) c.primary else c.textMuted,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        fontSize = 13.sp,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(vertical = 8.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(18.dp))
+
+                    if (isSignUpMode) {
+                        OutlinedTextField(
+                            value = fullName,
+                            onValueChange = { fullName = it },
+                            label = { Text("Seu nome") },
+                            leadingIcon = {
+                                Icon(Icons.Rounded.Person, contentDescription = null, tint = c.primary)
+                            },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Text,
+                                imeAction = ImeAction.Next
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                    }
 
                     OutlinedTextField(
                         value = email,
@@ -110,7 +167,7 @@ fun LoginScreen(
                     OutlinedTextField(
                         value = password,
                         onValueChange = { password = it },
-                        label = { Text("Senha") },
+                        label = { Text(if (isSignUpMode) "Senha (mín. 6 caracteres)" else "Senha") },
                         leadingIcon = {
                             Icon(Icons.Rounded.Lock, contentDescription = null, tint = c.primary)
                         },
@@ -139,7 +196,11 @@ fun LoginScreen(
                         keyboardActions = KeyboardActions(
                             onDone = {
                                 focusManager.clearFocus()
-                                onLogin(email, password)
+                                if (isSignUpMode) {
+                                    onSignUp(fullName, email, password)
+                                } else {
+                                    onLogin(email, password)
+                                }
                             }
                         ),
                         shape = RoundedCornerShape(14.dp),
@@ -151,7 +212,11 @@ fun LoginScreen(
                     Button(
                         onClick = {
                             focusManager.clearFocus()
-                            onLogin(email, password)
+                            if (isSignUpMode) {
+                                onSignUp(fullName, email, password)
+                            } else {
+                                onLogin(email, password)
+                            }
                         },
                         enabled = !isSubmitting,
                         shape = RoundedCornerShape(14.dp),
@@ -170,9 +235,13 @@ fun LoginScreen(
                                 modifier = Modifier.size(20.dp)
                             )
                             Spacer(modifier = Modifier.width(10.dp))
-                            Text("Entrando...", fontWeight = FontWeight.Bold)
+                            Text(if (isSignUpMode) "Criando..." else "Entrando...", fontWeight = FontWeight.Bold)
                         } else {
-                            Text("Entrar", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            Text(
+                                text = if (isSignUpMode) "Criar Conta" else "Entrar",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp
+                            )
                             Spacer(modifier = Modifier.width(6.dp))
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowForward,

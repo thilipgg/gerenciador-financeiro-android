@@ -311,6 +311,49 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun signUpWithEmail(fullName: String, email: String, password: String) {
+        if (fullName.trim().length < 2) {
+            showToast("Informe seu nome.", isError = true)
+            return
+        }
+        if (email.isBlank() || !email.contains("@")) {
+            showToast("Informe um e-mail válido.", isError = true)
+            return
+        }
+        if (password.length < 6) {
+            showToast("A senha deve ter pelo menos 6 caracteres.", isError = true)
+            return
+        }
+        if (_uiState.value.isSubmitting) return
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSubmitting = true) }
+            try {
+                val result = repository.signUpWithEmail(fullName, email, password)
+                soundManager.playSuccess()
+                if (result.user != null && !result.requiresEmailConfirmation) {
+                    _uiState.update {
+                        it.copy(
+                            isSubmitting = false,
+                            user = result.user,
+                            isDemoMode = false,
+                            isAppLocked = false,
+                            avatarUri = repository.getSavedAvatar(result.user.id)
+                        )
+                    }
+                    loadAllDashboardData()
+                    showToast("Conta criada! Bem-vindo(a), ${result.user.displayName}.")
+                } else {
+                    _uiState.update { it.copy(isSubmitting = false) }
+                    showToast("Conta criada! Verifique seu e-mail para confirmar o acesso e depois clique em Entrar.")
+                }
+            } catch (e: Exception) {
+                _uiState.update { it.copy(isSubmitting = false) }
+                showToast(e.message ?: "Não foi possível criar a conta.", isError = true)
+            }
+        }
+    }
+
     fun enterVisitorMode() {
         val demoUser = repository.enterDemoMode()
         soundManager.playClick()

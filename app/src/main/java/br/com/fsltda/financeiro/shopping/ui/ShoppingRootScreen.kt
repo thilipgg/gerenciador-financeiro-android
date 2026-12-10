@@ -1,0 +1,2294 @@
+package br.com.fsltda.financeiro.shopping.ui
+
+import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import br.com.fsltda.financeiro.domain.FinanceEngine
+import br.com.fsltda.financeiro.shopping.domain.ShoppingEngine
+import br.com.fsltda.financeiro.shopping.model.PriceMode
+import br.com.fsltda.financeiro.shopping.model.ShelfCompareOption
+import br.com.fsltda.financeiro.shopping.model.ShoppingBudgetStatus
+import br.com.fsltda.financeiro.shopping.model.ShoppingFilter
+import br.com.fsltda.financeiro.shopping.model.ShoppingItem
+import br.com.fsltda.financeiro.shopping.model.ShoppingList
+import br.com.fsltda.financeiro.shopping.model.ShoppingSummary
+import br.com.fsltda.financeiro.shopping.model.ShoppingTab
+import kotlinx.coroutines.delay
+
+@Composable
+fun ShoppingRootScreen(
+    viewModel: ShoppingViewModel,
+    onSwitchToFinance: () -> Unit,
+    onPinShortcut: () -> Unit
+) {
+    val state by viewModel.uiState.collectAsState()
+    val c = ShopTheme.colors
+    val context = LocalContext.current
+
+    var quickInput by remember { mutableStateOf("") }
+    var editingItemId by remember { mutableStateOf<String?>(null) }
+    var detailsItemId by remember { mutableStateOf<String?>(null) }
+
+    var showListForm by remember { mutableStateOf(false) }
+    var editingList by remember { mutableStateOf<ShoppingList?>(null) }
+    var listPendingDelete by remember { mutableStateOf<ShoppingList?>(null) }
+    var showShareDialog by remember { mutableStateOf(false) }
+    var showFinishDialog by remember { mutableStateOf(false) }
+
+    var showShelfComparator by remember { mutableStateOf(false) }
+    var compareInitialOption by remember { mutableStateOf<ShelfCompareOption?>(null) }
+    var compareTriggeredFromItem by remember { mutableStateOf(false) }
+    var pendingCompareApply by remember { mutableStateOf<ShelfCompareOption?>(null) }
+
+    // Fecha automaticamente o toast flutuante
+    LaunchedEffect(state.toast?.id) {
+        if (state.toast != null) {
+            delay(2800)
+            viewModel.dismissToast()
+        }
+    }
+
+    // Impede que eventos Realtime sobrescrevam o item sendo editado na calculadora
+    LaunchedEffect(editingItemId, detailsItemId) {
+        viewModel.setEditingItemId(editingItemId ?: detailsItemId)
+    }
+
+    val voiceLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                ?.trim()
+                .orEmpty()
+            if (spoken.isNotBlank()) {
+                viewModel.quickAddItem(spoken)
+            }
+        }
+    }
+
+    val launchVoiceAdd = remember(context) {
+        {
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "Fale o item (ex.: Leite 6 caixas 4,99)")
+            }
+            try {
+                voiceLauncher.launch(intent)
+            } catch (_: Exception) {
+                viewModel.showToast("Reconhecimento de voz não disponível neste aparelho.", isError = true)
+            }
+        }
+    }
+
+    val submitQuickInput = {
+        val clean = quickInput.trim()
+        if (clean.isNotBlank()) {
+            viewModel.quickAddItem(clean)
+            quickInput = ""
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        ShoppingTechBackdrop()
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.navigationBars)
+        ) {
+            ShoppingTopHeader(
+                state = state,
+                onSwitchToFinance = onSwitchToFinance,
+                onOpenComparator = {
+                    compareInitialOption = null
+                    compareTriggeredFromItem = false
+                    showShelfComparator = true
+                },
+                onToggleKeepScreenOn = viewModel::toggleKeepScreenOn,
+                onToggleTheme = viewModel::toggleTheme,
+                onOpenShare = { showShareDialog = true },
+                onRefresh = viewModel::refreshAll
+            )
+
+            // Banners de notificação discreta do parceiro e fila offline
+            AnimatedVisibility(visible = state.liveEventBanner != null) {
+                state.liveEventBanner?.let { banner ->
+                    Surface(
+                        onClick = viewModel::dismissLiveBanner,
+                        color = c.partnerCyan.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, c.partnerCyan.copy(alpha = 0.45f)),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(c.partnerCyan)
+                            )
+                            Text(
+                                text = banner,
+                                color = c.textMain,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Fechar aviso",
+                                tint = c.textMuted,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (state.pendingMutationsCount > 0) {
+                Surface(
+                    color = c.accentSoft,
+                    border = BorderStroke(1.dp, c.accent.copy(alpha = 0.4f)),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "${state.pendingMutationsCount} alteração(ões) salva(s) offline — aguardando sinal",
+                            color = c.accent,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(
+                            onClick = viewModel::refreshAll,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text("Sincronizar", color = c.accent, fontWeight = FontWeight.ExtraBold, fontSize = 11.5.sp)
+                        }
+                    }
+                }
+            }
+
+            if (state.needsSqlSetup) {
+                SqlSetupRequiredCard(
+                    sqlScript = state.setupSqlScript,
+                    onRetry = viewModel::refreshAll
+                )
+            }
+
+            BoxWithConstraints(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                val isTabletLayout = maxWidth >= 600.dp
+
+                if (isTabletLayout) {
+                    ShoppingTabletMasterDetailLayout(
+                        state = state,
+                        quickInput = quickInput,
+                        onQuickInputChange = { quickInput = it },
+                        onSubmitQuickInput = submitQuickInput,
+                        onVoiceClick = launchVoiceAdd,
+                        onSelectList = viewModel::selectList,
+                        onCreateListClick = {
+                            editingList = null
+                            showListForm = true
+                        },
+                        onEditListClick = { list ->
+                            editingList = list
+                            showListForm = true
+                        },
+                        onRepeatList = viewModel::repeatList,
+                        onDeleteListRequest = { listPendingDelete = it },
+                        onOpenShare = { showShareDialog = true },
+                        onPinShortcut = onPinShortcut,
+                        onSetFilter = viewModel::setFilter,
+                        onToggleItemCheck = viewModel::toggleItemChecked,
+                        onToggleItemClaim = viewModel::toggleClaimItem,
+                        onOpenPriceSheet = { editingItemId = it.id },
+                        onOpenDetailsEditor = { detailsItemId = it.id },
+                        onOpenFinishTrip = { showFinishDialog = true },
+                        onOpenComparator = {
+                            compareInitialOption = null
+                            compareTriggeredFromItem = false
+                            showShelfComparator = true
+                        }
+                    )
+                } else {
+                    ShoppingPhoneOneHandLayout(
+                        state = state,
+                        quickInput = quickInput,
+                        onQuickInputChange = { quickInput = it },
+                        onSubmitQuickInput = submitQuickInput,
+                        onVoiceClick = launchVoiceAdd,
+                        onSelectTab = viewModel::selectTab,
+                        onSelectList = viewModel::selectList,
+                        onCreateListClick = {
+                            editingList = null
+                            showListForm = true
+                        },
+                        onEditListClick = { list ->
+                            editingList = list
+                            showListForm = true
+                        },
+                        onRepeatList = viewModel::repeatList,
+                        onDeleteListRequest = { listPendingDelete = it },
+                        onOpenShare = { showShareDialog = true },
+                        onPinShortcut = onPinShortcut,
+                        onSetFilter = viewModel::setFilter,
+                        onToggleItemCheck = viewModel::toggleItemChecked,
+                        onToggleItemClaim = viewModel::toggleClaimItem,
+                        onOpenPriceSheet = { editingItemId = it.id },
+                        onOpenDetailsEditor = { detailsItemId = it.id },
+                        onOpenFinishTrip = { showFinishDialog = true }
+                    )
+                }
+            }
+        }
+
+        // Toast flutuante discreto
+        AnimatedVisibility(
+            visible = state.toast != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 8.dp, start = 18.dp, end = 18.dp)
+        ) {
+            state.toast?.let { toast ->
+                Surface(
+                    onClick = viewModel::dismissToast,
+                    color = if (toast.isError) c.danger else c.bgElevated,
+                    border = BorderStroke(1.dp, if (toast.isError) c.danger else c.accent.copy(alpha = 0.6f)),
+                    shape = RoundedCornerShape(999.dp),
+                    shadowElevation = 6.dp
+                ) {
+                    Text(
+                        text = toast.message,
+                        color = if (toast.isError) Color.White else c.textMain,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
+                    )
+                }
+            }
+        }
+    }
+
+    // Bottom Sheet de Preço & Kg/L por Item
+    val liveEditingItem = remember(editingItemId, state.items) {
+        editingItemId?.let { id -> state.items.firstOrNull { it.id == id } }
+    }
+    LaunchedEffect(editingItemId, liveEditingItem) {
+        if (editingItemId != null && liveEditingItem == null) {
+            editingItemId = null
+        }
+    }
+    if (liveEditingItem != null) {
+        ItemPriceCalculatorSheet(
+            item = liveEditingItem,
+            onDismiss = { editingItemId = null },
+            onSavePriceAndQty = { qty, unit, unitPrice, priceMode, pkgSize, pkgUnit, alsoCheck ->
+                viewModel.saveItemPriceAndQty(
+                    item = liveEditingItem,
+                    quantity = qty,
+                    unit = unit,
+                    unitPrice = unitPrice,
+                    priceMode = priceMode,
+                    packageSize = pkgSize,
+                    packageUnit = pkgUnit,
+                    alsoCheck = alsoCheck
+                )
+                editingItemId = null
+            },
+            onOpenDetailsEditor = {
+                detailsItemId = liveEditingItem.id
+            },
+            onOpenCompareWithOption = { opt ->
+                compareInitialOption = opt
+                compareTriggeredFromItem = true
+                showShelfComparator = true
+            },
+            pendingCompareApply = pendingCompareApply,
+            onConsumeCompareApply = { pendingCompareApply = null }
+        )
+    }
+
+    // Comparador de Prateleira Kg / Litro (Gatilho Opção 2 + encadeamento Opção 1)
+    if (showShelfComparator) {
+        ShelfUnitComparatorDialog(
+            initialOptionA = compareInitialOption,
+            isFromItemCalculator = compareTriggeredFromItem,
+            onDismiss = { showShelfComparator = false },
+            onApplyWinnerToItem = { winner ->
+                pendingCompareApply = winner
+                showShelfComparator = false
+            },
+            onAddWinnerToList = { name, winner ->
+                val isWeightOrVol = winner.unit in setOf("g", "kg", "ml", "L")
+                viewModel.addOrUpdateNewItem(
+                    name = name,
+                    category = ShoppingEngine.inferCategory(name),
+                    quantity = if (isWeightOrVol) 1.0 else winner.amount.coerceAtLeast(1.0),
+                    unit = if (isWeightOrVol) "un" else winner.unit.ifBlank { "un" },
+                    unitPrice = winner.price,
+                    packageSize = if (isWeightOrVol) winner.amount else null,
+                    packageUnit = if (isWeightOrVol) winner.unit else null
+                )
+                showShelfComparator = false
+                viewModel.selectTab(ShoppingTab.CART)
+            }
+        )
+    }
+
+    // Editor de detalhes do item (Nome, Corredor, Observação, Excluir)
+    val liveDetailsItem = remember(detailsItemId, state.items) {
+        detailsItemId?.let { id -> state.items.firstOrNull { it.id == id } }
+    }
+    if (liveDetailsItem != null) {
+        ItemDetailsEditorDialog(
+            item = liveDetailsItem,
+            onDismiss = { detailsItemId = null },
+            onSave = { name, category, notes ->
+                viewModel.updateItemDetails(liveDetailsItem, name, category, notes)
+                detailsItemId = null
+            },
+            onDelete = {
+                viewModel.deleteItem(liveDetailsItem)
+                detailsItemId = null
+                if (editingItemId == liveDetailsItem.id) editingItemId = null
+            }
+        )
+    }
+
+    if (showListForm) {
+        ShoppingListFormDialog(
+            editingList = editingList,
+            isSubmitting = state.isSubmitting,
+            onDismiss = { showListForm = false },
+            onSave = { title, budget ->
+                if (editingList == null) {
+                    viewModel.createList(title, budget) { showListForm = false }
+                } else {
+                    viewModel.updateActiveListMeta(title, budget) { showListForm = false }
+                }
+            }
+        )
+    }
+
+    if (showShareDialog) {
+        ShareAndJoinDialog(
+            activeList = state.activeList,
+            isSubmitting = state.isSubmitting,
+            onDismiss = { showShareDialog = false },
+            onJoinByCode = { code ->
+                viewModel.joinListByCode(code) { showShareDialog = false }
+            }
+        )
+    }
+
+    if (showFinishDialog && state.activeList != null) {
+        FinishTripDialog(
+            listTitle = state.activeList!!.title,
+            cartTotal = state.summary.cartTotal,
+            pendingCount = state.summary.pendingCount,
+            isSubmitting = state.isSubmitting,
+            onDismiss = { showFinishDialog = false },
+            onConfirm = { carryUnchecked ->
+                viewModel.finishShoppingTrip(carryUnchecked) {
+                    showFinishDialog = false
+                }
+            }
+        )
+    }
+
+    listPendingDelete?.let { listToDelete ->
+        AlertDialog(
+            onDismissRequest = { listPendingDelete = null },
+            containerColor = c.bgCard,
+            title = { Text("Excluir lista?", color = c.textMain, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    text = "Deseja excluir \"${listToDelete.title}\" e todos os seus itens?",
+                    color = c.textMuted,
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.deleteList(listToDelete.id)
+                        listPendingDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = c.danger, contentColor = Color.White)
+                ) {
+                    Text("Excluir", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { listPendingDelete = null }) {
+                    Text("Cancelar", color = c.textMuted)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun ShoppingTopHeader(
+    state: ShoppingUiState,
+    onSwitchToFinance: () -> Unit,
+    onOpenComparator: () -> Unit,
+    onToggleKeepScreenOn: () -> Unit,
+    onToggleTheme: () -> Unit,
+    onOpenShare: () -> Unit,
+    onRefresh: () -> Unit
+) {
+    val c = ShopTheme.colors
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        c.bgCard.copy(alpha = 0.96f),
+                        c.bgApp.copy(alpha = 0.90f)
+                    )
+                )
+            )
+            .statusBarsPadding()
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Brush.linearGradient(listOf(c.accent, c.accentSecondary))),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ShoppingCart,
+                        contentDescription = null,
+                        tint = c.onAccent,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "F.S. Compras",
+                            color = c.textMain,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 16.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (state.isDemoMode) {
+                            Surface(
+                                color = c.accentSoft,
+                                shape = RoundedCornerShape(999.dp)
+                            ) {
+                                Text(
+                                    text = "DEMO",
+                                    color = c.accent,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    val (dotColor, statusText) = when (state.liveConnectionStatus) {
+                        LiveSyncStatus.LIVE -> c.success to if (state.onlinePartnerNames.isNotEmpty()) {
+                            "Ao vivo • ${state.onlinePartnerNames.joinToString(", ")} online"
+                        } else {
+                            "Ao vivo"
+                        }
+                        LiveSyncStatus.POLLING -> c.accent to "Sync 5s"
+                        LiveSyncStatus.DEMO -> c.partnerCyan to "Modo Demonstração"
+                        LiveSyncStatus.OFFLINE -> c.danger to "Offline (cache local)"
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(dotColor)
+                        )
+                        Text(
+                            text = statusText,
+                            color = c.textMuted,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                // Gatilho Rápido Opção 2 sem poluir o dock
+                Surface(
+                    onClick = onOpenComparator,
+                    color = c.accentSoft,
+                    border = BorderStroke(1.dp, c.accent.copy(alpha = 0.55f)),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text(
+                        text = "⚖ Kg/L",
+                        color = c.accent,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 11.5.sp,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp)
+                    )
+                }
+
+                // Tela acesa no mercado
+                Surface(
+                    onClick = onToggleKeepScreenOn,
+                    color = if (state.keepScreenOn) c.accentSoft else c.bgElevated,
+                    border = BorderStroke(1.dp, if (state.keepScreenOn) c.accent else c.border),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.WbSunny,
+                        contentDescription = "Manter tela acesa no mercado",
+                        tint = if (state.keepScreenOn) c.accent else c.textMuted,
+                        modifier = Modifier
+                            .padding(7.dp)
+                            .size(18.dp)
+                    )
+                }
+
+                // Tema Claro Warm Sand / Escuro Obsidian Amber
+                Surface(
+                    onClick = onToggleTheme,
+                    color = c.bgElevated,
+                    border = BorderStroke(1.dp, c.border),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Icon(
+                        imageVector = if (state.isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                        contentDescription = "Alternar tema",
+                        tint = c.textMuted,
+                        modifier = Modifier
+                            .padding(7.dp)
+                            .size(18.dp)
+                    )
+                }
+            }
+        }
+
+        // Alternador Super-App Dual [ Finanças | Compras ] + Ações rápidas de sync
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Surface(
+                color = c.bgElevated,
+                border = BorderStroke(1.dp, c.border),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Surface(
+                        onClick = onSwitchToFinance,
+                        color = Color.Transparent,
+                        shape = RoundedCornerShape(9.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = "💵 Finanças",
+                            color = c.textMuted,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            modifier = Modifier.padding(vertical = 6.dp, horizontal = 6.dp)
+                        )
+                    }
+                    Surface(
+                        color = c.accentSoft,
+                        border = BorderStroke(1.dp, c.accent.copy(alpha = 0.5f)),
+                        shape = RoundedCornerShape(9.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        val badge = if (state.summary.pendingCount > 0) " (${state.summary.pendingCount})" else ""
+                        Text(
+                            text = "🛒 Compras$badge",
+                            color = c.accent,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            modifier = Modifier.padding(vertical = 6.dp, horizontal = 6.dp)
+                        )
+                    }
+                }
+            }
+
+            Surface(
+                onClick = onOpenShare,
+                color = c.bgElevated,
+                border = BorderStroke(1.dp, c.border),
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Group,
+                    contentDescription = "Casal Sincronizado",
+                    tint = if (state.onlinePartnerNames.isNotEmpty()) c.partnerCyan else c.textMuted,
+                    modifier = Modifier
+                        .padding(8.dp)
+                        .size(18.dp)
+                )
+            }
+
+            Surface(
+                onClick = onRefresh,
+                color = c.bgElevated,
+                border = BorderStroke(1.dp, c.border),
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                if (state.isLoading) {
+                    CircularProgressIndicator(
+                        color = c.accent,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier
+                            .padding(8.dp)
+                            .size(18.dp)
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = "Atualizar",
+                        tint = c.textMuted,
+                        modifier = Modifier
+                            .padding(8.dp)
+                            .size(18.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShoppingPhoneOneHandLayout(
+    state: ShoppingUiState,
+    quickInput: String,
+    onQuickInputChange: (String) -> Unit,
+    onSubmitQuickInput: () -> Unit,
+    onVoiceClick: () -> Unit,
+    onSelectTab: (ShoppingTab) -> Unit,
+    onSelectList: (String) -> Unit,
+    onCreateListClick: () -> Unit,
+    onEditListClick: (ShoppingList) -> Unit,
+    onRepeatList: (ShoppingList) -> Unit,
+    onDeleteListRequest: (ShoppingList) -> Unit,
+    onOpenShare: () -> Unit,
+    onPinShortcut: () -> Unit,
+    onSetFilter: (ShoppingFilter) -> Unit,
+    onToggleItemCheck: (ShoppingItem) -> Unit,
+    onToggleItemClaim: (ShoppingItem) -> Unit,
+    onOpenPriceSheet: (ShoppingItem) -> Unit,
+    onOpenDetailsEditor: (ShoppingItem) -> Unit,
+    onOpenFinishTrip: () -> Unit
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) {
+            when (state.activeTab) {
+                ShoppingTab.LISTS -> {
+                    ShoppingListsTabContent(
+                        state = state,
+                        onSelectList = onSelectList,
+                        onCreateListClick = onCreateListClick,
+                        onEditListClick = onEditListClick,
+                        onRepeatList = onRepeatList,
+                        onDeleteListRequest = onDeleteListRequest,
+                        onOpenShare = onOpenShare,
+                        onPinShortcut = onPinShortcut
+                    )
+                }
+
+                ShoppingTab.CART -> {
+                    ShoppingCartPhoneTabContent(
+                        state = state,
+                        onSwitchToLists = { onSelectTab(ShoppingTab.LISTS) },
+                        onOpenShare = onOpenShare,
+                        onSetFilter = onSetFilter,
+                        onToggleItemCheck = onToggleItemCheck,
+                        onToggleItemClaim = onToggleItemClaim,
+                        onOpenPriceSheet = onOpenPriceSheet,
+                        onOpenDetailsEditor = onOpenDetailsEditor,
+                        onOpenFinishTrip = onOpenFinishTrip
+                    )
+                }
+
+                ShoppingTab.SUMMARY -> {
+                    ShoppingSummaryTabContent(
+                        state = state,
+                        onOpenFinishTrip = onOpenFinishTrip,
+                        onOpenShare = onOpenShare
+                    )
+                }
+            }
+        }
+
+        // Zona 1-mão fixa na base: barra rápida (na aba Carrinho) + Dock 3 abas
+        if (state.activeTab == ShoppingTab.CART) {
+            QuickAddItemBar(
+                value = quickInput,
+                onValueChange = onQuickInputChange,
+                onSubmit = onSubmitQuickInput,
+                onVoiceClick = onVoiceClick
+            )
+        }
+
+        ShoppingBottomDock(
+            activeTab = state.activeTab,
+            listsCount = state.lists.size,
+            pendingCount = state.summary.pendingCount,
+            onSelectTab = onSelectTab
+        )
+    }
+}
+
+@Composable
+private fun ShoppingTabletMasterDetailLayout(
+    state: ShoppingUiState,
+    quickInput: String,
+    onQuickInputChange: (String) -> Unit,
+    onSubmitQuickInput: () -> Unit,
+    onVoiceClick: () -> Unit,
+    onSelectList: (String) -> Unit,
+    onCreateListClick: () -> Unit,
+    onEditListClick: (ShoppingList) -> Unit,
+    onRepeatList: (ShoppingList) -> Unit,
+    onDeleteListRequest: (ShoppingList) -> Unit,
+    onOpenShare: () -> Unit,
+    onPinShortcut: () -> Unit,
+    onSetFilter: (ShoppingFilter) -> Unit,
+    onToggleItemCheck: (ShoppingItem) -> Unit,
+    onToggleItemClaim: (ShoppingItem) -> Unit,
+    onOpenPriceSheet: (ShoppingItem) -> Unit,
+    onOpenDetailsEditor: (ShoppingItem) -> Unit,
+    onOpenFinishTrip: () -> Unit,
+    onOpenComparator: () -> Unit
+) {
+    val c = ShopTheme.colors
+
+    Row(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // Painel Esquerdo: Lista Ativa, Contabilidade Interna, Membros e Minhas Listas
+        Column(
+            modifier = Modifier
+                .width(330.dp)
+                .fillMaxHeight()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            CartHudSummaryCard(
+                activeList = state.activeList,
+                summary = state.summary,
+                onlinePartnerNames = state.onlinePartnerNames,
+                onListHeaderClick = {},
+                onOpenShare = onOpenShare
+            )
+
+            MemberBreakdownCard(
+                summary = state.summary,
+                currentUserId = state.currentUserId
+            )
+
+            Surface(
+                color = c.bgCard,
+                border = BorderStroke(1.dp, c.border),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Suas Listas", color = c.textMain, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        TextButton(onClick = onCreateListClick) {
+                            Text("+ Nova", color = c.accent, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+                        }
+                    }
+
+                    state.lists.forEach { list ->
+                        val selected = list.id == state.activeList?.id
+                        Surface(
+                            onClick = { onSelectList(list.id) },
+                            color = if (selected) c.accentSoft else c.bgElevated,
+                            border = BorderStroke(1.dp, if (selected) c.accent else c.border),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = list.title,
+                                        color = if (selected) c.accent else c.textMain,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = if (list.status == "completed") {
+                                            "Concluída • ${FinanceEngine.formatCurrency(list.finalTotal ?: 0.0)}"
+                                        } else {
+                                            "Código: ${list.shareCode}"
+                                        },
+                                        color = c.textMuted,
+                                        fontSize = 10.5.sp
+                                    )
+                                }
+                                Row {
+                                    IconButton(onClick = { onEditListClick(list) }, modifier = Modifier.size(28.dp)) {
+                                        Icon(Icons.Rounded.Edit, null, tint = c.textMuted, modifier = Modifier.size(15.dp))
+                                    }
+                                    IconButton(onClick = { onRepeatList(list) }, modifier = Modifier.size(28.dp)) {
+                                        Icon(Icons.Rounded.Repeat, null, tint = c.textMuted, modifier = Modifier.size(15.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = onPinShortcut,
+                            border = BorderStroke(1.dp, c.border),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Atalho Home", color = c.textMain, fontSize = 11.sp, maxLines = 1)
+                        }
+                        if (state.activeList != null && state.activeList?.status == "active") {
+                            Button(
+                                onClick = onOpenFinishTrip,
+                                colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Encerrar ✓", fontWeight = FontWeight.Bold, fontSize = 11.5.sp, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (state.activeList != null && state.summary.byCategory.isNotEmpty()) {
+                CategoryBreakdownCard(summary = state.summary)
+            }
+        }
+
+        // Painel Direito: Corredores em Grade 2 Colunas + Barra Rápida
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                FilterChipsRow(
+                    activeFilter = state.filter,
+                    summary = state.summary,
+                    onSetFilter = onSetFilter,
+                    modifier = Modifier.weight(1f)
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(
+                        onClick = onOpenComparator,
+                        border = BorderStroke(1.dp, c.accent.copy(alpha = 0.5f)),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text("⚖ Comparar Kg/L", color = c.accent, fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                    }
+                    state.activeList?.let { active ->
+                        IconButton(onClick = { onDeleteListRequest(active) }) {
+                            Icon(Icons.Rounded.Delete, contentDescription = "Excluir lista", tint = c.textMuted)
+                        }
+                    }
+                }
+            }
+
+            val groupedCorridors = remember(state.items, state.filter) {
+                buildCorridorSections(state.items, state.filter)
+            }
+
+            if (groupedCorridors.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    EmptyShoppingCartCard(
+                        hasActiveList = state.activeList != null,
+                        filter = state.filter,
+                        onCreateList = onCreateListClick
+                    )
+                }
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(bottom = 12.dp)
+                ) {
+                    groupedCorridors.forEach { section ->
+                        item(
+                            key = "hdr_${section.key}",
+                            span = { GridItemSpan(2) }
+                        ) {
+                            CorridorSectionHeader(section = section)
+                        }
+                        gridItems(
+                            items = section.items,
+                            key = { it.id }
+                        ) { item ->
+                            ShoppingItemCard(
+                                item = item,
+                                currentUserId = state.currentUserId,
+                                onToggleCheck = { onToggleItemCheck(item) },
+                                onToggleClaim = { onToggleItemClaim(item) },
+                                onOpenPrice = { onOpenPriceSheet(item) },
+                                onOpenDetails = { onOpenDetailsEditor(item) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            QuickAddItemBar(
+                value = quickInput,
+                onValueChange = onQuickInputChange,
+                onSubmit = onSubmitQuickInput,
+                onVoiceClick = onVoiceClick
+            )
+        }
+    }
+}
+
+@Composable
+private fun ShoppingCartPhoneTabContent(
+    state: ShoppingUiState,
+    onSwitchToLists: () -> Unit,
+    onOpenShare: () -> Unit,
+    onSetFilter: (ShoppingFilter) -> Unit,
+    onToggleItemCheck: (ShoppingItem) -> Unit,
+    onToggleItemClaim: (ShoppingItem) -> Unit,
+    onOpenPriceSheet: (ShoppingItem) -> Unit,
+    onOpenDetailsEditor: (ShoppingItem) -> Unit,
+    onOpenFinishTrip: () -> Unit
+) {
+    val c = ShopTheme.colors
+    val groupedCorridors = remember(state.items, state.filter) {
+        buildCorridorSections(state.items, state.filter)
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        item(key = "hud_summary") {
+            CartHudSummaryCard(
+                activeList = state.activeList,
+                summary = state.summary,
+                onlinePartnerNames = state.onlinePartnerNames,
+                onListHeaderClick = onSwitchToLists,
+                onOpenShare = onOpenShare
+            )
+        }
+
+        item(key = "filters_row") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                FilterChipsRow(
+                    activeFilter = state.filter,
+                    summary = state.summary,
+                    onSetFilter = onSetFilter,
+                    modifier = Modifier.weight(1f)
+                )
+                if (state.summary.checkedCount > 0 && state.activeList?.status == "active") {
+                    Surface(
+                        onClick = onOpenFinishTrip,
+                        color = c.financeGreenSoft,
+                        border = BorderStroke(1.dp, c.financeGreen.copy(alpha = 0.45f)),
+                        shape = RoundedCornerShape(999.dp)
+                    ) {
+                        Text(
+                            text = "Encerrar ✓",
+                            color = c.financeGreen,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 11.sp,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        if (groupedCorridors.isEmpty()) {
+            item(key = "empty_cart") {
+                EmptyShoppingCartCard(
+                    hasActiveList = state.activeList != null,
+                    filter = state.filter,
+                    onCreateList = onSwitchToLists
+                )
+            }
+        } else {
+            groupedCorridors.forEach { section ->
+                item(key = "hdr_${section.key}") {
+                    CorridorSectionHeader(section = section)
+                }
+                items(
+                    items = section.items,
+                    key = { it.id }
+                ) { item ->
+                    ShoppingItemCard(
+                        item = item,
+                        currentUserId = state.currentUserId,
+                        onToggleCheck = { onToggleItemCheck(item) },
+                        onToggleClaim = { onToggleItemClaim(item) },
+                        onOpenPrice = { onOpenPriceSheet(item) },
+                        onOpenDetails = { onOpenDetailsEditor(item) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CartHudSummaryCard(
+    activeList: ShoppingList?,
+    summary: ShoppingSummary,
+    onlinePartnerNames: List<String>,
+    onListHeaderClick: () -> Unit,
+    onOpenShare: () -> Unit
+) {
+    val c = ShopTheme.colors
+
+    Surface(
+        color = c.bgCard,
+        border = BorderStroke(1.dp, c.accent.copy(alpha = 0.35f)),
+        shape = RoundedCornerShape(20.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable(onClick = onListHeaderClick)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = activeList?.title ?: "Nenhuma lista ativa",
+                            color = c.textMain,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 14.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (activeList?.status == "completed") {
+                            Surface(color = c.successSoft, shape = RoundedCornerShape(6.dp)) {
+                                Text(
+                                    text = "Concluída",
+                                    color = c.success,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = if (onlinePartnerNames.isNotEmpty()) {
+                            "● ${onlinePartnerNames.joinToString(", ")} comprando junto"
+                        } else if (activeList != null) {
+                            "Toque para trocar de lista • ${summary.checkedCount}/${summary.totalItems} no carrinho"
+                        } else {
+                            "Crie uma lista ou entre com código do casal"
+                        },
+                        color = if (onlinePartnerNames.isNotEmpty()) c.partnerCyan else c.textMuted,
+                        fontSize = 11.sp
+                    )
+                }
+
+                if (activeList != null && activeList.shareCode.isNotBlank()) {
+                    Surface(
+                        onClick = onOpenShare,
+                        color = c.accentSoft,
+                        border = BorderStroke(1.dp, c.accent.copy(alpha = 0.5f)),
+                        shape = RoundedCornerShape(999.dp)
+                    ) {
+                        Text(
+                            text = activeList.shareCode,
+                            color = c.accent,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 11.sp,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
+                    Text(
+                        text = "NO CARRINHO",
+                        color = c.textMuted,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = FinanceEngine.formatCurrency(summary.cartTotal),
+                        color = c.accent,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 24.sp
+                    )
+                }
+
+                Column(horizontalAlignment = Alignment.End) {
+                    if (summary.budgetLimit != null && summary.budgetRemaining != null) {
+                        val remColor = when (summary.budgetStatus) {
+                            ShoppingBudgetStatus.OVER -> c.danger
+                            ShoppingBudgetStatus.WARNING -> c.accent
+                            else -> c.success
+                        }
+                        Text(
+                            text = if (summary.budgetRemaining >= 0) "Sobra da meta" else "Acima da meta",
+                            color = c.textMuted,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = FinanceEngine.formatCurrency(kotlin.math.abs(summary.budgetRemaining)),
+                            color = remColor,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 15.sp
+                        )
+                    } else {
+                        Text("Faltam ${summary.pendingCount} itens", color = c.textMuted, fontSize = 11.5.sp)
+                        if (summary.remainingEstimatedTotal > 0) {
+                            Text(
+                                text = "Projeção: ${FinanceEngine.formatCurrency(summary.projectedTotal)}",
+                                color = c.textMain,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (summary.budgetLimit != null) {
+                val progress = (summary.budgetUsagePercent / 100f).coerceIn(0f, 1f)
+                val barColor = when (summary.budgetStatus) {
+                    ShoppingBudgetStatus.OVER -> c.danger
+                    ShoppingBudgetStatus.WARNING -> c.accent
+                    else -> c.success
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(c.bgElevated)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(progress)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(barColor)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "${summary.budgetUsagePercent}% da meta (${FinanceEngine.formatCurrency(summary.budgetLimit)})",
+                            color = c.textMuted,
+                            fontSize = 10.5.sp
+                        )
+                        Text(
+                            text = "Faltam ${summary.pendingCount}",
+                            color = c.textMuted,
+                            fontSize = 10.5.sp
+                        )
+                    }
+                }
+            }
+
+            if (summary.missingPriceInCartCount > 0) {
+                Text(
+                    text = "⚠ ${summary.missingPriceInCartCount} item(ns) no carrinho sem preço informado (toque em + Preço)",
+                    color = c.accent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FilterChipsRow(
+    activeFilter: ShoppingFilter,
+    summary: ShoppingSummary,
+    onSetFilter: (ShoppingFilter) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val c = ShopTheme.colors
+    Row(
+        modifier = modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        ShoppingFilter.entries.forEach { filter ->
+            val count = when (filter) {
+                ShoppingFilter.ALL -> summary.totalItems
+                ShoppingFilter.PENDING -> summary.pendingCount
+                ShoppingFilter.CHECKED -> summary.checkedCount
+            }
+            val selected = activeFilter == filter
+            Surface(
+                onClick = { onSetFilter(filter) },
+                color = if (selected) c.accentSoft else c.bgCard,
+                border = BorderStroke(1.dp, if (selected) c.accent else c.border),
+                shape = RoundedCornerShape(999.dp)
+            ) {
+                Text(
+                    text = "${filter.label} ($count)",
+                    color = if (selected) c.accent else c.textMuted,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ShoppingItemCard(
+    item: ShoppingItem,
+    currentUserId: String,
+    onToggleCheck: () -> Unit,
+    onToggleClaim: () -> Unit,
+    onOpenPrice: () -> Unit,
+    onOpenDetails: () -> Unit
+) {
+    val c = ShopTheme.colors
+    val subtotal = ShoppingEngine.computeItemSubtotal(item)
+    val normTag = ShoppingEngine.computeItemNormalizedTag(item)
+    val isClaimedBySomeone = !item.checked && !item.claimingBy.isNullOrBlank()
+    val isClaimedByMe = isClaimedBySomeone && item.claimingBy == currentUserId
+    val claimTint = if (isClaimedByMe) c.partnerCyan else c.partnerCoral
+
+    val cardBorder = when {
+        item.checked -> c.success.copy(alpha = 0.25f)
+        isClaimedBySomeone -> claimTint.copy(alpha = 0.6f)
+        else -> c.border
+    }
+
+    Surface(
+        color = if (item.checked) c.bgCard.copy(alpha = 0.72f) else c.bgCard,
+        border = BorderStroke(1.dp, cardBorder),
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(if (item.checked) 0.78f else 1f)
+            .combinedClickable(
+                onClick = onOpenPrice,
+                onLongClick = onOpenDetails
+            )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 11.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Checkbox circular generoso de 1 mão
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(if (item.checked) c.success else c.bgElevated)
+                    .border(
+                        width = 1.5.dp,
+                        color = if (item.checked) c.success else c.border,
+                        shape = CircleShape
+                    )
+                    .clickable(onClick = onToggleCheck),
+                contentAlignment = Alignment.Center
+            ) {
+                if (item.checked) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = "Desmarcar item",
+                        tint = Color(0xFF031F16),
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = item.name,
+                    color = if (item.checked) c.textMuted else c.textMain,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
+                    textDecoration = if (item.checked) TextDecoration.LineThrough else TextDecoration.None,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Surface(
+                        color = c.bgElevated,
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text(
+                            text = ShoppingEngine.formatQuantity(item.quantity, item.unit),
+                            color = c.textMain,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+
+                    if (normTag != null) {
+                        Surface(
+                            color = c.financeGreenSoft,
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text(
+                                text = normTag.formattedTag,
+                                color = c.financeGreen,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+
+                    if (item.checked && !item.checkedByName.isNullOrBlank()) {
+                        Text(
+                            text = "✓ ${item.checkedByName}",
+                            color = c.success,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    } else if (isClaimedBySomeone) {
+                        Text(
+                            text = "🔒 ${if (isClaimedByMe) "Você pegando" else "${item.claimingByName ?: "Parceiro"} pegando"}",
+                            color = claimTint,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                if (!item.notes.isNullOrBlank()) {
+                    Text(
+                        text = item.notes,
+                        color = c.textMuted,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Surface(
+                    onClick = onOpenPrice,
+                    color = if (subtotal > 0.0) c.bgElevated else c.accentSoft,
+                    border = BorderStroke(1.dp, if (subtotal > 0.0) c.border else c.accent.copy(alpha = 0.55f)),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = if (subtotal > 0.0) FinanceEngine.formatCurrency(subtotal) else "+ Preço",
+                            color = if (subtotal > 0.0) c.textMain else c.accent,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 12.5.sp
+                        )
+                        if (subtotal > 0.0 && PriceMode.fromStorage(item.priceMode) == PriceMode.PER_UNIT && item.quantity > 1.0) {
+                            Text(
+                                text = "${FinanceEngine.formatCurrency(item.unitPrice)}/${item.unit}",
+                                color = c.textMuted,
+                                fontSize = 9.5.sp
+                            )
+                        }
+                    }
+                }
+
+                if (!item.checked) {
+                    Surface(
+                        onClick = onToggleClaim,
+                        color = if (isClaimedBySomeone) claimTint.copy(alpha = 0.16f) else c.bgElevated,
+                        border = BorderStroke(1.dp, if (isClaimedBySomeone) claimTint else c.border),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text(
+                            text = if (isClaimedByMe) "Pegando ✓" else if (isClaimedBySomeone) "🔒 ${item.claimingByName?.substringBefore(" ") ?: "Em uso"}" else "🔒 Pegando",
+                            color = if (isClaimedBySomeone) claimTint else c.textMuted,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CorridorSectionHeader(section: CorridorSection) {
+    val c = ShopTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = section.title,
+            color = if (section.isCheckedBucket) c.success else c.textMuted,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 12.sp
+        )
+        Text(
+            text = "${section.items.size} ${if (section.items.size == 1) "item" else "itens"}",
+            color = c.textMuted,
+            fontSize = 11.sp
+        )
+    }
+}
+
+@Composable
+private fun EmptyShoppingCartCard(
+    hasActiveList: Boolean,
+    filter: ShoppingFilter,
+    onCreateList: () -> Unit
+) {
+    val c = ShopTheme.colors
+    Surface(
+        color = c.bgCard,
+        border = BorderStroke(1.dp, c.border),
+        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 12.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(text = if (!hasActiveList) "🛒" else "✨", fontSize = 28.sp)
+            Text(
+                text = when {
+                    !hasActiveList -> "Nenhuma lista selecionada"
+                    filter == ShoppingFilter.CHECKED -> "Nenhum item no carrinho ainda"
+                    filter == ShoppingFilter.PENDING -> "Tudo já foi colocado no carrinho!"
+                    else -> "Lista pronta para começar"
+                },
+                color = c.textMain,
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.5.sp,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = if (!hasActiveList) {
+                    "Crie uma nova lista ou entre com o código compartilhado."
+                } else {
+                    "Digite ou fale na barra abaixo (ex.: \"Patinho 800g 34,90\") ou use ⚖ Kg/L para comparar marcas."
+                },
+                color = c.textMuted,
+                fontSize = 12.sp,
+                textAlign = TextAlign.Center
+            )
+            if (!hasActiveList) {
+                Button(
+                    onClick = onCreateList,
+                    colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Ver ou Criar Lista", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickAddItemBar(
+    value: String,
+    onValueChange: (String) -> Unit,
+    onSubmit: () -> Unit,
+    onVoiceClick: () -> Unit
+) {
+    val c = ShopTheme.colors
+
+    Surface(
+        color = c.bgCard,
+        border = BorderStroke(1.dp, c.border),
+        shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedTextField(
+                value = value,
+                onValueChange = onValueChange,
+                placeholder = {
+                    Text(
+                        text = "Ex.: Leite 6x 4,89 ou Patinho 0,8kg",
+                        fontSize = 12.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { onSubmit() }),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.weight(1f)
+            )
+
+            Surface(
+                onClick = onVoiceClick,
+                color = c.bgElevated,
+                border = BorderStroke(1.dp, c.border),
+                shape = CircleShape,
+                modifier = Modifier.size(44.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Mic,
+                        contentDescription = "Adicionar por voz",
+                        tint = c.accent,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            Surface(
+                onClick = onSubmit,
+                color = if (value.isNotBlank()) c.accent else c.bgElevated,
+                border = BorderStroke(1.dp, if (value.isNotBlank()) c.accent else c.border),
+                shape = CircleShape,
+                modifier = Modifier.size(44.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = "Adicionar item",
+                        tint = if (value.isNotBlank()) c.onAccent else c.textMuted,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShoppingBottomDock(
+    activeTab: ShoppingTab,
+    listsCount: Int,
+    pendingCount: Int,
+    onSelectTab: (ShoppingTab) -> Unit
+) {
+    val c = ShopTheme.colors
+
+    Surface(
+        color = c.bgCard.copy(alpha = 0.96f),
+        border = BorderStroke(1.dp, c.border),
+        shape = RoundedCornerShape(22.dp),
+        shadowElevation = 8.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            DockTabButton(
+                label = if (listsCount > 0) "Listas ($listsCount)" else "Listas",
+                icon = Icons.Rounded.FormatListBulleted,
+                selected = activeTab == ShoppingTab.LISTS,
+                onClick = { onSelectTab(ShoppingTab.LISTS) },
+                modifier = Modifier.weight(1f)
+            )
+            DockTabButton(
+                label = if (pendingCount > 0) "Carrinho ($pendingCount)" else "Carrinho",
+                icon = Icons.Rounded.ShoppingCart,
+                selected = activeTab == ShoppingTab.CART,
+                onClick = { onSelectTab(ShoppingTab.CART) },
+                modifier = Modifier.weight(1f)
+            )
+            DockTabButton(
+                label = "Resumo",
+                icon = Icons.Rounded.PieChart,
+                selected = activeTab == ShoppingTab.SUMMARY,
+                onClick = { onSelectTab(ShoppingTab.SUMMARY) },
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun DockTabButton(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val c = ShopTheme.colors
+    Surface(
+        onClick = onClick,
+        color = if (selected) c.accentSoft else Color.Transparent,
+        border = if (selected) BorderStroke(1.dp, c.accent.copy(alpha = 0.45f)) else null,
+        shape = RoundedCornerShape(16.dp),
+        modifier = modifier.padding(horizontal = 3.dp)
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.padding(vertical = 7.dp, horizontal = 6.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (selected) c.accent else c.textMuted,
+                modifier = Modifier.size(20.dp)
+            )
+            Text(
+                text = label,
+                color = if (selected) c.accent else c.textMuted,
+                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun ShoppingListsTabContent(
+    state: ShoppingUiState,
+    onSelectList: (String) -> Unit,
+    onCreateListClick: () -> Unit,
+    onEditListClick: (ShoppingList) -> Unit,
+    onRepeatList: (ShoppingList) -> Unit,
+    onDeleteListRequest: (ShoppingList) -> Unit,
+    onOpenShare: () -> Unit,
+    onPinShortcut: () -> Unit
+) {
+    val c = ShopTheme.colors
+    val context = LocalContext.current
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item(key = "couple_sync_card") {
+            Surface(
+                color = c.bgCard,
+                border = BorderStroke(1.dp, c.accent.copy(alpha = 0.4f)),
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("Casal Sincronizado", color = c.accent, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                    Text(
+                        text = "Suas finanças ficam 100% separadas, mas a lista de compras sincroniza em tempo real entre Android, Tablet e iPhone 16.",
+                        color = c.textMuted,
+                        fontSize = 12.sp
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = onOpenShare,
+                            colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.Share, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Convidar / Código", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                        OutlinedButton(
+                            onClick = onPinShortcut,
+                            border = BorderStroke(1.dp, c.border),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Rounded.AddToHomeScreen, null, tint = c.textMain, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("Ícone Home", color = c.textMain, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+        }
+
+        item(key = "lists_header") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("Minhas Listas", color = c.textMain, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                Button(
+                    onClick = onCreateListClick,
+                    colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(Icons.Rounded.Add, null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Nova Lista", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+            }
+        }
+
+        items(state.lists, key = { it.id }) { list ->
+            val isActive = list.id == state.activeList?.id
+            Surface(
+                onClick = { onSelectList(list.id) },
+                color = if (isActive) c.accentSoft else c.bgCard,
+                border = BorderStroke(1.dp, if (isActive) c.accent else c.border),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = list.title,
+                                color = if (isActive) c.accent else c.textMain,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 15.sp
+                            )
+                            Text(
+                                text = if (list.status == "completed") {
+                                    "Concluída • Total final ${FinanceEngine.formatCurrency(list.finalTotal ?: 0.0)}"
+                                } else {
+                                    val metaStr = list.budgetLimit?.let { " • Meta ${FinanceEngine.formatCurrency(it)}" }.orEmpty()
+                                    "Código ${list.shareCode}$metaStr"
+                                },
+                                color = c.textMuted,
+                                fontSize = 11.5.sp
+                            )
+                        }
+                        if (list.shareCode.isNotBlank()) {
+                            IconButton(
+                                onClick = {
+                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    cm.setPrimaryClip(ClipData.newPlainText("Código F.S. Compras", list.shareCode))
+                                }
+                            ) {
+                                Icon(Icons.Rounded.ContentCopy, contentDescription = "Copiar código", tint = c.textMuted, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { onSelectList(list.id) },
+                            border = BorderStroke(1.dp, c.border),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text("Abrir", color = c.textMain, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                        }
+                        OutlinedButton(
+                            onClick = { onRepeatList(list) },
+                            border = BorderStroke(1.dp, c.border),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text("Repetir", color = c.textMain, fontSize = 11.5.sp)
+                        }
+                        OutlinedButton(
+                            onClick = { onEditListClick(list) },
+                            border = BorderStroke(1.dp, c.border),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text("Editar", color = c.textMain, fontSize = 11.5.sp)
+                        }
+                        Spacer(Modifier.weight(1f))
+                        IconButton(onClick = { onDeleteListRequest(list) }) {
+                            Icon(Icons.Rounded.Delete, contentDescription = "Excluir lista", tint = c.danger, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShoppingSummaryTabContent(
+    state: ShoppingUiState,
+    onOpenFinishTrip: () -> Unit,
+    onOpenShare: () -> Unit
+) {
+    val c = ShopTheme.colors
+    val summary = state.summary
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item(key = "isolated_notice") {
+            Surface(
+                color = c.financeGreenSoft,
+                border = BorderStroke(1.dp, c.financeGreen.copy(alpha = 0.4f)),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "Contabilidade interna do supermercado — independente das contas do Gestor Financeiro.",
+                    color = c.financeGreen,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
+        }
+
+        item(key = "totals_card") {
+            Surface(
+                color = c.bgCard,
+                border = BorderStroke(1.dp, c.border),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = state.activeList?.title ?: "Resumo da Compra",
+                        color = c.textMain,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 16.sp
+                    )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        SummaryStatBox("No Carrinho", FinanceEngine.formatCurrency(summary.cartTotal), c.accent, Modifier.weight(1f))
+                        Spacer(Modifier.width(8.dp))
+                        SummaryStatBox("Projeção Total", FinanceEngine.formatCurrency(summary.projectedTotal), c.textMain, Modifier.weight(1f))
+                    }
+                    if (summary.budgetLimit != null && summary.budgetRemaining != null) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            SummaryStatBox("Meta Definida", FinanceEngine.formatCurrency(summary.budgetLimit), c.textMuted, Modifier.weight(1f))
+                            Spacer(Modifier.width(8.dp))
+                            val remColor = if (summary.budgetRemaining < 0) c.danger else c.success
+                            SummaryStatBox(
+                                if (summary.budgetRemaining < 0) "Excedeu" else "Restante",
+                                FinanceEngine.formatCurrency(kotlin.math.abs(summary.budgetRemaining)),
+                                remColor,
+                                Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = onOpenShare,
+                            border = BorderStroke(1.dp, c.border),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Convidar Casal", color = c.textMain, fontSize = 12.sp)
+                        }
+                        if (state.activeList?.status == "active") {
+                            Button(
+                                onClick = onOpenFinishTrip,
+                                colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Encerrar Compra ✓", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (summary.byMember.isNotEmpty()) {
+            item(key = "member_breakdown") {
+                MemberBreakdownCard(summary = summary, currentUserId = state.currentUserId)
+            }
+        }
+
+        if (summary.byCategory.isNotEmpty()) {
+            item(key = "category_breakdown") {
+                CategoryBreakdownCard(summary = summary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SummaryStatBox(
+    label: String,
+    value: String,
+    valueColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val c = ShopTheme.colors
+    Surface(
+        color = c.bgElevated,
+        border = BorderStroke(1.dp, c.border),
+        shape = RoundedCornerShape(12.dp),
+        modifier = modifier
+    ) {
+        Column(modifier = Modifier.padding(10.dp)) {
+            Text(label, color = c.textMuted, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+            Text(value, color = valueColor, fontSize = 15.5.sp, fontWeight = FontWeight.ExtraBold)
+        }
+    }
+}
+
+@Composable
+private fun MemberBreakdownCard(
+    summary: ShoppingSummary,
+    currentUserId: String
+) {
+    val c = ShopTheme.colors
+    Surface(
+        color = c.bgCard,
+        border = BorderStroke(1.dp, c.border),
+        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text("Quem Pegou / Subtotal", color = c.textMain, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            if (summary.byMember.isEmpty()) {
+                Text("Marque itens no carrinho para acompanhar quem pegou cada item.", color = c.textMuted, fontSize = 12.sp)
+            } else {
+                summary.byMember.forEach { member ->
+                    val ratio = if (summary.cartTotal > 0.0) (member.checkedAmount / summary.cartTotal).toFloat().coerceIn(0f, 1f) else 0f
+                    val isMe = member.memberId == currentUserId
+                    val barColor = if (isMe) c.partnerCyan else c.accent
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "${member.memberName} (${member.checkedCount})",
+                                color = c.textMain,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.5.sp
+                            )
+                            Text(
+                                text = FinanceEngine.formatCurrency(member.checkedAmount),
+                                color = barColor,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 12.5.sp
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(5.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(c.bgElevated)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(ratio)
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(barColor)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CategoryBreakdownCard(summary: ShoppingSummary) {
+    val c = ShopTheme.colors
+    Surface(
+        color = c.bgCard,
+        border = BorderStroke(1.dp, c.border),
+        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text("Por Corredor", color = c.textMain, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            summary.byCategory.forEach { cat ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "${ShoppingEngine.aisleEmoji(cat.category)} ${cat.category} (${cat.checkedCount}/${cat.totalCount})",
+                        color = c.textMain,
+                        fontSize = 12.5.sp
+                    )
+                    Text(
+                        text = FinanceEngine.formatCurrency(cat.checkedAmount),
+                        color = c.accent,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.5.sp
+                    )
+                }
+            }
+        }
+    }
+}
+
+private data class CorridorSection(
+    val key: String,
+    val title: String,
+    val isCheckedBucket: Boolean,
+    val items: List<ShoppingItem>
+)
+
+private fun buildCorridorSections(
+    items: List<ShoppingItem>,
+    filter: ShoppingFilter
+): List<CorridorSection> {
+    val pending = items.filter { !it.checked }
+    val checked = items.filter { it.checked }
+
+    val orderIndex = ShoppingEngine.AISLE_CATEGORIES
+        .mapIndexed { idx, name -> name to idx }
+        .toMap()
+
+    val sections = mutableListOf<CorridorSection>()
+
+    if (filter == ShoppingFilter.ALL || filter == ShoppingFilter.PENDING) {
+        pending
+            .groupBy { it.category.ifBlank { "Geral" } }
+            .entries
+            .sortedBy { orderIndex[it.key] ?: Int.MAX_VALUE }
+            .forEach { (cat, group) ->
+                sections.add(
+                    CorridorSection(
+                        key = "pending_$cat",
+                        title = "${ShoppingEngine.aisleEmoji(cat)} $cat",
+                        isCheckedBucket = false,
+                        items = group.sortedBy { it.name.lowercase() }
+                    )
+                )
+            }
+    }
+
+    if ((filter == ShoppingFilter.ALL || filter == ShoppingFilter.CHECKED) && checked.isNotEmpty()) {
+        sections.add(
+            CorridorSection(
+                key = "checked_bucket",
+                title = "✓ No Carrinho",
+                isCheckedBucket = true,
+                items = checked.sortedByDescending { it.checkedAt ?: it.updatedAt.orEmpty() }
+            )
+        )
+    }
+
+    return sections
+}

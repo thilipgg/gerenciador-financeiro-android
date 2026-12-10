@@ -7,6 +7,8 @@
     <string name="shortcut_new_income_long">Registrar nova receita</string>
     <string name="shortcut_monthly_short">Controle Mensal</string>
     <string name="shortcut_monthly_long">Ver saldo e limite até o pagamento</string>
+    <string name="shortcut_shopping_short">F.S. Compras</string>
+    <string name="shortcut_shopping_long">Abrir lista de compras do casal</string>
     <string name="widget_description">Saldo do mês com gráfico sparkline, total em contas, limite diário e próximo vencimento.</string>
     <string name="widget_free_balance_label">F.S. LTDA — Saldo Livre &amp; Pendências</string>
     <string name="widget_free_balance_description">Quanto sobra após pagar as contas pendentes do mês, total em bancos e limite diário.</string>
