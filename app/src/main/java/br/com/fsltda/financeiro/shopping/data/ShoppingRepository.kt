@@ -811,6 +811,516 @@ class ShoppingRepository(context: Context) {
     }
 
     // =========================================================
+    // NOTAS FISCAIS (NFC-e RJ / FOTO IA / EXPORTAÇÃO FINANÇAS)
+    // =========================================================
+
+    fun loadReceiptsSetupSql(): String = runCatching {
+        appContext.assets.open("shopping_receipts_schema.sql").bufferedReader().use { it.readText() }
+    }.getOrDefault("-- Arquivo supabase/shopping_receipts_schema.sql disponível no repositório.")
+
+    suspend fun fetchReceiptsWithItems(): Pair<
+        List<br.com.fsltda.financeiro.shopping.model.ShoppingReceipt>,
+        List<br.com.fsltda.financeiro.shopping.model.ShoppingReceiptItem>
+        > = withContext(Dispatchers.IO) {
+        if (isDemoMode) {
+            return@withContext demoMutex.withLock {
+                val store = readDemoStoreUnlocked()
+                store.receipts.sortedByDescending { it.issuedAt } to store.receiptItems
+            }
+        }
+        try {
+            val rawReceipts = SupabaseSessionClient.executeAuthenticatedRequest(appContext) { session ->
+                Request.Builder()
+                    .url("$baseUrl/rest/v1/shopping_receipts?select=*&order=issued_at.desc&limit=120")
+                    .addHeader("apikey", anonKey)
+                    .addHeader("Authorization", "Bearer ${session.accessToken}")
+                    .get()
+                    .build()
+            }
+            val receipts = json.decodeFromString<List<br.com.fsltda.financeiro.shopping.model.ShoppingReceipt>>(rawReceipts)
+            if (receipts.isEmpty()) {
+                return@withContext emptyList<br.com.fsltda.financeiro.shopping.model.ShoppingReceipt>() to
+                    emptyList<br.com.fsltda.financeiro.shopping.model.ShoppingReceiptItem>()
+            }
+            val receiptIds = receipts.map { it.id }.toSet()
+            val rawItems = SupabaseSessionClient.executeAuthenticatedRequest(appContext) { session ->
+                Request.Builder()
+                    .url("$baseUrl/rest/v1/shopping_receipt_items?select=*&order=created_at.desc&limit=2000")
+                    .addHeader("apikey", anonKey)
+                    .addHeader("Authorization", "Bearer ${session.accessToken}")
+                    .get()
+                    .build()
+            }
+            val items = json.decodeFromString<List<br.com.fsltda.financeiro.shopping.model.ShoppingReceiptItem>>(rawItems)
+                .filter { it.receiptId in receiptIds }
+            receipts to items
+        } catch (e: ApiException) {
+            if (isSchemaMissingError(e)) throw ReceiptsSchemaMissingException()
+            throw e
+        }
+    }
+
+    suspend fun saveReceiptWithItems(
+        listId: String?,
+        draft: br.com.fsltda.financeiro.shopping.model.ParsedReceiptDraft,
+        matchedCartItemByIndex: Map<Int, String> = emptyMap()
+    ): Pair<
+        br.com.fsltda.financeiro.shopping.model.ShoppingReceipt,
+        List<br.com.fsltda.financeiro.shopping.model.ShoppingReceiptItem>
+        > = withContext(Dispatchers.IO) {
+        val nowIso = Instant.now().toString()
+        val uid = currentLocalUser()?.id ?: "demo-user"
+        val cleanAccessKey = draft.accessKey?.filter { it.isDigit() }?.takeIf { it.length == 44 }
+        val issuedIso = draft.issuedAtIso.ifBlank { nowIso }
+
+        fun buildItemsForReceipt(receiptId: String, ownerId: String): List<br.com.fsltda.financeiro.shopping.model.ShoppingReceiptItem> {
+            return draft.items.mapIndexed { idx, item ->
+                val norm = computeNormalizedForDraftItem(item)
+                br.com.fsltda.financeiro.shopping.model.ShoppingReceiptItem(
+                    id = UUID.randomUUID().toString(),
+                    receiptId = receiptId,
+                    userId = ownerId,
+                    matchedShoppingItemId = matchedCartItemByIndex[idx],
+                    rawName = item.rawName.ifBlank { item.canonicalName }.trim(),
+                    canonicalName = item.canonicalName.ifBlank { item.rawName }.trim(),
+                    category = item.category.ifBlank { ShoppingEngine.inferCategory(item.canonicalName) },
+                    quantity = item.quantity.coerceAtLeast(0.001),
+                    unit = item.unit.ifBlank { "un" },
+                    unitPrice = ShoppingEngine.roundMoney(item.unitPrice),
+                    discount = ShoppingEngine.roundMoney(item.discount),
+                    totalPrice = ShoppingEngine.roundMoney(item.totalPrice),
+                    normalizedUnitPrice = norm?.first ?: item.normalizedUnitPrice,
+                    normalizedBaseUnit = norm?.second ?: item.normalizedBaseUnit,
+                    createdAt = issuedIso
+                )
+            }
+        }
+
+        if (isDemoMode) {
+            return@withContext demoMutex.withLock {
+                val store = readDemoStoreUnlocked()
+                val existing = cleanAccessKey?.let { ak ->
+                    store.receipts.firstOrNull { it.accessKey == ak }
+                }
+                if (existing != null) {
+                    val existingItems = store.receiptItems.filter { it.receiptId == existing.id }
+                    return@withLock existing to existingItems
+                }
+                val newReceiptId = "demo-rec-${UUID.randomUUID()}"
+                val receipt = br.com.fsltda.financeiro.shopping.model.ShoppingReceipt(
+                    id = newReceiptId,
+                    listId = listId,
+                    userId = uid,
+                    accessKey = cleanAccessKey,
+                    source = draft.source,
+                    storeName = draft.storeName.ifBlank { "Supermercado" },
+                    storeCnpj = draft.storeCnpj,
+                    storeCity = draft.storeCity,
+                    stateUf = draft.stateUf.ifBlank { "RJ" },
+                    issuedAt = issuedIso,
+                    subtotalAmount = ShoppingEngine.roundMoney(draft.subtotalAmount),
+                    discountAmount = ShoppingEngine.roundMoney(draft.discountAmount),
+                    totalAmount = ShoppingEngine.roundMoney(draft.totalAmount),
+                    paymentMethod = draft.paymentMethod,
+                    rawUrl = draft.rawUrl,
+                    createdAt = nowIso,
+                    updatedAt = nowIso
+                )
+                val items = buildItemsForReceipt(newReceiptId, uid)
+                writeDemoStoreUnlocked(
+                    store.copy(
+                        receipts = listOf(receipt) + store.receipts,
+                        receiptItems = items + store.receiptItems
+                    )
+                )
+                receipt to items
+            }
+        }
+
+        val session = SupabaseSessionClient.requireSession(appContext)
+        try {
+            if (cleanAccessKey != null) {
+                val dupRaw = SupabaseSessionClient.executeAuthenticatedRequest(appContext) { active ->
+                    Request.Builder()
+                        .url("$baseUrl/rest/v1/shopping_receipts?select=*&user_id=eq.${enc(active.user.id)}&access_key=eq.${enc(cleanAccessKey)}&limit=1")
+                        .addHeader("apikey", anonKey)
+                        .addHeader("Authorization", "Bearer ${active.accessToken}")
+                        .get()
+                        .build()
+                }
+                val existing = json.decodeFromString<List<br.com.fsltda.financeiro.shopping.model.ShoppingReceipt>>(dupRaw).firstOrNull()
+                if (existing != null) {
+                    val itemsRaw = SupabaseSessionClient.executeAuthenticatedRequest(appContext) { active ->
+                        Request.Builder()
+                            .url("$baseUrl/rest/v1/shopping_receipt_items?select=*&receipt_id=eq.${enc(existing.id)}")
+                            .addHeader("apikey", anonKey)
+                            .addHeader("Authorization", "Bearer ${active.accessToken}")
+                            .get()
+                            .build()
+                    }
+                    val existingItems = json.decodeFromString<List<br.com.fsltda.financeiro.shopping.model.ShoppingReceiptItem>>(itemsRaw)
+                    return@withContext existing to existingItems
+                }
+            }
+
+            val receiptId = UUID.randomUUID().toString()
+            val receiptPayload = buildJsonObject {
+                put("id", receiptId)
+                putNullable("list_id", listId)
+                put("user_id", session.user.id)
+                putNullable("access_key", cleanAccessKey)
+                put("source", draft.source)
+                put("store_name", draft.storeName.ifBlank { "Supermercado" })
+                putNullable("store_cnpj", draft.storeCnpj)
+                putNullable("store_city", draft.storeCity)
+                put("state_uf", draft.stateUf.ifBlank { "RJ" })
+                put("issued_at", issuedIso)
+                put("subtotal_amount", ShoppingEngine.roundMoney(draft.subtotalAmount))
+                put("discount_amount", ShoppingEngine.roundMoney(draft.discountAmount))
+                put("total_amount", ShoppingEngine.roundMoney(draft.totalAmount))
+                putNullable("payment_method", draft.paymentMethod)
+                putNullable("raw_url", draft.rawUrl)
+            }.toString()
+
+            val rawSavedReceipt = SupabaseSessionClient.executeAuthenticatedRequest(appContext) { active ->
+                Request.Builder()
+                    .url("$baseUrl/rest/v1/shopping_receipts")
+                    .addHeader("apikey", anonKey)
+                    .addHeader("Authorization", "Bearer ${active.accessToken}")
+                    .addHeader("Content-Type", "application/json")
+                    .addHeader("Prefer", "return=representation")
+                    .post(receiptPayload.toRequestBody(jsonMediaType))
+                    .build()
+            }
+            val savedReceipt = json.decodeFromString<List<br.com.fsltda.financeiro.shopping.model.ShoppingReceipt>>(rawSavedReceipt)
+                .firstOrNull()
+                ?: br.com.fsltda.financeiro.shopping.model.ShoppingReceipt(
+                    id = receiptId,
+                    listId = listId,
+                    userId = session.user.id,
+                    accessKey = cleanAccessKey,
+                    source = draft.source,
+                    storeName = draft.storeName.ifBlank { "Supermercado" },
+                    storeCnpj = draft.storeCnpj,
+                    storeCity = draft.storeCity,
+                    stateUf = draft.stateUf.ifBlank { "RJ" },
+                    issuedAt = issuedIso,
+                    subtotalAmount = ShoppingEngine.roundMoney(draft.subtotalAmount),
+                    discountAmount = ShoppingEngine.roundMoney(draft.discountAmount),
+                    totalAmount = ShoppingEngine.roundMoney(draft.totalAmount),
+                    paymentMethod = draft.paymentMethod,
+                    rawUrl = draft.rawUrl
+                )
+
+            val builtItems = buildItemsForReceipt(savedReceipt.id, session.user.id)
+            if (builtItems.isEmpty()) {
+                return@withContext savedReceipt to emptyList()
+            }
+
+            val itemsJsonArray = kotlinx.serialization.json.JsonArray(
+                builtItems.map { item ->
+                    buildJsonObject {
+                        put("id", item.id)
+                        put("receipt_id", item.receiptId)
+                        put("user_id", item.userId)
+                        putNullable("matched_shopping_item_id", item.matchedShoppingItemId)
+                        put("raw_name", item.rawName)
+                        put("canonical_name", item.canonicalName)
+                        put("category", item.category)
+                        put("quantity", item.quantity)
+                        put("unit", item.unit)
+                        put("unit_price", item.unitPrice)
+                        put("discount", item.discount)
+                        put("total_price", item.totalPrice)
+                        if (item.normalizedUnitPrice != null) put("normalized_unit_price", item.normalizedUnitPrice)
+                        else put("normalized_unit_price", JsonNull)
+                        putNullable("normalized_base_unit", item.normalizedBaseUnit)
+                    }
+                }
+            ).toString()
+
+            val rawSavedItems = SupabaseSessionClient.executeAuthenticatedRequest(appContext) { active ->
+                Request.Builder()
+                    .url("$baseUrl/rest/v1/shopping_receipt_items")
+                    .addHeader("apikey", anonKey)
+                    .addHeader("Authorization", "Bearer ${active.accessToken}")
+                    .addHeader("Content-Type", "application/json")
+                    .addHeader("Prefer", "return=representation")
+                    .post(itemsJsonArray.toRequestBody(jsonMediaType))
+                    .build()
+            }
+            val savedItems = json.decodeFromString<List<br.com.fsltda.financeiro.shopping.model.ShoppingReceiptItem>>(rawSavedItems)
+                .ifEmpty { builtItems }
+            savedReceipt to savedItems
+        } catch (e: ApiException) {
+            if (isSchemaMissingError(e)) throw ReceiptsSchemaMissingException()
+            throw e
+        }
+    }
+
+    suspend fun deleteReceipt(receiptId: String) = withContext(Dispatchers.IO) {
+        if (isDemoMode) {
+            demoMutex.withLock {
+                val store = readDemoStoreUnlocked()
+                writeDemoStoreUnlocked(
+                    store.copy(
+                        receipts = store.receipts.filterNot { it.id == receiptId },
+                        receiptItems = store.receiptItems.filterNot { it.receiptId == receiptId }
+                    )
+                )
+            }
+            return@withContext
+        }
+        try {
+            SupabaseSessionClient.executeAuthenticatedRequest(appContext) { session ->
+                Request.Builder()
+                    .url("$baseUrl/rest/v1/shopping_receipts?id=eq.${enc(receiptId)}")
+                    .addHeader("apikey", anonKey)
+                    .addHeader("Authorization", "Bearer ${session.accessToken}")
+                    .delete()
+                    .build()
+            }
+        } catch (e: ApiException) {
+            if (isSchemaMissingError(e)) throw ReceiptsSchemaMissingException()
+            throw e
+        }
+    }
+
+    suspend fun updateListExportedTransactionId(listId: String, transactionId: String) = withContext(Dispatchers.IO) {
+        if (listId.isBlank() || transactionId.isBlank()) return@withContext
+        if (isDemoMode) {
+            demoMutex.withLock {
+                val store = readDemoStoreUnlocked()
+                val next = store.lists.map {
+                    if (it.id == listId) it.copy(exportedTransactionId = transactionId) else it
+                }
+                writeDemoStoreUnlocked(store.copy(lists = next))
+            }
+            return@withContext
+        }
+        val payload = buildJsonObject {
+            put("exported_transaction_id", transactionId)
+        }.toString()
+        SupabaseSessionClient.executeAuthenticatedRequest(appContext) { session ->
+            Request.Builder()
+                .url("$baseUrl/rest/v1/shopping_lists?id=eq.${enc(listId)}")
+                .addHeader("apikey", anonKey)
+                .addHeader("Authorization", "Bearer ${session.accessToken}")
+                .addHeader("Content-Type", "application/json")
+                .addHeader("Prefer", "return=minimal")
+                .patch(payload.toRequestBody(jsonMediaType))
+                .build()
+        }
+    }
+
+    suspend fun updateReceiptExportedTransactionId(receiptId: String, transactionId: String) = withContext(Dispatchers.IO) {
+        if (receiptId.isBlank() || transactionId.isBlank()) return@withContext
+        if (isDemoMode) {
+            demoMutex.withLock {
+                val store = readDemoStoreUnlocked()
+                val next = store.receipts.map {
+                    if (it.id == receiptId) it.copy(exportedTransactionId = transactionId) else it
+                }
+                writeDemoStoreUnlocked(store.copy(receipts = next))
+            }
+            return@withContext
+        }
+        val payload = buildJsonObject {
+            put("exported_transaction_id", transactionId)
+        }.toString()
+        try {
+            SupabaseSessionClient.executeAuthenticatedRequest(appContext) { session ->
+                Request.Builder()
+                    .url("$baseUrl/rest/v1/shopping_receipts?id=eq.${enc(receiptId)}")
+                    .addHeader("apikey", anonKey)
+                    .addHeader("Authorization", "Bearer ${session.accessToken}")
+                    .addHeader("Content-Type", "application/json")
+                    .addHeader("Prefer", "return=minimal")
+                    .patch(payload.toRequestBody(jsonMediaType))
+                    .build()
+            }
+        } catch (e: ApiException) {
+            if (isSchemaMissingError(e)) throw ReceiptsSchemaMissingException()
+            throw e
+        }
+    }
+
+    suspend fun exportShoppingExpenseToFinance(
+        payload: br.com.fsltda.financeiro.shopping.domain.ShoppingExpenseExportPayload
+    ): br.com.fsltda.financeiro.model.Transaction = withContext(Dispatchers.IO) {
+        val cleanAmount = ShoppingEngine.roundMoney(payload.totalAmount)
+        if (cleanAmount <= 0.0) {
+            throw IllegalArgumentException("O valor para lançar no Finanças deve ser maior que zero.")
+        }
+
+        // Proteção anti-duplicação antes de inserir transação no Gestor Financeiro pessoal
+        if (!payload.receiptId.isNullOrBlank()) {
+            val (existingReceipts, _) = fetchReceiptsWithItems()
+            val alreadyExported = existingReceipts.firstOrNull { it.id == payload.receiptId }?.exportedTransactionId
+            if (!alreadyExported.isNullOrBlank()) {
+                throw IllegalStateException("Este cupom fiscal já foi lançado no seu Finanças.")
+            }
+        } else if (payload.listId.isNotBlank()) {
+            val lists = fetchLists()
+            val alreadyExported = lists.firstOrNull { it.id == payload.listId }?.exportedTransactionId
+            if (!alreadyExported.isNullOrBlank()) {
+                throw IllegalStateException("Esta lista já foi lançada no seu Finanças.")
+            }
+        }
+
+        val cleanDate = payload.dateIso.take(10).takeIf {
+            Regex("""^\d{4}-\d{2}-\d{2}$""").matches(it)
+        } ?: java.time.LocalDate.now().toString()
+
+        val label = payload.storeName?.takeIf { it.isNotBlank() }
+            ?.let { "Supermercado: $it" }
+            ?: "Supermercado: ${payload.title.ifBlank { "Compra do Mês" }}"
+
+        val txInput = br.com.fsltda.financeiro.model.TransactionInput(
+            description = label,
+            amount = cleanAmount,
+            type = "expense",
+            category = payload.suggestedCategory.ifBlank { "Alimentação" },
+            date = cleanDate,
+            dueDate = null,
+            paidStatus = "paid",
+            recurrence = null,
+            recurrenceEnd = null
+        )
+
+        val createdTx = br.com.fsltda.financeiro.data.FinanceRepository(appContext).insertTransaction(txInput)
+        if (!payload.receiptId.isNullOrBlank()) {
+            runCatching { updateReceiptExportedTransactionId(payload.receiptId, createdTx.id) }
+        }
+        if (payload.listId.isNotBlank()) {
+            runCatching { updateListExportedTransactionId(payload.listId, createdTx.id) }
+        }
+        createdTx
+    }
+
+    suspend fun parseReceiptPhotoViaEdgeFunction(
+        imageBytes: ByteArray,
+        mimeType: String = "image/jpeg"
+    ): br.com.fsltda.financeiro.shopping.model.ParsedReceiptDraft = withContext(Dispatchers.IO) {
+        if (isDemoMode) {
+            return@withContext createDemoAiPhotoDraft()
+        }
+        if (imageBytes.isEmpty()) {
+            throw IllegalArgumentException("Imagem vazia para análise da IA.")
+        }
+        val base64Image = android.util.Base64.encodeToString(imageBytes, android.util.Base64.NO_WRAP)
+        if (base64Image.length > 6_200_000) {
+            throw IllegalArgumentException("Foto muito grande mesmo após compressão. Tente recortar o cupom.")
+        }
+        val cleanMime = when (mimeType.lowercase()) {
+            "image/png" -> "image/png"
+            "image/webp" -> "image/webp"
+            else -> "image/jpeg"
+        }
+        val bodyStr = buildJsonObject {
+            put("image_base64", base64Image)
+            put("mime_type", cleanMime)
+        }.toString()
+
+        val aiClient = SupabaseSessionClient.httpClient.newBuilder()
+            .callTimeout(45, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(45, java.util.concurrent.TimeUnit.SECONDS)
+            .writeTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+
+        var session = SupabaseSessionClient.requireSession(appContext)
+        fun buildReq(token: String) = Request.Builder()
+            .url("$baseUrl/functions/v1/parse-receipt")
+            .addHeader("apikey", anonKey)
+            .addHeader("Authorization", "Bearer $token")
+            .addHeader("Content-Type", "application/json")
+            .post(bodyStr.toRequestBody(jsonMediaType))
+            .build()
+
+        val responseBody = aiClient.newCall(buildReq(session.accessToken)).execute().use { resp ->
+            val raw = resp.body?.string().orEmpty()
+            if (resp.isSuccessful) {
+                raw
+            } else if (resp.code == 401 && session.refreshToken.isNotBlank()) {
+                session = SupabaseSessionClient.getValidSessionOrNull(appContext, forceRefresh = true)
+                    ?: throw ApiException("Sessão expirada. Faça login novamente.", 401)
+                aiClient.newCall(buildReq(session.accessToken)).execute().use { retryResp ->
+                    val retryRaw = retryResp.body?.string().orEmpty()
+                    if (!retryResp.isSuccessful) {
+                        val msg = SupabaseSessionClient.parseSupabaseError(
+                            retryRaw,
+                            "Erro ${retryResp.code} ao analisar foto da nota."
+                        )
+                        throw ApiException(msg, retryResp.code)
+                    }
+                    retryRaw
+                }
+            } else {
+                val fallbackMsg = if (resp.code == 404) {
+                    "Edge Function 'parse-receipt' não publicada no Supabase ainda."
+                } else {
+                    SupabaseSessionClient.parseSupabaseError(raw, "Erro ${resp.code} ao ler cupom com IA.")
+                }
+                throw ApiException(fallbackMsg, resp.code)
+            }
+        }
+
+        br.com.fsltda.financeiro.shopping.domain.ReceiptEngine.parseReceiptFromEdgeJson(responseBody)
+            ?: throw IllegalStateException("A IA não encontrou itens legíveis nesta foto. Tente aproximar a câmera do cupom.")
+    }
+
+    private fun computeNormalizedForDraftItem(
+        item: br.com.fsltda.financeiro.shopping.model.ParsedReceiptItemDraft
+    ): Pair<Double, String>? {
+        val total = if (item.totalPrice > 0.0) item.totalPrice else item.unitPrice * item.quantity
+        if (total <= 0.0) return null
+        val u = item.unit.lowercase()
+        if (u == "kg" || u == "g" || u == "l" || u == "lt" || u == "ml" || u == "m" || u == "cm") {
+            val norm = ShoppingEngine.computeNormalizedUnitPrice(total, item.quantity.coerceAtLeast(0.001), item.unit)
+            if (norm != null) return norm.pricePerBaseUnit to norm.baseUnitLabel
+        }
+        val pkgSize = item.packageSize
+        val pkgUnit = item.packageUnit
+        if (pkgSize != null && pkgSize > 0.0 && !pkgUnit.isNullOrBlank()) {
+            val norm = ShoppingEngine.computeNormalizedUnitPrice(
+                total,
+                pkgSize * item.quantity.coerceAtLeast(1.0),
+                pkgUnit
+            )
+            if (norm != null) return norm.pricePerBaseUnit to norm.baseUnitLabel
+        }
+        return null
+    }
+
+    private fun createDemoAiPhotoDraft(): br.com.fsltda.financeiro.shopping.model.ParsedReceiptDraft {
+        val rawText = """
+            SUPERMERCADOS GUANABARA LTDA
+            CNPJ: 09.123.456/0001-78
+            TIJUCA - RIO DE JANEIRO - RJ
+            CARNE BOV PATIN RESF
+            Qtde.: 0,800   UN: KG   Vl. Unit.: 42,90   Vl. Total 34,32
+            LEITE UHT INT PIRAC 1L
+            Qtde.: 6   UN: UN   Vl. Unit.: 4,29   Vl. Total 25,74
+            BANANA PRATA KG
+            Qtde.: 1,200   UN: KG   Vl. Unit.: 6,49   Vl. Total 7,79
+            ARROZ TIO JOAO TP 1 5KG
+            Qtde.: 1   UN: UN   Vl. Unit.: 27,90   Vl. Total 27,90
+            CHOCOLATE LACTA 90G
+            Qtde.: 1   UN: UN   Vl. Unit.: 7,90   Vl. Total 7,90
+            Valor total R$: 107,25
+            Descontos R$: 3,60
+            Valor a pagar R$: 103,65
+            Forma de pagamento: Cartão de Crédito
+            Chave de acesso:
+            3326 1209 1234 5600 0178 6500 1000 4829 1312 3456 7890
+        """.trimIndent()
+        return br.com.fsltda.financeiro.shopping.domain.ReceiptEngine.parseSefazPlainText(
+            rawText = rawText,
+            source = "ai_photo"
+        )!!
+    }
+
+    // =========================================================
     // MODO VISITANTE LOCAL
     // =========================================================
 
@@ -819,11 +1329,21 @@ class ShoppingRepository(context: Context) {
         if (!raw.isNullOrBlank()) {
             runCatching {
                 val parsed = json.decodeFromString<ShoppingDemoStore>(raw)
-                if (parsed.lists.isNotEmpty()) return parsed
+                if (parsed.lists.isNotEmpty()) {
+                    if (parsed.receipts.isEmpty() && !prefs.getBoolean(KEY_DEMO_RECEIPTS_SEEDED, false)) {
+                        val (seedRec, seedItems) = createDemoReceiptsAndItems()
+                        val upgraded = parsed.copy(receipts = seedRec, receiptItems = seedItems)
+                        writeDemoStoreUnlocked(upgraded)
+                        prefs.edit().putBoolean(KEY_DEMO_RECEIPTS_SEEDED, true).apply()
+                        return upgraded
+                    }
+                    return parsed
+                }
             }
         }
         val seed = createInitialDemoStore()
         writeDemoStoreUnlocked(seed)
+        prefs.edit().putBoolean(KEY_DEMO_RECEIPTS_SEEDED, true).apply()
         return seed
     }
 
@@ -835,6 +1355,7 @@ class ShoppingRepository(context: Context) {
         val nowIso = Instant.now().toString()
         val mainListId = "demo-list-atacadao"
         val feiraListId = "demo-list-feira"
+        val (demoReceipts, demoReceiptItems) = createDemoReceiptsAndItems()
         return ShoppingDemoStore(
             lists = listOf(
                 ShoppingList(
@@ -895,8 +1416,123 @@ class ShoppingRepository(context: Context) {
                     checkedBy = "demo-partner", checkedByName = "Ana (Demo)", checkedAt = nowIso,
                     createdAt = nowIso, updatedAt = nowIso
                 )
+            ),
+            receipts = demoReceipts,
+            receiptItems = demoReceiptItems
+        )
+    }
+
+    private fun createDemoReceiptsAndItems(): Pair<
+        List<br.com.fsltda.financeiro.shopping.model.ShoppingReceipt>,
+        List<br.com.fsltda.financeiro.shopping.model.ShoppingReceiptItem>
+        > {
+        val now = Instant.now()
+        val rec1At = now.minus(32, java.time.temporal.ChronoUnit.DAYS).toString()
+        val rec2At = now.minus(18, java.time.temporal.ChronoUnit.DAYS).toString()
+        val rec3At = now.minus(6, java.time.temporal.ChronoUnit.DAYS).toString()
+
+        val rec1Id = "demo-rec-mundial-1"
+        val rec2Id = "demo-rec-guanabara-2"
+        val rec3Id = "demo-rec-zonasul-3"
+
+        val receipts = listOf(
+            br.com.fsltda.financeiro.shopping.model.ShoppingReceipt(
+                id = rec3Id,
+                userId = "demo-user",
+                source = "ai_photo",
+                storeName = "ZONA SUL TIJUCA",
+                storeCity = "RIO DE JANEIRO",
+                stateUf = "RJ",
+                issuedAt = rec3At,
+                subtotalAmount = 148.20,
+                discountAmount = 4.50,
+                totalAmount = 143.70,
+                paymentMethod = "Cartão de Crédito",
+                createdAt = rec3At,
+                updatedAt = rec3At
+            ),
+            br.com.fsltda.financeiro.shopping.model.ShoppingReceipt(
+                id = rec2Id,
+                userId = "demo-user",
+                accessKey = "33261109123456000178650010004829131234567891",
+                source = "sefaz_rj_qr",
+                storeName = "SUPERMERCADOS GUANABARA",
+                storeCity = "RIO DE JANEIRO",
+                stateUf = "RJ",
+                issuedAt = rec2At,
+                subtotalAmount = 132.50,
+                discountAmount = 6.20,
+                totalAmount = 126.30,
+                paymentMethod = "PIX",
+                createdAt = rec2At,
+                updatedAt = rec2At
+            ),
+            br.com.fsltda.financeiro.shopping.model.ShoppingReceipt(
+                id = rec1Id,
+                userId = "demo-user",
+                accessKey = "33261033456789000112650010002190441234567892",
+                source = "sefaz_rj_qr",
+                storeName = "SUPERMERCADOS MUNDIAL",
+                storeCity = "RIO DE JANEIRO",
+                stateUf = "RJ",
+                issuedAt = rec1At,
+                subtotalAmount = 186.40,
+                discountAmount = 0.0,
+                totalAmount = 186.40,
+                paymentMethod = "Débito",
+                createdAt = rec1At,
+                updatedAt = rec1At
             )
         )
+
+        fun rItem(
+            id: String,
+            recId: String,
+            name: String,
+            cat: String,
+            qty: Double,
+            unit: String,
+            unitPrice: Double,
+            total: Double,
+            normPrice: Double?,
+            normUnit: String?,
+            ts: String
+        ) = br.com.fsltda.financeiro.shopping.model.ShoppingReceiptItem(
+            id = id,
+            receiptId = recId,
+            userId = "demo-user",
+            rawName = name.uppercase(),
+            canonicalName = name,
+            category = cat,
+            quantity = qty,
+            unit = unit,
+            unitPrice = unitPrice,
+            totalPrice = total,
+            normalizedUnitPrice = normPrice,
+            normalizedBaseUnit = normUnit,
+            createdAt = ts
+        )
+
+        val items = listOf(
+            rItem("dr-1", rec1Id, "Patinho Moído", "Açougue", 0.9, "kg", 38.90, 35.01, 38.90, "kg", rec1At),
+            rItem("dr-2", rec1Id, "Leite Integral", "Laticínios", 6.0, "un", 4.49, 26.94, 4.49, "L", rec1At),
+            rItem("dr-3", rec1Id, "Arroz 5kg", "Mercearia", 1.0, "un", 26.90, 26.90, 5.38, "kg", rec1At),
+            rItem("dr-4", rec1Id, "Sabão em Pó Omo 1,6kg", "Limpeza", 1.0, "un", 22.90, 22.90, 14.31, "kg", rec1At),
+            rItem("dr-5", rec1Id, "Banana Prata", "Hortifruti", 1.4, "kg", 6.40, 8.96, 6.40, "kg", rec1At),
+
+            rItem("dr-6", rec2Id, "Patinho Moído", "Açougue", 0.8, "kg", 37.90, 30.32, 37.90, "kg", rec2At),
+            rItem("dr-7", rec2Id, "Leite Integral", "Laticínios", 8.0, "un", 4.29, 34.32, 4.29, "L", rec2At),
+            rItem("dr-8", rec2Id, "Café 500g", "Mercearia", 1.0, "un", 17.90, 17.90, 35.80, "kg", rec2At),
+            rItem("dr-9", rec2Id, "Banana Prata", "Hortifruti", 1.2, "kg", 6.20, 7.44, 6.20, "kg", rec2At),
+            rItem("dr-10", rec2Id, "Papel Higiênico", "Higiene", 1.0, "un", 22.50, 22.50, null, null, rec2At),
+
+            rItem("dr-11", rec3Id, "Patinho Moído", "Açougue", 0.85, "kg", 41.90, 35.62, 41.90, "kg", rec3At),
+            rItem("dr-12", rec3Id, "Leite Integral", "Laticínios", 6.0, "un", 4.99, 29.94, 4.99, "L", rec3At),
+            rItem("dr-13", rec3Id, "Banana Prata", "Hortifruti", 1.1, "kg", 7.49, 8.24, 7.49, "kg", rec3At),
+            rItem("dr-14", rec3Id, "Café 500g", "Mercearia", 1.0, "un", 19.90, 19.90, 39.80, "kg", rec3At),
+            rItem("dr-15", rec3Id, "Sabão em Pó Omo 1,6kg", "Limpeza", 1.0, "un", 24.90, 24.90, 15.56, "kg", rec3At)
+        )
+        return receipts to items
     }
 
     private fun isSchemaMissingError(e: ApiException): Boolean {
@@ -919,5 +1555,9 @@ class ShoppingRepository(context: Context) {
         private const val KEY_SHOPPING_CACHE = "shopping_cache_v1"
         private const val KEY_SHOPPING_OUTBOX = "shopping_outbox_v1"
         private const val KEY_SHOPPING_DEMO = "shopping_demo_store_v1"
+        private const val KEY_DEMO_RECEIPTS_SEEDED = "shopping_demo_receipts_seeded_v1"
     }
 }
+
+class ReceiptsSchemaMissingException :
+    IllegalStateException("Execute o SQL de Notas Fiscais no Supabase (supabase/shopping_receipts_schema.sql).")

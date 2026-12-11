@@ -243,12 +243,16 @@ data class PendingShoppingMutation(
 data class ShoppingCacheSnapshot(
     val lists: List<ShoppingList> = emptyList(),
     val itemsByList: Map<String, List<ShoppingItem>> = emptyMap(),
-    val membersByList: Map<String, List<ShoppingMember>> = emptyMap()
+    val membersByList: Map<String, List<ShoppingMember>> = emptyMap(),
+    val receipts: List<ShoppingReceipt> = emptyList(),
+    val receiptItems: List<ShoppingReceiptItem> = emptyList()
 )
 
 @Serializable
 data class ShoppingDemoStore(
     val lists: List<ShoppingList> = emptyList(),
     val items: List<ShoppingItem> = emptyList(),
-    val members: List<ShoppingMember> = emptyList()
+    val members: List<ShoppingMember> = emptyList(),
+    val receipts: List<ShoppingReceipt> = emptyList(),
+    val receiptItems: List<ShoppingReceiptItem> = emptyList()
 )

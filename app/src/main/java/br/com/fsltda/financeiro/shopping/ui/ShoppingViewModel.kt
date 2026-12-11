@@ -3,17 +3,29 @@ package br.com.fsltda.financeiro.shopping.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import br.com.fsltda.financeiro.domain.FinanceEngine
+import br.com.fsltda.financeiro.shopping.data.ReceiptsSchemaMissingException
 import br.com.fsltda.financeiro.shopping.data.ShoppingRealtimeClient
 import br.com.fsltda.financeiro.shopping.data.ShoppingRealtimeEvent
 import br.com.fsltda.financeiro.shopping.data.ShoppingRepository
 import br.com.fsltda.financeiro.shopping.data.ShoppingSchemaMissingException
+import br.com.fsltda.financeiro.shopping.domain.ReceiptEngine
 import br.com.fsltda.financeiro.shopping.domain.ShoppingEngine
+import br.com.fsltda.financeiro.shopping.domain.ShoppingExpenseExportPayload
+import br.com.fsltda.financeiro.shopping.domain.ShoppingFinanceBridge
+import br.com.fsltda.financeiro.shopping.model.CorridorXRay
+import br.com.fsltda.financeiro.shopping.model.ItemPriceHint
 import br.com.fsltda.financeiro.shopping.model.PriceMode
+import br.com.fsltda.financeiro.shopping.model.ProductPriceInsight
+import br.com.fsltda.financeiro.shopping.model.ReceiptAuditReport
+import br.com.fsltda.financeiro.shopping.model.ReplenishmentSuggestion
 import br.com.fsltda.financeiro.shopping.model.ShoppingCacheSnapshot
 import br.com.fsltda.financeiro.shopping.model.ShoppingFilter
 import br.com.fsltda.financeiro.shopping.model.ShoppingItem
 import br.com.fsltda.financeiro.shopping.model.ShoppingList
 import br.com.fsltda.financeiro.shopping.model.ShoppingMember
+import br.com.fsltda.financeiro.shopping.model.ShoppingReceipt
+import br.com.fsltda.financeiro.shopping.model.ShoppingReceiptItem
 import br.com.fsltda.financeiro.shopping.model.ShoppingSummary
 import br.com.fsltda.financeiro.shopping.model.ShoppingTab
 import br.com.fsltda.financeiro.util.SoundManager
@@ -120,10 +132,16 @@ class ShoppingViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private val _receiptState = MutableStateFlow(
+        ReceiptFeatureState(receiptsSetupSql = repository.loadReceiptsSetupSql())
+    )
+    val receiptState: StateFlow<ReceiptFeatureState> = _receiptState.asStateFlow()
+
     fun onForegroundStart(initialShareCode: String? = null) {
         isForeground = true
         val user = repository.currentLocalUser()
         soundManager.enabled = repository.isSoundEnabled()
+        val cachedSnapshot = repository.readCache()
         _uiState.update {
             it.copy(
                 isDarkTheme = repository.isDarkTheme(),
@@ -132,6 +150,9 @@ class ShoppingViewModel(application: Application) : AndroidViewModel(application
                 currentUserName = user?.displayName ?: "Você",
                 liveConnectionStatus = if (repository.isDemoMode) LiveSyncStatus.DEMO else it.liveConnectionStatus
             )
+        }
+        if (cachedSnapshot.receipts.isNotEmpty() || cachedSnapshot.receiptItems.isNotEmpty()) {
+            updateReceiptDerivedState(cachedSnapshot.receipts, cachedSnapshot.receiptItems)
         }
         viewModelScope.launch {
             if (!initialShareCode.isNullOrBlank()) {
@@ -239,6 +260,7 @@ class ShoppingViewModel(application: Application) : AndroidViewModel(application
                     )
                 }
                 persistCurrentCache(activeLists, nextActiveId, members, mergedItems)
+                refreshReceiptsInternal()
 
                 if (isForeground && !repository.isDemoMode && nextActiveId != null) {
                     val uid = _uiState.value.currentUserId
@@ -560,9 +582,15 @@ class ShoppingViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun finishShoppingTrip(carryUncheckedToNewList: Boolean, onDone: (() -> Unit)? = null) {
+    fun finishShoppingTrip(
+        carryUncheckedToNewList: Boolean,
+        exportToFinance: Boolean = false,
+        financeCategory: String = "Alimentação",
+        onDone: (() -> Unit)? = null
+    ) {
         val active = _uiState.value.activeList ?: return
         val total = _uiState.value.summary.cartTotal
+        val checkedCount = _uiState.value.items.count { it.checked }
         val unchecked = _uiState.value.items.filter { !it.checked }
 
         viewModelScope.launch {
@@ -582,9 +610,34 @@ class ShoppingViewModel(application: Application) : AndroidViewModel(application
                     repository.setLastActiveListId(nextList.id)
                     _uiState.update { it.copy(activeListId = nextList.id) }
                 }
+
+                var exportSummaryMsg = ""
+                if (exportToFinance &&
+                    ShoppingFinanceBridge.ENABLE_FINANCE_EXPORT &&
+                    total > 0.0 &&
+                    active.exportedTransactionId.isNullOrBlank()
+                ) {
+                    runCatching {
+                        repository.exportShoppingExpenseToFinance(
+                            ShoppingExpenseExportPayload(
+                                listId = active.id,
+                                title = active.title,
+                                totalAmount = total,
+                                dateIso = Instant.now().toString().take(10),
+                                suggestedCategory = financeCategory,
+                                itemCount = checkedCount
+                            )
+                        )
+                    }.onSuccess { tx ->
+                        exportSummaryMsg = " Lançado no Finanças (${FinanceEngine.formatCurrency(tx.amount)})!"
+                    }.onFailure { err ->
+                        exportSummaryMsg = " (Aviso Finanças: ${err.message})"
+                    }
+                }
+
                 soundManager.playSuccess()
                 _uiState.update { it.copy(isSubmitting = false) }
-                showToast("Compra encerrada e salva no histórico interno!")
+                showToast("Compra encerrada!$exportSummaryMsg")
                 onDone?.invoke()
                 refreshAll()
             } catch (e: Exception) {
@@ -868,6 +921,395 @@ class ShoppingViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    // =========================================================
+    // NOTAS FISCAIS, HISTÓRICO DE PREÇOS, RAIO-X & REPOSIÇÃO
+    // =========================================================
+
+    fun refreshReceipts() {
+        viewModelScope.launch {
+            refreshReceiptsInternal()
+        }
+    }
+
+    fun markReceiptsSqlConfigured() {
+        _receiptState.update { it.copy(needsReceiptsSqlSetup = false) }
+        refreshReceipts()
+    }
+
+    private suspend fun refreshReceiptsInternal() {
+        try {
+            val (receipts, receiptItems) = repository.fetchReceiptsWithItems()
+            _receiptState.update { it.copy(needsReceiptsSqlSetup = false) }
+            updateReceiptDerivedState(receipts, receiptItems)
+            persistCurrentCache(
+                lists = _uiState.value.lists,
+                activeListId = _uiState.value.activeListId,
+                members = _uiState.value.members,
+                items = _uiState.value.items,
+                receiptsOverride = receipts,
+                receiptItemsOverride = receiptItems
+            )
+        } catch (_: ReceiptsSchemaMissingException) {
+            _receiptState.update { it.copy(needsReceiptsSqlSetup = true) }
+        } catch (_: Exception) {
+            // Mantém dados em cache sem interromper compras no corredor
+        }
+    }
+
+    private fun updateReceiptDerivedState(
+        receipts: List<ShoppingReceipt>,
+        receiptItems: List<ShoppingReceiptItem>,
+        cartItems: List<ShoppingItem> = _uiState.value.items,
+        daysWindow: Int = _receiptState.value.corridorXRayDays
+    ) {
+        val insights = ReceiptEngine.computeProductPriceInsights(receipts, receiptItems)
+        val hints = ReceiptEngine.computeItemPriceHints(cartItems, insights)
+        val xRay = ReceiptEngine.computeCorridorXRay(receipts, receiptItems, daysWindow)
+        val replenishment = ReceiptEngine.computeReplenishmentSuggestions(receipts, receiptItems, cartItems)
+
+        _receiptState.update {
+            it.copy(
+                receipts = receipts,
+                receiptItems = receiptItems,
+                priceInsights = insights,
+                itemPriceHints = hints,
+                corridorXRayDays = daysWindow,
+                corridorXRay = xRay,
+                replenishmentSuggestions = replenishment
+            )
+        }
+    }
+
+    fun setCorridorXRayDays(days: Int) {
+        val cleanDays = if (days >= 90) 90 else 30
+        val current = _receiptState.value
+        val xRay = ReceiptEngine.computeCorridorXRay(current.receipts, current.receiptItems, cleanDays)
+        _receiptState.update {
+            it.copy(corridorXRayDays = cleanDays, corridorXRay = xRay)
+        }
+    }
+
+    fun openPriceHistoryForProduct(productKey: String?) {
+        soundManager.playClick()
+        _receiptState.update {
+            it.copy(selectedInsightProductKey = productKey ?: it.priceInsights.firstOrNull()?.productKey)
+        }
+    }
+
+    fun closePriceHistory() {
+        _receiptState.update { it.copy(selectedInsightProductKey = null) }
+    }
+
+    fun startSefazQrOrKeyFlow(rawQrOrKey: String) {
+        val key = ReceiptEngine.extractAccessKey(rawQrOrKey)
+        val url = ReceiptEngine.resolveSefazUrl(rawQrOrKey)
+        if (url == null) {
+            showToast("QR Code ou chave de 44 dígitos inválida. Cole o link da SEFAZ-RJ ou 44 números.", isError = true)
+            return
+        }
+        val uf = ReceiptEngine.extractStateUfFromAccessKey(key)
+        if (uf != null && uf != "RJ") {
+            showToast("Nota identificada para UF $uf — tentando abrir no portal.")
+        }
+        _receiptState.update {
+            it.copy(
+                activeSefazUrl = url,
+                activeSefazAccessKey = key
+            )
+        }
+    }
+
+    fun dismissSefazWebView() {
+        _receiptState.update {
+            it.copy(activeSefazUrl = null, activeSefazAccessKey = null)
+        }
+    }
+
+    fun onSefazDomExtracted(payloadJson: String) {
+        val currentUrl = _receiptState.value.activeSefazUrl
+        val draft = ReceiptEngine.parseSefazDomPayload(payloadJson, currentUrl)
+        if (draft == null || draft.items.isEmpty()) {
+            showToast(
+                "Não foi possível extrair itens dessa tela. Tente aguardar carregar ou usar 'Colar Texto' / 'Foto IA'.",
+                isError = true
+            )
+            return
+        }
+        soundManager.playSuccess()
+        val audit = ReceiptEngine.auditCartAgainstReceipt(_uiState.value.items, draft)
+        _receiptState.update {
+            it.copy(
+                activeSefazUrl = null,
+                activeSefazAccessKey = null,
+                pendingAuditReport = audit
+            )
+        }
+    }
+
+    fun parsePastedReceiptText(rawText: String, onParsed: (() -> Unit)? = null) {
+        val draft = ReceiptEngine.parseSefazPlainText(rawText, source = "pasted_text")
+        if (draft == null || draft.items.isEmpty()) {
+            showToast("Nenhum item encontrado no texto colado. Confira se copiou os produtos da nota.", isError = true)
+            return
+        }
+        soundManager.playSuccess()
+        val audit = ReceiptEngine.auditCartAgainstReceipt(_uiState.value.items, draft)
+        _receiptState.update { it.copy(pendingAuditReport = audit) }
+        onParsed?.invoke()
+    }
+
+    fun parseReceiptImageBytes(
+        imageBytes: ByteArray,
+        mimeType: String = "image/jpeg",
+        onParsed: (() -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            _receiptState.update {
+                it.copy(
+                    isParsingReceipt = true,
+                    parsingStatusLabel = "Lendo cupom fiscal com Gemini Flash..."
+                )
+            }
+            try {
+                val draft = repository.parseReceiptPhotoViaEdgeFunction(imageBytes, mimeType)
+                val audit = ReceiptEngine.auditCartAgainstReceipt(_uiState.value.items, draft)
+                soundManager.playSuccess()
+                _receiptState.update {
+                    it.copy(
+                        isParsingReceipt = false,
+                        parsingStatusLabel = "",
+                        pendingAuditReport = audit
+                    )
+                }
+                onParsed?.invoke()
+            } catch (e: Exception) {
+                _receiptState.update {
+                    it.copy(isParsingReceipt = false, parsingStatusLabel = "")
+                }
+                showToast(e.message ?: "Falha ao analisar foto da nota.", isError = true)
+            }
+        }
+    }
+
+    fun dismissPendingAudit() {
+        _receiptState.update { it.copy(pendingAuditReport = null, isSavingReceipt = false) }
+    }
+
+    fun confirmAndSaveReceipt(
+        alsoUpdateCartPrices: Boolean,
+        alsoExportToFinance: Boolean,
+        financeCategory: String = "Alimentação",
+        alsoCloseActiveList: Boolean = false,
+        onDone: (() -> Unit)? = null
+    ) {
+        val report = _receiptState.value.pendingAuditReport ?: return
+        val draft = report.draft
+        val activeList = _uiState.value.activeList
+
+        viewModelScope.launch {
+            _receiptState.update { it.copy(isSavingReceipt = true) }
+            try {
+                val matchedByIndex = mutableMapOf<Int, String>()
+                report.rows.forEach { row ->
+                    val rItem = row.receiptItem
+                    val cItem = row.cartItem
+                    if (rItem != null && cItem != null) {
+                        val idx = draft.items.indexOf(rItem)
+                        if (idx >= 0) matchedByIndex[idx] = cItem.id
+                    }
+                }
+
+                val (savedReceipt, savedItems) = repository.saveReceiptWithItems(
+                    listId = activeList?.id,
+                    draft = draft,
+                    matchedCartItemByIndex = matchedByIndex
+                )
+
+                if (alsoUpdateCartPrices && activeList != null) {
+                    val uid = _uiState.value.currentUserId.ifBlank { "local" }
+                    val uName = _uiState.value.currentUserName
+                    val nowIso = Instant.now().toString()
+                    val matchedPairs = report.rows.mapNotNull { row ->
+                        val c = row.cartItem
+                        val r = row.receiptItem
+                        if (c != null && r != null && r.totalPrice > 0.0) c to r else null
+                    }
+                    if (matchedPairs.isNotEmpty()) {
+                        val mapById = matchedPairs.associate { (c, r) -> c.id to r }
+                        val nextCart = _uiState.value.items.map { item ->
+                            val r = mapById[item.id] ?: return@map item
+                            val cleanQty = r.quantity.coerceAtLeast(0.001)
+                            val effPrice = if (r.unitPrice > 0.0) r.unitPrice
+                            else ShoppingEngine.roundMoney(r.totalPrice / cleanQty)
+                            item.copy(
+                                quantity = cleanQty,
+                                unit = r.unit.ifBlank { item.unit },
+                                unitPrice = ShoppingEngine.roundMoney(effPrice),
+                                priceMode = PriceMode.PER_UNIT.storageValue,
+                                checked = true,
+                                checkedBy = item.checkedBy ?: uid,
+                                checkedByName = item.checkedByName ?: uName,
+                                checkedAt = item.checkedAt ?: nowIso,
+                                claimingBy = null,
+                                claimingByName = null,
+                                updatedBy = uid,
+                                updatedAt = nowIso
+                            )
+                        }
+                        updateItemsInState(nextCart)
+
+                        matchedPairs.forEach { (cartItem, recItem) ->
+                            val cleanQty = recItem.quantity.coerceAtLeast(0.001)
+                            val effPrice = if (recItem.unitPrice > 0.0) recItem.unitPrice
+                            else ShoppingEngine.roundMoney(recItem.totalPrice / cleanQty)
+                            repository.patchItemPriceAndQty(
+                                listId = cartItem.listId,
+                                itemId = cartItem.id,
+                                quantity = cleanQty,
+                                unit = recItem.unit.ifBlank { cartItem.unit },
+                                unitPrice = ShoppingEngine.roundMoney(effPrice),
+                                priceMode = PriceMode.PER_UNIT.storageValue,
+                                packageSize = recItem.packageSize ?: cartItem.packageSize,
+                                packageUnit = recItem.packageUnit ?: cartItem.packageUnit,
+                                alsoCheck = true,
+                                userId = uid,
+                                userName = uName
+                            )
+                        }
+                    }
+                }
+
+                if (alsoCloseActiveList && activeList != null && activeList.status == "active") {
+                    val finalTotal = if (draft.totalAmount > 0.0) draft.totalAmount else _uiState.value.summary.cartTotal
+                    repository.updateList(
+                        listId = activeList.id,
+                        status = "completed",
+                        finalTotal = finalTotal
+                    )
+                }
+
+                var financeMsg: String? = null
+                var financeErr: String? = null
+                if (alsoExportToFinance && ShoppingFinanceBridge.ENABLE_FINANCE_EXPORT) {
+                    val exportAmount = if (draft.totalAmount > 0.0) draft.totalAmount else report.cartTotal
+                    runCatching {
+                        repository.exportShoppingExpenseToFinance(
+                            ShoppingExpenseExportPayload(
+                                listId = activeList?.id.orEmpty(),
+                                title = activeList?.title ?: draft.storeName,
+                                totalAmount = exportAmount,
+                                dateIso = draft.issuedAtIso.take(10),
+                                suggestedCategory = financeCategory,
+                                itemCount = draft.items.size,
+                                storeName = draft.storeName,
+                                accessKey = draft.accessKey,
+                                discountAmount = draft.discountAmount,
+                                receiptId = savedReceipt.id
+                            )
+                        )
+                    }.onSuccess { tx ->
+                        financeMsg = FinanceEngine.formatCurrency(tx.amount)
+                    }.onFailure { err ->
+                        financeErr = err.message
+                    }
+                }
+
+                soundManager.playSuccess()
+                _receiptState.update { it.copy(isSavingReceipt = false, pendingAuditReport = null) }
+                val toastMsg = when {
+                    financeMsg != null -> "Nota salva (${savedItems.size} itens) e lançada no Finanças ($financeMsg)!"
+                    financeErr != null -> "Nota salva (${savedItems.size} itens). Finanças: $financeErr"
+                    else -> "Nota salva no histórico (${savedItems.size} itens)!"
+                }
+                showToast(toastMsg)
+                onDone?.invoke()
+                refreshReceiptsInternal()
+                refreshAll()
+            } catch (e: ReceiptsSchemaMissingException) {
+                _receiptState.update { it.copy(isSavingReceipt = false, needsReceiptsSqlSetup = true) }
+                showToast(e.message ?: "Execute o SQL de Notas Fiscais no Supabase.", isError = true)
+            } catch (e: Exception) {
+                _receiptState.update { it.copy(isSavingReceipt = false) }
+                showToast(e.message ?: "Erro ao salvar cupom fiscal.", isError = true)
+            }
+        }
+    }
+
+    fun deleteReceipt(receiptId: String) {
+        viewModelScope.launch {
+            try {
+                repository.deleteReceipt(receiptId)
+                val nextReceipts = _receiptState.value.receipts.filterNot { it.id == receiptId }
+                val nextItems = _receiptState.value.receiptItems.filterNot { it.receiptId == receiptId }
+                updateReceiptDerivedState(nextReceipts, nextItems)
+                persistCurrentCache(
+                    lists = _uiState.value.lists,
+                    activeListId = _uiState.value.activeListId,
+                    members = _uiState.value.members,
+                    items = _uiState.value.items,
+                    receiptsOverride = nextReceipts,
+                    receiptItemsOverride = nextItems
+                )
+                soundManager.playDelete()
+                showToast("Cupom removido do histórico.")
+            } catch (e: Exception) {
+                showToast(e.message ?: "Erro ao excluir cupom.", isError = true)
+            }
+        }
+    }
+
+    fun createReplenishmentList(
+        selectedSuggestions: List<ReplenishmentSuggestion>,
+        onDone: (() -> Unit)? = null
+    ) {
+        if (selectedSuggestions.isEmpty()) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSubmitting = true) }
+            try {
+                val estimatedTotal = ShoppingEngine.roundMoney(
+                    selectedSuggestions.sumOf {
+                        ShoppingEngine.effectiveBillingQuantity(it.suggestedQuantity, it.suggestedUnit) * it.estimatedUnitPrice
+                    } * 1.15
+                ).takeIf { it > 0.0 }
+                val created = repository.createList("Reposição Inteligente", estimatedTotal)
+                val uid = _uiState.value.currentUserId.ifBlank { null }
+                selectedSuggestions.forEach { sug ->
+                    repository.insertItem(
+                        ShoppingItem(
+                            id = UUID.randomUUID().toString(),
+                            listId = created.id,
+                            name = sug.name,
+                            category = sug.category,
+                            quantity = sug.suggestedQuantity.coerceAtLeast(0.001),
+                            unit = sug.suggestedUnit.ifBlank { "un" },
+                            unitPrice = 0.0,
+                            priceMode = PriceMode.PER_UNIT.storageValue,
+                            lastUnitPrice = sug.estimatedUnitPrice.takeIf { it > 0.0 },
+                            checked = false,
+                            createdBy = uid,
+                            updatedBy = uid
+                        )
+                    )
+                }
+                repository.setLastActiveListId(created.id)
+                soundManager.playSuccess()
+                _uiState.update {
+                    it.copy(
+                        isSubmitting = false,
+                        activeListId = created.id,
+                        activeTab = ShoppingTab.CART
+                    )
+                }
+                showToast("Lista \"Reposição Inteligente\" criada com ${selectedSuggestions.size} itens!")
+                onDone?.invoke()
+                refreshAll()
+            } catch (e: Exception) {
+                _uiState.update { it.copy(isSubmitting = false) }
+                showToast(e.message ?: "Erro ao criar lista de reposição.", isError = true)
+            }
+        }
+    }
+
     private fun updateItemsInState(nextItems: List<ShoppingItem>) {
         val activeList = _uiState.value.activeList
         _uiState.update {
@@ -876,6 +1318,11 @@ class ShoppingViewModel(application: Application) : AndroidViewModel(application
                 summary = ShoppingEngine.computeSummary(nextItems, activeList?.budgetLimit)
             )
         }
+        updateReceiptDerivedState(
+            receipts = _receiptState.value.receipts,
+            receiptItems = _receiptState.value.receiptItems,
+            cartItems = nextItems
+        )
         persistCurrentCache(_uiState.value.lists, activeList?.id, _uiState.value.members, nextItems)
     }
 
@@ -888,7 +1335,9 @@ class ShoppingViewModel(application: Application) : AndroidViewModel(application
         lists: List<ShoppingList>,
         activeListId: String?,
         members: List<ShoppingMember>,
-        items: List<ShoppingItem>
+        items: List<ShoppingItem>,
+        receiptsOverride: List<ShoppingReceipt>? = null,
+        receiptItemsOverride: List<ShoppingReceiptItem>? = null
     ) {
         val prev = repository.readCache()
         val nextItemsMap = prev.itemsByList.toMutableMap()
@@ -901,8 +1350,29 @@ class ShoppingViewModel(application: Application) : AndroidViewModel(application
             ShoppingCacheSnapshot(
                 lists = lists,
                 itemsByList = nextItemsMap,
-                membersByList = nextMembersMap
+                membersByList = nextMembersMap,
+                receipts = receiptsOverride ?: prev.receipts,
+                receiptItems = receiptItemsOverride ?: prev.receiptItems
             )
         )
     }
 }
+
+data class ReceiptFeatureState(
+    val receipts: List<ShoppingReceipt> = emptyList(),
+    val receiptItems: List<ShoppingReceiptItem> = emptyList(),
+    val priceInsights: List<ProductPriceInsight> = emptyList(),
+    val itemPriceHints: Map<String, ItemPriceHint> = emptyMap(),
+    val corridorXRayDays: Int = 30,
+    val corridorXRay: CorridorXRay = CorridorXRay(30, 0, 0.0, emptyList()),
+    val replenishmentSuggestions: List<ReplenishmentSuggestion> = emptyList(),
+    val needsReceiptsSqlSetup: Boolean = false,
+    val receiptsSetupSql: String = "",
+    val isParsingReceipt: Boolean = false,
+    val parsingStatusLabel: String = "",
+    val activeSefazUrl: String? = null,
+    val activeSefazAccessKey: String? = null,
+    val pendingAuditReport: ReceiptAuditReport? = null,
+    val isSavingReceipt: Boolean = false,
+    val selectedInsightProductKey: String? = null
+)

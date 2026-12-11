@@ -1,4 +1,16 @@
-import { getCurrentUser, isDemoMode, supabase } from './db.js';
+import { getCurrentUser, insertTransaction, isDemoMode, supabase } from './db.js';
+import {
+  extractAccessKey,
+  extractStateUfFromAccessKey,
+  resolveSefazUrl,
+  parseSefazPlainText,
+  parseReceiptFromEdgeResponse,
+  auditCartAgainstReceipt,
+  computeProductPriceInsights,
+  computeItemPriceHints,
+  computeCorridorXRay,
+  computeReplenishmentSuggestions,
+} from './receipt-engine.js?v=1';
 
 // =====================================================================
 // MOTOR PURO DE REGRAS (Espelho JS do ShoppingEngine.kt)
@@ -19,8 +31,10 @@ const AISLE_CATEGORIES = [
 
 const SHARE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const DEMO_STORE_KEY = 'fs-shopping-demo-v1';
+const DEMO_RECEIPTS_SEEDED_KEY = 'fs-shopping-demo-receipts-v1';
 const CACHE_STORE_KEY = 'fs-shopping-cache-v1';
 const ACTIVE_LIST_KEY = 'fs-shopping-active-list-v1';
+const FINANCE_CATEGORIES = ['Alimentação', 'Moradia', 'Transporte', 'Lazer', 'Outros'];
 const BRL_FORMATTER = new Intl.NumberFormat('pt-BR', {
   style: 'currency',
   currency: 'BRL',
@@ -622,6 +636,13 @@ const state = {
   activeListId: localStorage.getItem(ACTIVE_LIST_KEY) || null,
   members: [],
   items: [],
+  receipts: [],
+  receiptItems: [],
+  needsReceiptsSqlSetup: false,
+  corridorXRayDays: 30,
+  selectedReplenishKeys: null,
+  qrStream: null,
+  qrScanTimer: null,
   onlinePartnerNames: [],
   liveStatus: 'offline', // 'live' | 'polling' | 'offline' | 'demo'
   liveBanner: null,
@@ -673,17 +694,133 @@ function isSqlMissingError(err) {
   );
 }
 
+function createDemoReceiptsSeed() {
+  const now = Date.now();
+  const rec1At = new Date(now - 32 * 86_400_000).toISOString();
+  const rec2At = new Date(now - 18 * 86_400_000).toISOString();
+  const rec3At = new Date(now - 6 * 86_400_000).toISOString();
+
+  const rec1Id = 'demo-rec-mundial-1';
+  const rec2Id = 'demo-rec-guanabara-2';
+  const rec3Id = 'demo-rec-zonasul-3';
+
+  const receipts = [
+    {
+      id: rec3Id,
+      list_id: null,
+      user_id: 'demo-user',
+      access_key: null,
+      source: 'ai_photo',
+      store_name: 'ZONA SUL TIJUCA',
+      store_city: 'RIO DE JANEIRO',
+      state_uf: 'RJ',
+      issued_at: rec3At,
+      subtotal_amount: 148.20,
+      discount_amount: 4.50,
+      total_amount: 143.70,
+      payment_method: 'Cartão de Crédito',
+      exported_transaction_id: null,
+      created_at: rec3At,
+      updated_at: rec3At,
+    },
+    {
+      id: rec2Id,
+      list_id: null,
+      user_id: 'demo-user',
+      access_key: '33261109123456000178650010004829131234567891',
+      source: 'sefaz_rj_qr',
+      store_name: 'SUPERMERCADOS GUANABARA',
+      store_city: 'RIO DE JANEIRO',
+      state_uf: 'RJ',
+      issued_at: rec2At,
+      subtotal_amount: 132.50,
+      discount_amount: 6.20,
+      total_amount: 126.30,
+      payment_method: 'PIX',
+      exported_transaction_id: null,
+      created_at: rec2At,
+      updated_at: rec2At,
+    },
+    {
+      id: rec1Id,
+      list_id: null,
+      user_id: 'demo-user',
+      access_key: '33261033456789000112650010002190441234567892',
+      source: 'sefaz_rj_qr',
+      store_name: 'SUPERMERCADOS MUNDIAL',
+      store_city: 'RIO DE JANEIRO',
+      state_uf: 'RJ',
+      issued_at: rec1At,
+      subtotal_amount: 186.40,
+      discount_amount: 0,
+      total_amount: 186.40,
+      payment_method: 'Débito',
+      exported_transaction_id: null,
+      created_at: rec1At,
+      updated_at: rec1At,
+    },
+  ];
+
+  const rItem = (id, receipt_id, name, category, quantity, unit, unit_price, total_price, normalized_unit_price, normalized_base_unit, created_at) => ({
+    id,
+    receipt_id,
+    user_id: 'demo-user',
+    matched_shopping_item_id: null,
+    raw_name: name.toUpperCase(),
+    canonical_name: name,
+    category,
+    quantity,
+    unit,
+    unit_price,
+    discount: 0,
+    total_price,
+    normalized_unit_price,
+    normalized_base_unit,
+    created_at,
+  });
+
+  const receiptItems = [
+    rItem('dr-1', rec1Id, 'Patinho Moído', 'Açougue', 0.9, 'kg', 38.90, 35.01, 38.90, 'kg', rec1At),
+    rItem('dr-2', rec1Id, 'Leite Integral', 'Laticínios', 6, 'un', 4.49, 26.94, 4.49, 'L', rec1At),
+    rItem('dr-3', rec1Id, 'Arroz 5kg', 'Mercearia', 1, 'un', 26.90, 26.90, 5.38, 'kg', rec1At),
+    rItem('dr-4', rec1Id, 'Sabão em Pó Omo 1,6kg', 'Limpeza', 1, 'un', 22.90, 22.90, 14.31, 'kg', rec1At),
+    rItem('dr-5', rec1Id, 'Banana Prata', 'Hortifruti', 1.4, 'kg', 6.40, 8.96, 6.40, 'kg', rec1At),
+    rItem('dr-6', rec2Id, 'Patinho Moído', 'Açougue', 0.8, 'kg', 37.90, 30.32, 37.90, 'kg', rec2At),
+    rItem('dr-7', rec2Id, 'Leite Integral', 'Laticínios', 8, 'un', 4.29, 34.32, 4.29, 'L', rec2At),
+    rItem('dr-8', rec2Id, 'Café 500g', 'Mercearia', 1, 'un', 17.90, 17.90, 35.80, 'kg', rec2At),
+    rItem('dr-9', rec2Id, 'Banana Prata', 'Hortifruti', 1.2, 'kg', 6.20, 7.44, 6.20, 'kg', rec2At),
+    rItem('dr-10', rec2Id, 'Papel Higiênico', 'Higiene', 1, 'un', 22.50, 22.50, null, null, rec2At),
+    rItem('dr-11', rec3Id, 'Patinho Moído', 'Açougue', 0.85, 'kg', 41.90, 35.62, 41.90, 'kg', rec3At),
+    rItem('dr-12', rec3Id, 'Leite Integral', 'Laticínios', 6, 'un', 4.99, 29.94, 4.99, 'L', rec3At),
+    rItem('dr-13', rec3Id, 'Banana Prata', 'Hortifruti', 1.1, 'kg', 7.49, 8.24, 7.49, 'kg', rec3At),
+    rItem('dr-14', rec3Id, 'Café 500g', 'Mercearia', 1, 'un', 19.90, 19.90, 39.80, 'kg', rec3At),
+    rItem('dr-15', rec3Id, 'Sabão em Pó Omo 1,6kg', 'Limpeza', 1, 'un', 24.90, 24.90, 15.56, 'kg', rec3At),
+  ];
+
+  return { receipts, receiptItems };
+}
+
 function readDemoStore() {
   try {
     const raw = localStorage.getItem(DEMO_STORE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (parsed && Array.isArray(parsed.lists)) return parsed;
+      if (parsed && Array.isArray(parsed.lists)) {
+        if ((!Array.isArray(parsed.receipts) || parsed.receipts.length === 0) && !localStorage.getItem(DEMO_RECEIPTS_SEEDED_KEY)) {
+          const recSeed = createDemoReceiptsSeed();
+          const upgraded = { ...parsed, receipts: recSeed.receipts, receiptItems: recSeed.receiptItems };
+          writeDemoStore(upgraded);
+          localStorage.setItem(DEMO_RECEIPTS_SEEDED_KEY, '1');
+          return upgraded;
+        }
+        return { receipts: [], receiptItems: [], ...parsed };
+      }
     }
   } catch { /* ignore */ }
 
   const listId = 'demo-list-main';
   const now = new Date().toISOString();
+  const recSeed = createDemoReceiptsSeed();
   const seeded = {
     lists: [
       {
@@ -708,8 +845,11 @@ function readDemoStore() {
       { id: 'd4', list_id: listId, name: 'Arroz 5kg', category: 'Mercearia', quantity: 1, unit: 'un', unit_price: 27.9, price_mode: 'per_unit', package_size: 5, package_unit: 'kg', checked: true, checked_by: 'demo-user', checked_by_name: 'Você (Demo)', checked_at: now, created_at: now, updated_at: now },
       { id: 'd5', list_id: listId, name: 'Café 500g', category: 'Mercearia', quantity: 1, unit: 'un', unit_price: 18.9, price_mode: 'per_unit', package_size: 500, package_unit: 'g', checked: true, checked_by: 'demo-partner', checked_by_name: 'Parceiro(a)', checked_at: now, created_at: now, updated_at: now },
     ],
+    receipts: recSeed.receipts,
+    receiptItems: recSeed.receiptItems,
   };
   writeDemoStore(seeded);
+  try { localStorage.setItem(DEMO_RECEIPTS_SEEDED_KEY, '1'); } catch { /* ignore */ }
   return seeded;
 }
 
@@ -722,16 +862,18 @@ function writeDemoStore(store) {
 function readLocalCache() {
   try {
     const raw = localStorage.getItem(CACHE_STORE_KEY);
-    return raw ? JSON.parse(raw) : { lists: [], itemsByList: {}, membersByList: {} };
+    return raw ? { receipts: [], receiptItems: [], ...JSON.parse(raw) } : { lists: [], itemsByList: {}, membersByList: {}, receipts: [], receiptItems: [] };
   } catch {
-    return { lists: [], itemsByList: {}, membersByList: {} };
+    return { lists: [], itemsByList: {}, membersByList: {}, receipts: [], receiptItems: [] };
   }
 }
 
-function writeLocalCache(lists, listId, members, items) {
+function writeLocalCache(lists, listId, members, items, receipts = state.receipts, receiptItems = state.receiptItems) {
   try {
     const prev = readLocalCache();
     prev.lists = lists;
+    prev.receipts = Array.isArray(receipts) ? receipts : prev.receipts || [];
+    prev.receiptItems = Array.isArray(receiptItems) ? receiptItems : prev.receiptItems || [];
     if (listId) {
       prev.itemsByList[listId] = items;
       prev.membersByList[listId] = members;
@@ -902,6 +1044,50 @@ async function reconcileActiveListOnly() {
   } catch { /* fallback silencioso */ }
 }
 
+async function loadReceiptsFromServer() {
+  if (state.isDemo) {
+    const store = readDemoStore();
+    state.receipts = (store.receipts || []).slice().sort((a, b) => String(b.issued_at || '').localeCompare(String(a.issued_at || '')));
+    state.receiptItems = store.receiptItems || [];
+    state.needsReceiptsSqlSetup = false;
+    return;
+  }
+  try {
+    const { data: receipts, error: recErr } = await supabase
+      .from('shopping_receipts')
+      .select('*')
+      .order('issued_at', { ascending: false })
+      .limit(120);
+    if (recErr) throw recErr;
+
+    const list = receipts || [];
+    let items = [];
+    if (list.length) {
+      const ids = new Set(list.map((r) => r.id));
+      const { data: itemRows, error: itemErr } = await supabase
+        .from('shopping_receipt_items')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(2000);
+      if (itemErr) throw itemErr;
+      items = (itemRows || []).filter((i) => ids.has(i.receipt_id));
+    }
+    state.receipts = list;
+    state.receiptItems = items;
+    state.needsReceiptsSqlSetup = false;
+  } catch (err) {
+    if (isSqlMissingError(err)) {
+      state.needsReceiptsSqlSetup = true;
+    } else {
+      const cache = readLocalCache();
+      if (cache.receipts?.length) {
+        state.receipts = cache.receipts;
+        state.receiptItems = cache.receiptItems || [];
+      }
+    }
+  }
+}
+
 async function loadShoppingAll() {
   if (!state.user && !state.isDemo) return;
   state.isLoading = true;
@@ -917,6 +1103,7 @@ async function loadShoppingAll() {
     if (chosenId) localStorage.setItem(ACTIVE_LIST_KEY, chosenId);
     state.items = chosenId ? store.items.filter((i) => i.list_id === chosenId) : [];
     state.members = chosenId ? store.members.filter((m) => m.list_id === chosenId) : [];
+    await loadReceiptsFromServer();
     state.liveStatus = 'demo';
     state.needsSqlSetup = false;
     state.isLoading = false;
@@ -954,11 +1141,13 @@ async function loadShoppingAll() {
       if (memErr) throw memErr;
       state.items = items || [];
       state.members = members || [];
-      writeLocalCache(visibleLists, chosenId, state.members, state.items);
+      await loadReceiptsFromServer();
+      writeLocalCache(visibleLists, chosenId, state.members, state.items, state.receipts, state.receiptItems);
       connectRealtime(chosenId);
     } else {
       state.items = [];
       state.members = [];
+      await loadReceiptsFromServer();
     }
     state.needsSqlSetup = false;
   } catch (err) {
@@ -975,6 +1164,8 @@ async function loadShoppingAll() {
         state.items = cache.itemsByList?.[cid] || [];
         state.members = cache.membersByList?.[cid] || [];
       }
+      state.receipts = cache.receipts || [];
+      state.receiptItems = cache.receiptItems || [];
       state.liveStatus = 'offline';
       showShopToast('Sem conexão: exibindo cache local.', true);
     }
@@ -1171,7 +1362,7 @@ async function repeatList(sourceList) {
   showShopToast(`Lista "${created.title}" pronta com ${cloned.length} itens!`);
 }
 
-async function finishTrip(carryUnchecked) {
+async function finishTrip(carryUnchecked, exportToFinance = false, financeCategory = 'Alimentação') {
   const active = getActiveList();
   if (!active) return;
   const summary = computeSummary(state.items, active.budget_limit);
@@ -1189,6 +1380,33 @@ async function finishTrip(carryUnchecked) {
       .from('shopping_lists')
       .update({ status: 'completed', completed_at: now, final_total: summary.cartTotal })
       .eq('id', active.id);
+  }
+
+  let finSuffix = '';
+  if (exportToFinance && summary.cartTotal > 0 && !active.exported_transaction_id) {
+    try {
+      const tx = await insertTransaction({
+        description: `Supermercado: ${active.title || 'Compra do Mês'}`,
+        amount: roundMoney(summary.cartTotal),
+        type: 'expense',
+        category: financeCategory || 'Alimentação',
+        date: now.slice(0, 10),
+        paid_status: 'paid',
+        due_date: null,
+      });
+      if (tx?.id) {
+        if (state.isDemo) {
+          const s = readDemoStore();
+          s.lists = s.lists.map((l) => (l.id === active.id ? { ...l, exported_transaction_id: tx.id } : l));
+          writeDemoStore(s);
+        } else {
+          await supabase.from('shopping_lists').update({ exported_transaction_id: tx.id }).eq('id', active.id);
+        }
+        finSuffix = ` Lançado no Finanças (${formatCurrency(tx.amount)})!`;
+      }
+    } catch (err) {
+      finSuffix = ` (Aviso Finanças: ${err?.message || 'erro ao lançar'})`;
+    }
   }
 
   state.modal = null;
@@ -1221,7 +1439,499 @@ async function finishTrip(carryUnchecked) {
       }
     }
   }
-  showShopToast('Compra encerrada e salva no histórico interno!');
+  showShopToast(`Compra encerrada!${finSuffix}`);
+  await loadShoppingAll();
+}
+
+function stopQrScannerStream() {
+  if (state.qrScanTimer) {
+    clearTimeout(state.qrScanTimer);
+    state.qrScanTimer = null;
+  }
+  if (state.qrStream) {
+    try {
+      state.qrStream.getTracks().forEach((t) => t.stop());
+    } catch { /* ignore */ }
+    state.qrStream = null;
+  }
+}
+
+async function startCameraQrScan() {
+  if (!('BarcodeDetector' in window) || !navigator.mediaDevices?.getUserMedia) {
+    showShopToast('Use a câmera nativa ou cole o link SEFAZ-RJ abaixo.', true);
+    return;
+  }
+  try {
+    stopQrScannerStream();
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' } },
+      audio: false,
+    });
+    state.qrStream = stream;
+    if (state.modal?.type === 'receipt-scan') {
+      state.modal.cameraActive = true;
+      renderModalHost();
+    }
+    const videoEl = document.getElementById('shop-qr-video');
+    if (!videoEl) {
+      stopQrScannerStream();
+      return;
+    }
+    videoEl.srcObject = stream;
+    await videoEl.play();
+
+    const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+    const scanTick = async () => {
+      if (!state.qrStream || state.modal?.type !== 'receipt-scan' || !state.modal.cameraActive) {
+        return;
+      }
+      try {
+        if (videoEl.readyState >= 2) {
+          const codes = await detector.detect(videoEl);
+          const rawVal = codes?.[0]?.rawValue?.trim();
+          if (rawVal) {
+            stopQrScannerStream();
+            state.modal.cameraActive = false;
+            state.modal.qrOrUrl = rawVal;
+            state.modal.showPaste = true;
+            renderModalHost();
+            const sefazUrl = resolveSefazUrl(rawVal);
+            if (sefazUrl) {
+              window.open(sefazUrl, '_blank', 'noopener,noreferrer');
+              showShopToast('QR Code lido! Copie os itens na SEFAZ-RJ e cole abaixo.');
+            }
+            return;
+          }
+        }
+      } catch { /* retry frame */ }
+      state.qrScanTimer = setTimeout(scanTick, 280);
+    };
+    state.qrScanTimer = setTimeout(scanTick, 350);
+  } catch (err) {
+    stopQrScannerStream();
+    if (state.modal?.type === 'receipt-scan') {
+      state.modal.cameraActive = false;
+      renderModalHost();
+    }
+    showShopToast(err?.message || 'Permissão de câmera negada para QR Code.', true);
+  }
+}
+
+async function compressImageFileToJpegBase64(file, maxSide = 1600, quality = 0.82) {
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = () => reject(new Error('Falha ao carregar imagem selecionada.'));
+      i.src = objectUrl;
+    });
+    const w = img.naturalWidth || img.width || 1;
+    const h = img.naturalHeight || img.height || 1;
+    const ratio = Math.min(1, maxSide / Math.max(w, h));
+    const targetW = Math.max(1, Math.round(w * ratio));
+    const targetH = Math.max(1, Math.round(h * ratio));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas indisponível neste navegador.');
+    ctx.drawImage(img, 0, 0, targetW, targetH);
+
+    const dataUrl = canvas.toDataURL('image/jpeg', quality);
+    const commaIdx = dataUrl.indexOf(',');
+    const base64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
+    return { base64, mimeType: 'image/jpeg' };
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+function createDemoAiSampleDraft() {
+  const sample = `
+SUPERMERCADOS GUANABARA LTDA
+CNPJ: 09.123.456/0001-78
+TIJUCA - RIO DE JANEIRO - RJ
+CARNE BOV PATIN RESF
+Qtde.: 0,800   UN: KG   Vl. Unit.: 42,90   Vl. Total 34,32
+LEITE UHT INT PIRAC 1L
+Qtde.: 6   UN: UN   Vl. Unit.: 4,29   Vl. Total 25,74
+BANANA PRATA KG
+Qtde.: 1,200   UN: KG   Vl. Unit.: 6,49   Vl. Total 7,79
+ARROZ TIO JOAO TP 1 5KG
+Qtde.: 1   UN: UN   Vl. Unit.: 27,90   Vl. Total 27,90
+CHOCOLATE LACTA 90G
+Qtde.: 1   UN: UN   Vl. Unit.: 7,90   Vl. Total 7,90
+Valor total R$: 107,25
+Descontos R$: 3,60
+Valor a pagar R$: 103,65
+Forma de pagamento: Cartão de Crédito
+Chave de acesso:
+3326 1209 1234 5600 0178 6500 1000 4829 1312 3456 7890
+  `.trim();
+  return parseSefazPlainText(sample, null, 'ai_photo');
+}
+
+async function parseReceiptPhotoFile(file) {
+  stopQrScannerStream();
+  if (!state.modal || state.modal.type !== 'receipt-scan') {
+    state.modal = { type: 'receipt-scan', qrOrUrl: '', pastedText: '', showPaste: false, cameraActive: false, loadingMsg: '' };
+  }
+  state.modal.cameraActive = false;
+  state.modal.loadingMsg = 'Lendo cupom fiscal com Gemini Flash...';
+  renderModalHost();
+
+  try {
+    let draft = null;
+    if (state.isDemo) {
+      await new Promise((r) => setTimeout(r, 450));
+      draft = createDemoAiSampleDraft();
+    } else {
+      const { base64, mimeType } = await compressImageFileToJpegBase64(file);
+      if (base64.length > 6_200_000) {
+        throw new Error('Imagem muito pesada mesmo após compressão. Recorte mais perto dos itens.');
+      }
+      const { data, error } = await supabase.functions.invoke('parse-receipt', {
+        body: { image_base64: base64, mime_type: mimeType },
+      });
+      if (error) {
+        const msg = String(error.message || '');
+        if (msg.includes('404') || msg.toLowerCase().includes('not found')) {
+          throw new Error("Edge Function 'parse-receipt' ainda não foi publicada no Supabase.");
+        }
+        throw new Error(error.message || 'Erro ao analisar foto do cupom.');
+      }
+      draft = parseReceiptFromEdgeResponse(data);
+    }
+
+    if (!draft || !draft.items.length) {
+      throw new Error('A IA não encontrou itens legíveis na imagem. Aproxime a foto do cupom.');
+    }
+    openAuditModal(draft);
+  } catch (err) {
+    if (state.modal?.type === 'receipt-scan') {
+      state.modal.loadingMsg = '';
+      renderModalHost();
+    }
+    showShopToast(err?.message || 'Erro ao analisar cupom.', true);
+  }
+}
+
+function openAuditModal(draft) {
+  stopQrScannerStream();
+  const report = auditCartAgainstReceipt(state.items, draft);
+  const active = getActiveList();
+  const matchedCount = report.overchargedCount + report.discountedCount + report.matchedOkCount;
+  state.modal = {
+    type: 'receipt-audit',
+    report,
+    filter: 'all',
+    updateCart: Boolean(active && matchedCount > 0),
+    exportFinance: false,
+    financeCategory: 'Alimentação',
+    closeList: Boolean(active?.status === 'active' && report.rows.length > 0),
+    saving: false,
+  };
+  renderModalHost();
+}
+
+function openPriceHistoryModal(productKey = null) {
+  stopQrScannerStream();
+  const insights = computeProductPriceInsights(state.receipts, state.receiptItems);
+  state.modal = {
+    type: 'price-history',
+    selectedKey: productKey || insights[0]?.productKey || null,
+  };
+  renderModalHost();
+}
+
+async function saveAuditedReceipt() {
+  const m = state.modal;
+  if (!m || m.type !== 'receipt-audit' || m.saving) return;
+  m.saving = true;
+  renderModalHost();
+
+  const report = m.report;
+  const draft = report.draft;
+  const active = getActiveList();
+  const uid = state.user?.id || 'demo-user';
+  const nowIso = new Date().toISOString();
+  const cleanKey = draft.access_key ? String(draft.access_key).replace(/\D/g, '') : null;
+  const validKey = cleanKey && cleanKey.length === 44 ? cleanKey : null;
+  const issuedIso = draft.issued_at || nowIso;
+
+  const matchedMap = new Map();
+  report.rows.forEach((row) => {
+    if (row.receiptItem && row.cartItem) {
+      const idx = draft.items.indexOf(row.receiptItem);
+      if (idx >= 0) matchedMap.set(idx, row.cartItem.id);
+    }
+  });
+
+  const buildItems = (receiptId) => draft.items.map((it, idx) => {
+    const qty = Number(it.quantity) > 0 ? Number(it.quantity) : 1;
+    const total = roundMoney(it.total_price > 0 ? it.total_price : it.unit_price * qty);
+    const norm = computeItemNormalizedTag({
+      quantity: qty,
+      unit: it.unit || 'un',
+      unit_price: total,
+      price_mode: 'total',
+      package_size: it.package_size || null,
+      package_unit: it.package_unit || null,
+    });
+    return {
+      id: generateUuid(),
+      receipt_id: receiptId,
+      user_id: uid,
+      matched_shopping_item_id: matchedMap.get(idx) || null,
+      raw_name: String(it.raw_name || it.canonical_name || '').trim(),
+      canonical_name: String(it.canonical_name || it.raw_name || '').trim(),
+      category: it.category || 'Geral',
+      quantity: qty,
+      unit: it.unit || 'un',
+      unit_price: roundMoney(it.unit_price),
+      discount: roundMoney(it.discount || 0),
+      total_price: total,
+      normalized_unit_price: norm ? norm.pricePerBaseUnit : (it.normalized_unit_price ?? null),
+      normalized_base_unit: norm ? norm.baseUnitLabel : (it.normalized_base_unit ?? null),
+      created_at: issuedIso,
+    };
+  });
+
+  try {
+    let savedReceipt = null;
+    let savedItems = [];
+
+    if (state.isDemo) {
+      const store = readDemoStore();
+      const existing = validKey ? store.receipts.find((r) => r.access_key === validKey) : null;
+      if (existing) {
+        savedReceipt = existing;
+        savedItems = store.receiptItems.filter((i) => i.receipt_id === existing.id);
+      } else {
+        const recId = `demo-rec-${generateUuid()}`;
+        savedReceipt = {
+          id: recId,
+          list_id: active?.id || null,
+          user_id: uid,
+          access_key: validKey,
+          source: draft.source || 'sefaz_rj_qr',
+          store_name: draft.store_name || 'Supermercado',
+          store_cnpj: draft.store_cnpj || null,
+          store_city: draft.store_city || null,
+          state_uf: draft.state_uf || 'RJ',
+          issued_at: issuedIso,
+          subtotal_amount: roundMoney(draft.subtotal_amount),
+          discount_amount: roundMoney(draft.discount_amount),
+          total_amount: roundMoney(draft.total_amount),
+          payment_method: draft.payment_method || null,
+          raw_url: draft.raw_url || null,
+          exported_transaction_id: null,
+          created_at: nowIso,
+          updated_at: nowIso,
+        };
+        savedItems = buildItems(recId);
+        store.receipts = [savedReceipt, ...store.receipts];
+        store.receiptItems = [...savedItems, ...store.receiptItems];
+        writeDemoStore(store);
+      }
+    } else {
+      let existing = null;
+      if (validKey) {
+        const { data: dupRows } = await supabase
+          .from('shopping_receipts')
+          .select('*')
+          .eq('user_id', uid)
+          .eq('access_key', validKey)
+          .limit(1);
+        existing = dupRows?.[0] || null;
+      }
+      if (existing) {
+        savedReceipt = existing;
+        const { data: exItems } = await supabase
+          .from('shopping_receipt_items')
+          .select('*')
+          .eq('receipt_id', existing.id);
+        savedItems = exItems || [];
+      } else {
+        const recId = generateUuid();
+        const recPayload = {
+          id: recId,
+          list_id: active?.id || null,
+          user_id: uid,
+          access_key: validKey,
+          source: draft.source || 'sefaz_rj_qr',
+          store_name: draft.store_name || 'Supermercado',
+          store_cnpj: draft.store_cnpj || null,
+          store_city: draft.store_city || null,
+          state_uf: draft.state_uf || 'RJ',
+          issued_at: issuedIso,
+          subtotal_amount: roundMoney(draft.subtotal_amount),
+          discount_amount: roundMoney(draft.discount_amount),
+          total_amount: roundMoney(draft.total_amount),
+          payment_method: draft.payment_method || null,
+          raw_url: draft.raw_url || null,
+        };
+        const { data: recRow, error: recErr } = await supabase
+          .from('shopping_receipts')
+          .insert([recPayload])
+          .select()
+          .single();
+        if (recErr) {
+          if (isSqlMissingError(recErr)) {
+            state.needsReceiptsSqlSetup = true;
+            throw new Error('Execute o SQL de Notas Fiscais no Supabase (supabase/shopping_receipts_schema.sql).');
+          }
+          throw recErr;
+        }
+        savedReceipt = recRow || recPayload;
+        const builtItems = buildItems(savedReceipt.id);
+        if (builtItems.length) {
+          const { data: itemRows, error: itemErr } = await supabase
+            .from('shopping_receipt_items')
+            .insert(builtItems)
+            .select();
+          if (itemErr) throw itemErr;
+          savedItems = itemRows || builtItems;
+        }
+      }
+    }
+
+    if (m.updateCart && active) {
+      const updates = report.rows.filter((r) => r.cartItem && r.receiptItem && r.receiptItem.total_price > 0);
+      for (const row of updates) {
+        const qty = Number(row.receiptItem.quantity) > 0 ? Number(row.receiptItem.quantity) : 1;
+        const unitPrice = row.receiptItem.unit_price > 0
+          ? roundMoney(row.receiptItem.unit_price)
+          : roundMoney(row.receiptItem.total_price / qty);
+        await patchItemFields(row.cartItem.id, {
+          quantity: qty,
+          unit: row.receiptItem.unit || row.cartItem.unit || 'un',
+          unit_price: unitPrice,
+          price_mode: 'per_unit',
+          checked: true,
+          checked_by: row.cartItem.checked_by || uid,
+          checked_by_name: row.cartItem.checked_by_name || getDisplayName(state.user),
+          checked_at: row.cartItem.checked_at || nowIso,
+          claiming_by: null,
+          claiming_by_name: null,
+        });
+      }
+    }
+
+    if (m.closeList && active?.status === 'active') {
+      const finalTotal = draft.total_amount > 0 ? roundMoney(draft.total_amount) : report.cartTotal;
+      if (state.isDemo) {
+        const s = readDemoStore();
+        s.lists = s.lists.map((l) => (l.id === active.id ? { ...l, status: 'completed', completed_at: nowIso, final_total: finalTotal } : l));
+        writeDemoStore(s);
+      } else {
+        await supabase.from('shopping_lists').update({ status: 'completed', completed_at: nowIso, final_total: finalTotal }).eq('id', active.id);
+      }
+    }
+
+    let financeMsg = '';
+    if (m.exportFinance && savedReceipt && !savedReceipt.exported_transaction_id && !active?.exported_transaction_id) {
+      const amount = draft.total_amount > 0 ? roundMoney(draft.total_amount) : roundMoney(report.cartTotal);
+      if (amount > 0) {
+        try {
+          const tx = await insertTransaction({
+            description: `Supermercado: ${draft.store_name || active?.title || 'Compra'}`,
+            amount,
+            type: 'expense',
+            category: m.financeCategory || 'Alimentação',
+            date: String(issuedIso).slice(0, 10) || nowIso.slice(0, 10),
+            paid_status: 'paid',
+            due_date: null,
+          });
+          if (tx?.id) {
+            if (state.isDemo) {
+              const s = readDemoStore();
+              s.receipts = s.receipts.map((r) => (r.id === savedReceipt.id ? { ...r, exported_transaction_id: tx.id } : r));
+              if (active) s.lists = s.lists.map((l) => (l.id === active.id ? { ...l, exported_transaction_id: tx.id } : l));
+              writeDemoStore(s);
+            } else {
+              await supabase.from('shopping_receipts').update({ exported_transaction_id: tx.id }).eq('id', savedReceipt.id);
+              if (active) await supabase.from('shopping_lists').update({ exported_transaction_id: tx.id }).eq('id', active.id);
+            }
+            financeMsg = ` e lançada no Finanças (${formatCurrency(tx.amount)})`;
+          }
+        } catch (err) {
+          financeMsg = ` (Aviso Finanças: ${err?.message || 'erro ao lançar'})`;
+        }
+      }
+    }
+
+    state.modal = null;
+    showShopToast(`Nota salva (${savedItems.length} itens)${financeMsg}!`);
+    await loadShoppingAll();
+  } catch (err) {
+    if (state.modal?.type === 'receipt-audit') {
+      state.modal.saving = false;
+      renderModalHost();
+    }
+    showShopToast(err?.message || 'Erro ao salvar cupom fiscal.', true);
+  }
+}
+
+async function deleteReceipt(receiptId) {
+  if (!receiptId || !confirm('Excluir este cupom fiscal do histórico?')) return;
+  if (state.isDemo) {
+    const store = readDemoStore();
+    store.receipts = store.receipts.filter((r) => r.id !== receiptId);
+    store.receiptItems = store.receiptItems.filter((i) => i.receipt_id !== receiptId);
+    writeDemoStore(store);
+  } else {
+    await supabase.from('shopping_receipts').delete().eq('id', receiptId);
+  }
+  state.receipts = state.receipts.filter((r) => r.id !== receiptId);
+  state.receiptItems = state.receiptItems.filter((i) => i.receipt_id !== receiptId);
+  writeLocalCache(state.lists, state.activeListId, state.members, state.items, state.receipts, state.receiptItems);
+  showShopToast('Cupom removido do histórico.');
+  renderShoppingApp();
+}
+
+async function createReplenishmentList() {
+  const suggestions = computeReplenishmentSuggestions(state.receipts, state.receiptItems, state.items);
+  const repSet = getSelectedReplenishSet(suggestions);
+  const chosen = suggestions.filter((s) => repSet.has(s.productKey));
+  if (!chosen.length) return;
+
+  const estBudget = roundMoney(chosen.reduce((acc, s) => acc + effectiveBillingQuantity(s.suggestedQuantity, s.suggestedUnit) * (s.estimatedUnitPrice || 0), 0) * 1.15);
+  const created = await createShoppingList('Reposição Inteligente', estBudget > 0 ? estBudget : null);
+  if (!created) return;
+
+  const uid = state.user?.id || null;
+  const rows = chosen.map((sug) => ({
+    id: generateUuid(),
+    list_id: created.id,
+    name: sug.name,
+    category: sug.category || 'Geral',
+    quantity: sug.suggestedQuantity || 1,
+    unit: sug.suggestedUnit || 'un',
+    unit_price: 0,
+    price_mode: 'per_unit',
+    package_size: null,
+    package_unit: null,
+    last_unit_price: sug.estimatedUnitPrice > 0 ? sug.estimatedUnitPrice : null,
+    checked: false,
+    notes: null,
+    created_by: uid,
+    updated_by: uid,
+  }));
+
+  if (state.isDemo) {
+    const store = readDemoStore();
+    store.items.push(...rows);
+    writeDemoStore(store);
+  } else {
+    await supabase.from('shopping_items').insert(rows);
+  }
+
+  state.selectedReplenishKeys = null;
+  state.tab = 'cart';
+  showShopToast(`Lista "Reposição Inteligente" pronta com ${rows.length} itens!`);
   await loadShoppingAll();
 }
 
@@ -1368,10 +2078,11 @@ function buildCorridorSections(items, filter) {
   return sections;
 }
 
-function renderItemCardHtml(item) {
+function renderItemCardHtml(item, itemPriceHints = {}) {
   const myId = state.user?.id || '';
   const subtotal = computeItemSubtotal(item);
   const norm = computeItemNormalizedTag(item);
+  const hint = itemPriceHints[item.id] || null;
   const claimed = !item.checked && Boolean(item.claiming_by);
   const claimedByMe = claimed && item.claiming_by === myId;
   const cls = item.checked ? 'checked' : claimedByMe ? 'claimed-me' : claimed ? 'claimed-partner' : '';
@@ -1392,6 +2103,7 @@ function renderItemCardHtml(item) {
         <div class="shop-item-tags">
           <span class="shop-tag">${escapeHtml(formatQty(item.quantity, item.unit))}</span>
           ${norm ? `<span class="shop-tag norm">${escapeHtml(norm.formattedTag)}</span>` : ''}
+          ${hint ? `<span class="shop-hint-tag ${hint.isHigherThanHistory ? 'high' : hint.isLowerThanHistory ? 'low' : ''}">${escapeHtml(hint.text)}</span>` : ''}
           ${item.checked && item.checked_by_name ? `<span class="shop-tag">✓ ${escapeHtml(item.checked_by_name)}</span>` : ''}
           ${claimed ? `<span class="shop-tag claim ${claimedByMe ? '' : 'partner'}">🔒 ${claimedByMe ? 'Você pegando' : `${escapeHtml(item.claiming_by_name || 'Parceiro')} pegando`}</span>` : ''}
         </div>
@@ -1498,12 +2210,66 @@ function renderListsCardsHtml(lists, activeListId) {
   `;
 }
 
+function getSelectedReplenishSet(suggestions = null) {
+  const list = suggestions || computeReplenishmentSuggestions(state.receipts, state.receiptItems, state.items);
+  if (!(state.selectedReplenishKeys instanceof Set)) {
+    state.selectedReplenishKeys = new Set(list.filter((s) => s.isDue).map((s) => s.productKey));
+  }
+  return state.selectedReplenishKeys;
+}
+
 function renderSummaryCardsHtml(activeList, summary) {
   const myId = state.user?.id || '';
+  const insights = computeProductPriceInsights(state.receipts, state.receiptItems);
+  const xRay = computeCorridorXRay(state.receipts, state.receiptItems, state.corridorXRayDays);
+  const replenish = computeReplenishmentSuggestions(state.receipts, state.receiptItems, state.items);
+  const repSet = getSelectedReplenishSet(replenish);
+  const chosenReplenishCount = replenish.filter((s) => repSet.has(s.productKey)).length;
+
   return `
     <div class="shop-card" style="background:var(--shop-green-soft); border-color:color-mix(in srgb, var(--shop-green) 42%, transparent); color:var(--shop-green); font-size:0.76rem; font-weight:700;">
       Contabilidade interna do supermercado — separada do Gestor Financeiro.
     </div>
+
+    ${state.needsReceiptsSqlSetup ? `
+      <div class="shop-card accent-border">
+        <div style="font-weight:800; color:var(--shop-accent); margin-bottom:4px;">Ativar Notas Fiscais no Supabase</div>
+        <div style="font-size:0.74rem; color:var(--shop-muted); margin-bottom:8px;">
+          Execute <code>supabase/shopping_receipts_schema.sql</code> no Supabase → SQL Editor para salvar NFC-e e histórico na nuvem.
+        </div>
+        <button type="button" class="shop-btn primary" data-action="retry-receipts-sql">Já rodei o SQL, atualizar</button>
+      </div>
+    ` : ''}
+
+    <div class="shop-card" style="border-color:color-mix(in srgb, var(--shop-green) 45%, var(--shop-border));">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+        <div>
+          <div style="font-weight:800; font-size:0.9rem;">Notas Fiscais (NFC-e RJ)</div>
+          <div style="font-size:0.72rem; color:var(--shop-muted);">Foto IA ou QR Code SEFAZ-RJ</div>
+        </div>
+        <button type="button" class="shop-btn green" data-action="open-receipt-scan">📷 Ler Nota</button>
+      </div>
+      ${state.receipts.length === 0 ? `
+        <div style="font-size:0.75rem; color:var(--shop-muted);">Nenhum cupom importado ainda. Envie uma foto/print ou leia o QR no caixa.</div>
+      ` : `
+        <div style="display:flex; flex-direction:column; gap:6px;">
+          ${state.receipts.slice(0, 5).map((rec) => `
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; background:var(--shop-elevated); border:1px solid var(--shop-border); border-radius:11px; padding:8px 10px;">
+              <div style="min-width:0; flex:1;">
+                <div style="font-weight:700; font-size:0.8rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(rec.store_name || 'Mercado')}</div>
+                <div style="font-size:0.68rem; color:var(--shop-muted); display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                  <span>${escapeHtml(String(rec.issued_at || '').slice(0, 10))} • ${rec.source === 'ai_photo' ? 'Foto IA' : rec.source === 'pasted_text' ? 'Texto' : 'QR RJ'}</span>
+                  ${rec.exported_transaction_id ? `<span class="shop-hint-tag low">Finanças ✓</span>` : ''}
+                </div>
+              </div>
+              <strong style="font-size:0.82rem; color:var(--shop-accent);">${escapeHtml(formatCurrency(rec.total_amount))}</strong>
+              <button type="button" class="shop-icon-btn" style="width:28px;height:28px;" data-action="delete-receipt" data-id="${escapeHtml(rec.id)}" title="Excluir nota"><i class="ri-delete-bin-6-line"></i></button>
+            </div>
+          `).join('')}
+        </div>
+      `}
+    </div>
+
     <div class="shop-card">
       <div style="font-weight:800; font-size:0.95rem; margin-bottom:10px;">${escapeHtml(activeList?.title || 'Resumo da Compra')}</div>
       <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px;">
@@ -1518,6 +2284,85 @@ function renderSummaryCardsHtml(activeList, summary) {
       </div>
       ${activeList?.status === 'active' ? `<button type="button" class="shop-btn primary" style="width:100%;" data-action="open-finish">Encerrar Compra e Salvar ✓</button>` : ''}
     </div>
+
+    <div class="shop-card">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+        <div>
+          <div style="font-weight:800; font-size:0.88rem;">Raio-X por Corredor</div>
+          <div style="font-size:0.7rem; color:var(--shop-muted);">${xRay.receiptCount} cupom(ns) • ${escapeHtml(formatCurrency(xRay.totalSpent))}</div>
+        </div>
+        <div style="display:flex; gap:5px;">
+          <button type="button" class="shop-chip ${state.corridorXRayDays === 30 ? 'active' : ''}" data-action="xray-days" data-days="30">30d</button>
+          <button type="button" class="shop-chip ${state.corridorXRayDays === 90 ? 'active' : ''}" data-action="xray-days" data-days="90">90d</button>
+        </div>
+      </div>
+      ${xRay.rows.length === 0 ? `
+        <div style="font-size:0.74rem; color:var(--shop-muted);">Sem notas fiscais nos últimos ${state.corridorXRayDays} dias.</div>
+      ` : `
+        <div style="display:flex; flex-direction:column; gap:7px;">
+          ${xRay.rows.slice(0, 6).map((row) => `
+            <div class="shop-xray-row">
+              <div style="display:flex; justify-content:space-between; font-size:0.76rem; font-weight:700;">
+                <span>${aisleEmoji(row.category)} ${escapeHtml(row.category)}</span>
+                <span style="color:var(--shop-accent);">${escapeHtml(formatCurrency(row.totalAmount))} (${row.percent}%)</span>
+              </div>
+              <div class="shop-xray-bar-track"><div class="shop-xray-bar-fill" style="width:${Math.min(100, row.percent)}%;"></div></div>
+            </div>
+          `).join('')}
+        </div>
+      `}
+    </div>
+
+    <div class="shop-card">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+        <div>
+          <div style="font-weight:800; font-size:0.88rem;">Histórico & Mercados (RJ)</div>
+          <div style="font-size:0.7rem; color:var(--shop-muted);">Onde compensou mais comprar</div>
+        </div>
+        <button type="button" class="shop-chip active" data-action="open-price-history" ${insights.length === 0 ? 'disabled' : ''}>Ver Gráficos</button>
+      </div>
+      ${insights.length === 0 ? `
+        <div style="font-size:0.74rem; color:var(--shop-muted);">Salve cupons para comparar preços entre Guanabara, Mundial, Zona Sul etc.</div>
+      ` : `
+        <div style="display:flex; flex-direction:column; gap:6px;">
+          ${insights.slice(0, 4).map((ins) => `
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; background:var(--shop-elevated); border:1px solid var(--shop-border); border-radius:11px; padding:8px 10px; cursor:pointer;" data-action="open-price-history" data-key="${escapeHtml(ins.productKey)}">
+              <div style="min-width:0;">
+                <div style="font-weight:700; font-size:0.8rem;">${escapeHtml(ins.displayName)}</div>
+                <div style="font-size:0.68rem; color:var(--shop-muted);">Melhor: ${escapeHtml(ins.cheapestStore)}</div>
+              </div>
+              <strong style="font-size:0.8rem; color:var(--shop-green);">${escapeHtml(formatCurrency(ins.minPrice))}/${escapeHtml(ins.baseUnitLabel)}</strong>
+            </div>
+          `).join('')}
+        </div>
+      `}
+    </div>
+
+    ${replenish.length ? `
+      <div class="shop-card" style="border-color:color-mix(in srgb, var(--shop-cyan) 45%, var(--shop-border));">
+        <div style="font-weight:800; font-size:0.88rem; color:var(--shop-cyan); margin-bottom:2px;">Reposição Inteligente</div>
+        <div style="font-size:0.7rem; color:var(--shop-muted); margin-bottom:8px;">Baseado no ciclo das suas notas</div>
+        <div style="display:flex; flex-direction:column; gap:6px; margin-bottom:9px;">
+          ${replenish.slice(0, 6).map((sug) => {
+            const isSel = repSet.has(sug.productKey);
+            return `
+              <label class="shop-replenish-row">
+                <input type="checkbox" data-action="replenish-toggle" data-key="${escapeHtml(sug.productKey)}" ${isSel ? 'checked' : ''} />
+                <div style="min-width:0; flex:1;">
+                  <div style="font-weight:700; font-size:0.78rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(sug.name)} (${escapeHtml(formatQty(sug.suggestedQuantity, sug.suggestedUnit))})</div>
+                  <div style="font-size:0.68rem; color:${sug.isDue ? 'var(--shop-accent)' : 'var(--shop-muted)'};">${sug.isDue ? `Ciclo ~${sug.avgCycleDays}d (há ${sug.daysSinceLast}d)` : `Última há ${sug.daysSinceLast}d • ciclo ~${sug.avgCycleDays}d`}</div>
+                </div>
+                ${sug.estimatedUnitPrice > 0 ? `<strong style="font-size:0.74rem; color:var(--shop-muted);">${escapeHtml(formatCurrency(sug.estimatedUnitPrice))}</strong>` : ''}
+              </label>
+            `;
+          }).join('')}
+        </div>
+        <button type="button" class="shop-btn primary" style="width:100%; background:var(--shop-cyan); border-color:var(--shop-cyan);" data-action="create-replenish-list" ${chosenReplenishCount === 0 ? 'disabled' : ''}>
+          + Criar Lista (${chosenReplenishCount} ${chosenReplenishCount === 1 ? 'item' : 'itens'})
+        </button>
+      </div>
+    ` : ''}
+
     ${summary.byMember.length ? `
       <div class="shop-card">
         <div style="font-weight:800; font-size:0.88rem; margin-bottom:8px;">Quem Pegou / Subtotal</div>
@@ -1565,6 +2410,8 @@ function renderShoppingApp() {
   const activeList = getActiveList();
   const summary = computeSummary(state.items, activeList?.budget_limit);
   const sections = buildCorridorSections(state.items, state.filter);
+  const priceInsights = computeProductPriceInsights(state.receipts, state.receiptItems);
+  const itemPriceHints = computeItemPriceHints(state.items, priceInsights);
   const isDark = document.documentElement.classList.contains('dark');
   const statusDotCls = state.liveStatus;
   const statusText = state.liveStatus === 'live'
@@ -1595,7 +2442,7 @@ function renderShoppingApp() {
             <span>${escapeHtml(sec.title)}</span>
             <span>${sec.items.length} ${sec.items.length === 1 ? 'item' : 'itens'}</span>
           </div>
-          ${sec.items.map(renderItemCardHtml).join('')}
+          ${sec.items.map((it) => renderItemCardHtml(it, itemPriceHints)).join('')}
         `).join('')}
       </div>`
     : `<div class="shop-card" style="text-align:center; padding:24px 16px;">
@@ -1631,6 +2478,7 @@ function renderShoppingApp() {
           </div>
         </div>
         <div class="shop-header-actions">
+          <button type="button" class="shop-nota-btn" data-action="open-receipt-scan" title="Ler Nota Fiscal">📷 Nota</button>
           <button type="button" class="shop-kgl-trigger" data-action="open-comparator">⚖ Kg/L</button>
           <button type="button" class="shop-icon-btn ${state.keepScreenOn ? 'active' : ''}" data-action="toggle-wake" title="Manter tela acesa"><i class="ri-lightbulb-line"></i></button>
           <button type="button" class="shop-icon-btn" data-action="toggle-theme" title="Alternar tema"><i class="${isDark ? 'ri-sun-line' : 'ri-moon-line'}"></i></button>
@@ -1933,12 +2781,21 @@ function renderModalHost() {
   } else if (m.type === 'finish') {
     const active = getActiveList();
     const summary = computeSummary(state.items, active?.budget_limit);
+    const alreadyExported = Boolean(active?.exported_transaction_id);
     host.innerHTML = `
       <div class="shop-modal-backdrop" data-action="close-modal-backdrop">
         <div class="shop-modal-panel">
           <div style="font-weight:800; font-size:1.05rem;">Encerrar Compra</div>
           <div style="font-size:0.85rem;">Salvar <strong>${escapeHtml(active?.title || '')}</strong> no histórico interno com total de <strong>${escapeHtml(formatCurrency(summary.cartTotal))}</strong>.</div>
-          <div style="font-size:0.75rem; color:var(--shop-muted);">Este total permanece separado das transações do Gestor Financeiro.</div>
+          ${summary.cartTotal > 0 ? `
+            <label style="display:flex; align-items:flex-start; gap:8px; background:var(--shop-green-soft); border:1px solid color-mix(in srgb, var(--shop-green) 42%, transparent); padding:10px; border-radius:12px; font-size:0.78rem; color:var(--shop-text);">
+              <input type="checkbox" id="shop-finish-export-finance" ${alreadyExported ? 'disabled' : ''} />
+              <div>
+                <div style="font-weight:800; color:var(--shop-green);">${alreadyExported ? 'Lista já lançada no seu Finanças ✓' : 'Lançar no meu Finanças (Alimentação)'}</div>
+                <div style="font-size:0.7rem; color:var(--shop-muted);">Opcional • conta individual isolada do casal • status Pago</div>
+              </div>
+            </label>
+          ` : ''}
           ${summary.pendingCount > 0 ? `
             <label style="display:flex; align-items:center; gap:8px; background:var(--shop-elevated); padding:10px; border-radius:12px; font-size:0.8rem;">
               <input type="checkbox" id="shop-carry-unchecked" checked />
@@ -1980,7 +2837,274 @@ function renderModalHost() {
         </div>
       </div>
     `;
+  } else if (m.type === 'receipt-scan') {
+    const barcodeSupported = typeof window !== 'undefined' && 'BarcodeDetector' in window;
+    const keyDetected = extractAccessKey(m.qrOrUrl);
+    const ufDetected = extractStateUfFromAccessKey(keyDetected);
+    host.innerHTML = `
+      <div class="shop-modal-backdrop" data-action="close-modal-backdrop">
+        <div class="shop-modal-panel wide">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <div>
+              <div style="font-weight:900; font-size:1.06rem;">Ler Cupom Fiscal (NFC-e RJ)</div>
+              <div style="font-size:0.74rem; color:var(--shop-muted);">Auditoria de caixa, histórico R$/kg e lançamento opcional</div>
+            </div>
+            <button type="button" class="shop-icon-btn" data-action="close-modal">✕</button>
+          </div>
+
+          ${m.loadingMsg ? `
+            <div style="background:var(--shop-accent-soft); border:1px solid var(--shop-accent); color:var(--shop-accent); padding:11px 12px; border-radius:12px; font-weight:800; font-size:0.82rem;">
+              ⏳ ${escapeHtml(m.loadingMsg)}
+            </div>
+          ` : ''}
+
+          <!-- Opção 2: Foto / Print IA (Universal iPhone + Android) -->
+          <div class="shop-receipt-drop-box">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <strong style="font-size:0.86rem; color:var(--shop-accent);">Opção 2 — Foto / Print com IA (iPhone + Android)</strong>
+              <span class="shop-hint-tag">Gemini Vision</span>
+            </div>
+            <div style="font-size:0.73rem; color:var(--shop-muted);">Fotografe a nota fiscal ou envie o print da consulta no celular.</div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <label class="shop-btn primary" style="flex:1; cursor:pointer;">
+                📷 Foto da Câmera
+                <input id="shop-receipt-cam-input" type="file" accept="image/*" capture="environment" style="display:none;" />
+              </label>
+              <label class="shop-btn" style="flex:1; cursor:pointer;">
+                🖼 Print / Galeria
+                <input id="shop-receipt-gal-input" type="file" accept="image/*" style="display:none;" />
+              </label>
+            </div>
+          </div>
+
+          <!-- Opção 1: QR Code / URL SEFAZ-RJ + Colar Texto (Grátis) -->
+          <div style="background:var(--shop-elevated); border:1px solid color-mix(in srgb, var(--shop-green) 42%, transparent); border-radius:14px; padding:12px; display:flex; flex-direction:column; gap:8px;">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <strong style="font-size:0.86rem; color:var(--shop-green);">Opção 1 — QR Code / Portal SEFAZ-RJ</strong>
+              <span class="shop-hint-tag low">UF RJ • R$ 0</span>
+            </div>
+            ${barcodeSupported ? `
+              <div style="display:flex; gap:8px;">
+                <button type="button" class="shop-btn green" style="flex:1;" data-action="${m.cameraActive ? 'stop-qr-camera' : 'start-qr-camera'}">
+                  ${m.cameraActive ? 'Parar Câmera QR' : 'Escanear QR Code pela Câmera'}
+                </button>
+              </div>
+              ${m.cameraActive ? `<video id="shop-qr-video" class="shop-video-qr" playsinline muted autoplay></video>` : ''}
+            ` : `
+              <div style="font-size:0.73rem; color:var(--shop-muted);">No iPhone Safari, aponte a câmera nativa do iPhone para o QR ou cole o link da SEFAZ-RJ abaixo e importe o texto da nota.</div>
+            `}
+            <div style="display:grid; grid-template-columns:1fr auto; gap:6px;">
+              <input id="shop-qr-manual-input" class="shop-input" placeholder="Link da SEFAZ-RJ ou 44 dígitos..." value="${escapeHtml(m.qrOrUrl || '')}" />
+              <button type="button" class="shop-btn" data-action="open-sefaz-url">Abrir SEFAZ-RJ</button>
+            </div>
+            ${keyDetected ? `<div style="font-size:0.72rem; color:var(--shop-green); font-weight:700;">Chave detectada (${ufDetected || 'BR'}): ${escapeHtml(keyDetected)}</div>` : ''}
+            <button type="button" class="shop-chip" style="align-self:flex-start;" data-action="receipt-toggle-paste">
+              ${m.showPaste ? 'Ocultar texto colado ▲' : 'Colar texto copiado da nota SEFAZ ▼'}
+            </button>
+            ${m.showPaste ? `
+              <textarea id="shop-receipt-paste-area" class="shop-input" rows="5" placeholder="Cole aqui o texto completo copiado da consulta SEFAZ-RJ...">${escapeHtml(m.pastedText || '')}</textarea>
+              <button type="button" class="shop-btn green" data-action="parse-pasted-receipt">Extrair Itens do Texto</button>
+            ` : ''}
+          </div>
+        </div>
+      </div>
+    `;
+  } else if (m.type === 'receipt-audit') {
+    const r = m.report;
+    const active = getActiveList();
+    const listAlreadyExported = Boolean(active?.exported_transaction_id);
+    const matchedCount = r.overchargedCount + r.discountedCount + r.matchedOkCount;
+    const rows = r.rows.filter((row) => (m.filter === 'all' ? true : row.status === m.filter));
+    const deltaPrefix = r.netDelta > 0.01 ? '+' : r.netDelta < -0.01 ? '−' : '';
+    const deltaColor = r.netDelta > 0.05 ? 'var(--shop-danger)' : r.netDelta < -0.05 ? 'var(--shop-green)' : 'var(--shop-text)';
+
+    host.innerHTML = `
+      <div class="shop-modal-backdrop" data-action="close-modal-backdrop">
+        <div class="shop-modal-panel wide">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <div style="min-width:0;">
+              <div style="font-weight:900; font-size:1.05rem;">${escapeHtml(r.draft.store_name || 'Cupom Fiscal')}</div>
+              <div style="font-size:0.74rem; color:var(--shop-muted);">${escapeHtml(r.draft.source === 'ai_photo' ? 'Foto / Print IA' : r.draft.source === 'pasted_text' ? 'Texto SEFAZ' : 'QR SEFAZ-RJ')} • ${escapeHtml(r.draft.state_uf || 'RJ')}${r.draft.payment_method ? ` • ${escapeHtml(r.draft.payment_method)}` : ''}</div>
+            </div>
+            <button type="button" class="shop-icon-btn" data-action="close-modal">✕</button>
+          </div>
+
+          <div class="shop-audit-kpi-grid">
+            <div class="shop-audit-kpi">
+              <div class="shop-audit-kpi-label">CARRINHO</div>
+              <div class="shop-audit-kpi-value">${escapeHtml(formatCurrency(r.cartTotal))}</div>
+            </div>
+            <div class="shop-audit-kpi">
+              <div class="shop-audit-kpi-label">CUPOM</div>
+              <div class="shop-audit-kpi-value" style="color:var(--shop-accent);">${escapeHtml(formatCurrency(r.receiptTotal))}</div>
+            </div>
+            <div class="shop-audit-kpi">
+              <div class="shop-audit-kpi-label">DIFERENÇA</div>
+              <div class="shop-audit-kpi-value" style="color:${deltaColor};">${deltaPrefix}${escapeHtml(formatCurrency(Math.abs(r.netDelta)))}</div>
+            </div>
+          </div>
+
+          ${r.discountTotal > 0 ? `
+            <div style="background:var(--shop-green-soft); color:var(--shop-green); font-weight:800; font-size:0.76rem; padding:7px 10px; border-radius:10px;">
+              Descontos na nota: ${escapeHtml(formatCurrency(r.discountTotal))}
+            </div>
+          ` : ''}
+
+          <div class="shop-seg-row">
+            <button type="button" class="shop-chip ${m.filter === 'all' ? 'active' : ''}" data-action="audit-filter" data-filter="all">Todos (${r.rows.length})</button>
+            <button type="button" class="shop-chip ${m.filter === 'overcharged' ? 'active' : ''}" data-action="audit-filter" data-filter="overcharged">Mais caro (${r.overchargedCount})</button>
+            <button type="button" class="shop-chip ${m.filter === 'discounted' ? 'active' : ''}" data-action="audit-filter" data-filter="discounted">Desconto (${r.discountedCount})</button>
+            <button type="button" class="shop-chip ${m.filter === 'extra' ? 'active' : ''}" data-action="audit-filter" data-filter="extra">Extras (${r.extraCount})</button>
+            <button type="button" class="shop-chip ${m.filter === 'missing' ? 'active' : ''}" data-action="audit-filter" data-filter="missing">Faltaram (${r.missingCount})</button>
+          </div>
+
+          <div class="shop-audit-list">
+            ${rows.map((row) => `
+              <div class="shop-audit-row">
+                <div style="min-width:0; flex:1;">
+                  <div style="font-weight:700; font-size:0.82rem;">${escapeHtml(row.displayName)}</div>
+                  <div style="font-size:0.71rem; color:var(--shop-muted);">${escapeHtml(row.detailText)}</div>
+                </div>
+                <div style="text-align:right;">
+                  <span class="shop-audit-badge ${escapeHtml(row.status)}">${escapeHtml(row.badgeLabel)}</span>
+                  ${row.receiptTotal > 0 ? `<div style="font-weight:800; font-size:0.8rem; margin-top:2px;">${escapeHtml(formatCurrency(row.receiptTotal))}</div>` : ''}
+                </div>
+              </div>
+            `).join('')}
+          </div>
+
+          <div style="background:var(--shop-elevated); border:1px solid var(--shop-border); border-radius:12px; padding:10px; display:flex; flex-direction:column; gap:8px;">
+            ${active && matchedCount > 0 ? `
+              <label style="display:flex; align-items:center; gap:8px; font-size:0.78rem; font-weight:700; cursor:pointer;">
+                <input type="checkbox" data-action="audit-toggle-cart" ${m.updateCart ? 'checked' : ''} />
+                Atualizar preços reais da nota no carrinho (${matchedCount})
+              </label>
+            ` : ''}
+            <label style="display:flex; align-items:flex-start; gap:8px; font-size:0.78rem; cursor:${listAlreadyExported ? 'not-allowed' : 'pointer'};">
+              <input type="checkbox" data-action="audit-toggle-finance" ${m.exportFinance ? 'checked' : ''} ${listAlreadyExported ? 'disabled' : ''} />
+              <div>
+                <div style="font-weight:800; color:${listAlreadyExported ? 'var(--shop-muted)' : 'var(--shop-green)'};">${listAlreadyExported ? 'Lista já lançada no Finanças ✓' : 'Lançar no meu Finanças pessoal'}</div>
+                <div style="font-size:0.68rem; color:var(--shop-muted);">Conta individual isolada do casal • status Pago</div>
+              </div>
+            </label>
+            ${m.exportFinance && !listAlreadyExported ? `
+              <div class="shop-seg-row" style="padding-left:22px;">
+                ${FINANCE_CATEGORIES.map((cat) => `
+                  <button type="button" class="shop-chip ${m.financeCategory === cat ? 'active' : ''}" data-action="audit-finance-cat" data-cat="${escapeHtml(cat)}">${escapeHtml(cat)}</button>
+                `).join('')}
+              </div>
+            ` : ''}
+            ${active?.status === 'active' ? `
+              <label style="display:flex; align-items:center; gap:8px; font-size:0.78rem; cursor:pointer;">
+                <input type="checkbox" data-action="audit-toggle-close" ${m.closeList ? 'checked' : ''} />
+                Encerrar lista "${escapeHtml(active.title)}" como concluída
+              </label>
+            ` : ''}
+          </div>
+
+          <div style="display:flex; gap:8px;">
+            <button type="button" class="shop-btn" style="flex:1;" data-action="close-modal">Cancelar</button>
+            <button type="button" class="shop-btn primary" style="flex:1.6;" data-action="save-audited-receipt" ${m.saving ? 'disabled' : ''}>
+              ${m.saving ? 'Salvando...' : 'Salvar Nota & Histórico ✓'}
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+  } else if (m.type === 'price-history') {
+    const insights = computeProductPriceInsights(state.receipts, state.receiptItems);
+    const selected = insights.find((i) => i.productKey === m.selectedKey) || insights[0] || null;
+    host.innerHTML = `
+      <div class="shop-modal-backdrop" data-action="close-modal-backdrop">
+        <div class="shop-modal-panel wide">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <div>
+              <div style="font-weight:900; font-size:1.05rem;">Histórico & Mercados RJ</div>
+              <div style="font-size:0.74rem; color:var(--shop-muted);">Evolução normalizada por R$/kg, R$/L ou un</div>
+            </div>
+            <button type="button" class="shop-icon-btn" data-action="close-modal">✕</button>
+          </div>
+
+          ${!selected ? `
+            <div style="font-size:0.82rem; color:var(--shop-muted); padding:20px 8px; text-align:center;">
+              Importe uma nota fiscal para ver gráficos de preço e o ranking dos supermercados do RJ.
+            </div>
+          ` : `
+            <div class="shop-seg-row">
+              ${insights.slice(0, 14).map((ins) => `
+                <button type="button" class="shop-chip ${ins.productKey === selected.productKey ? 'active' : ''}" data-action="history-select-product" data-key="${escapeHtml(ins.productKey)}">${escapeHtml(ins.displayName)}</button>
+              `).join('')}
+            </div>
+
+            <div class="shop-audit-kpi-grid">
+              <div class="shop-audit-kpi">
+                <div class="shop-audit-kpi-label">MENOR / ${escapeHtml(selected.baseUnitLabel.toUpperCase())}</div>
+                <div class="shop-audit-kpi-value" style="color:var(--shop-green);">${escapeHtml(formatCurrency(selected.minPrice))}</div>
+              </div>
+              <div class="shop-audit-kpi">
+                <div class="shop-audit-kpi-label">MÉDIA HIST.</div>
+                <div class="shop-audit-kpi-value">${escapeHtml(formatCurrency(selected.averagePrice))}</div>
+              </div>
+              <div class="shop-audit-kpi">
+                <div class="shop-audit-kpi-label">ÚLTIMO</div>
+                <div class="shop-audit-kpi-value" style="color:var(--shop-accent);">${escapeHtml(formatCurrency(selected.latestPrice))}</div>
+              </div>
+            </div>
+
+            <div style="background:var(--shop-elevated); border:1px solid var(--shop-border); border-radius:14px; padding:12px;">
+              <div style="font-size:0.72rem; color:var(--shop-muted); font-weight:700; margin-bottom:4px;">Evolução (${selected.points.length} registro${selected.points.length === 1 ? '' : 's'})</div>
+              ${renderSparklineSvgHtml(selected.points)}
+              <div style="display:flex; justify-content:space-between; font-size:0.68rem; color:var(--shop-muted); margin-top:4px;">
+                <span>${escapeHtml(String(selected.points[0]?.issuedAtIso || '').slice(0, 10))} • ${escapeHtml(formatCurrency(selected.points[0]?.unitPrice || 0))}</span>
+                <strong style="color:var(--shop-accent);">${escapeHtml(String(selected.points[selected.points.length - 1]?.issuedAtIso || '').slice(0, 10))} • ${escapeHtml(formatCurrency(selected.points[selected.points.length - 1]?.unitPrice || 0))}</strong>
+              </div>
+            </div>
+
+            <div style="font-weight:800; font-size:0.86rem;">Ranking de Mercados (RJ)</div>
+            <div style="display:flex; flex-direction:column; gap:6px;">
+              ${selected.marketRanking.map((rk) => `
+                <div class="shop-audit-row" style="${rk.isCheapest ? 'background:var(--shop-green-soft); border-color:var(--shop-green);' : ''}">
+                  <div>
+                    <div style="font-weight:800; font-size:0.82rem; color:${rk.isCheapest ? 'var(--shop-green)' : 'var(--shop-text)'};">${rk.isCheapest ? '🏆 ' : ''}${escapeHtml(rk.storeName)}</div>
+                    <div style="font-size:0.68rem; color:var(--shop-muted);">Última nota: ${escapeHtml(String(rk.lastSeenIso || '').slice(0, 10))}</div>
+                  </div>
+                  <strong style="font-size:0.84rem; color:${rk.isCheapest ? 'var(--shop-green)' : 'var(--shop-text)'};">${escapeHtml(formatCurrency(rk.bestPrice))}/${escapeHtml(rk.baseUnitLabel)}</strong>
+                </div>
+              `).join('')}
+            </div>
+          `}
+        </div>
+      </div>
+    `;
   }
+}
+
+function renderSparklineSvgHtml(points) {
+  if (!Array.isArray(points) || !points.length) return '';
+  const prices = points.map((p) => Number(p.unitPrice) || 0);
+  const minVal = Math.min(...prices);
+  const maxVal = Math.max(...prices);
+  const span = Math.max(0.01, maxVal - minVal);
+  const w = 320;
+  const h = 112;
+  const padX = 16;
+  const padY = 14;
+  const plotW = w - padX * 2;
+  const plotH = h - padY * 2;
+  const coords = prices.map((v, idx) => {
+    const x = prices.length === 1 ? padX + plotW / 2 : padX + (plotW * idx) / (prices.length - 1);
+    const y = padY + plotH * (1 - (v - minVal) / span);
+    return { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, isMin: v <= minVal + 0.001, isLast: idx === prices.length - 1 };
+  });
+  const ptsStr = coords.map((c) => `${c.x},${c.y}`).join(' ');
+  return `
+    <svg class="shop-svg-chart" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
+      <line x1="${padX}" y1="${h - padY}" x2="${w - padX}" y2="${h - padY}" stroke="var(--shop-border)" stroke-width="1" />
+      <line x1="${padX}" y1="${padY + plotH / 2}" x2="${w - padX}" y2="${padY + plotH / 2}" stroke="var(--shop-border)" stroke-width="1" stroke-dasharray="3 3" />
+      ${coords.length >= 2 ? `<polyline fill="none" stroke="var(--shop-accent)" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" points="${ptsStr}" />` : ''}
+      ${coords.map((c) => `<circle cx="${c.x}" cy="${c.y}" r="${c.isMin || c.isLast ? 4.8 : 3.4}" fill="${c.isMin ? 'var(--shop-green)' : 'var(--shop-accent)'}" />`).join('')}
+    </svg>
+  `;
 }
 
 // =====================================================================
@@ -2162,6 +3286,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (!root || !root.contains(e.target)) return;
 
     if (e.target.dataset.action === 'close-modal-backdrop') {
+      stopQrScannerStream();
       state.modal = null;
       state.editingItemId = null;
       renderModalHost();
@@ -2173,6 +3298,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const action = el.dataset.action;
 
     if (action === 'close-modal') {
+      stopQrScannerStream();
       state.modal = null;
       state.editingItemId = null;
       renderModalHost();
@@ -2235,6 +3361,90 @@ document.addEventListener('DOMContentLoaded', async () => {
       openPriceCalculator(el.dataset.id);
     } else if (action === 'open-comparator') {
       openShelfComparator(null, false);
+    } else if (action === 'open-receipt-scan') {
+      stopQrScannerStream();
+      state.modal = {
+        type: 'receipt-scan',
+        qrOrUrl: '',
+        pastedText: '',
+        showPaste: false,
+        cameraActive: false,
+        loadingMsg: '',
+      };
+      renderModalHost();
+    } else if (action === 'start-qr-camera' && state.modal?.type === 'receipt-scan') {
+      await startCameraQrScan();
+    } else if (action === 'stop-qr-camera' && state.modal?.type === 'receipt-scan') {
+      stopQrScannerStream();
+      state.modal.cameraActive = false;
+      renderModalHost();
+    } else if (action === 'open-sefaz-url' && state.modal?.type === 'receipt-scan') {
+      const raw = (document.getElementById('shop-qr-manual-input')?.value || state.modal.qrOrUrl || '').trim();
+      const sefazUrl = resolveSefazUrl(raw);
+      if (!sefazUrl) {
+        showShopToast('Cole o link da SEFAZ-RJ ou a chave de 44 dígitos.', true);
+      } else {
+        state.modal.qrOrUrl = raw;
+        state.modal.showPaste = true;
+        renderModalHost();
+        window.open(sefazUrl, '_blank', 'noopener,noreferrer');
+        showShopToast('SEFAZ-RJ aberta! Copie os itens e cole abaixo.');
+      }
+    } else if (action === 'receipt-toggle-paste' && state.modal?.type === 'receipt-scan') {
+      state.modal.showPaste = !state.modal.showPaste;
+      renderModalHost();
+    } else if (action === 'parse-pasted-receipt' && state.modal?.type === 'receipt-scan') {
+      const txt = document.getElementById('shop-receipt-paste-area')?.value || state.modal.pastedText || '';
+      const draft = parseSefazPlainText(txt, state.modal.qrOrUrl || null, 'pasted_text');
+      if (!draft || !draft.items.length) {
+        showShopToast('Nenhum item encontrado no texto colado.', true);
+      } else {
+        stopQrScannerStream();
+        openAuditModal(draft);
+      }
+    } else if (action === 'audit-filter' && state.modal?.type === 'receipt-audit') {
+      state.modal.filter = el.dataset.filter || 'all';
+      renderModalHost();
+    } else if (action === 'audit-toggle-cart' && state.modal?.type === 'receipt-audit') {
+      state.modal.updateCart = !state.modal.updateCart;
+      renderModalHost();
+    } else if (action === 'audit-toggle-finance' && state.modal?.type === 'receipt-audit') {
+      const active = getActiveList();
+      if (!active?.exported_transaction_id) {
+        state.modal.exportFinance = !state.modal.exportFinance;
+        renderModalHost();
+      }
+    } else if (action === 'audit-toggle-close' && state.modal?.type === 'receipt-audit') {
+      state.modal.closeList = !state.modal.closeList;
+      renderModalHost();
+    } else if (action === 'audit-finance-cat' && state.modal?.type === 'receipt-audit') {
+      state.modal.financeCategory = el.dataset.cat || 'Alimentação';
+      renderModalHost();
+    } else if (action === 'save-audited-receipt' && state.modal?.type === 'receipt-audit') {
+      await saveAuditedReceipt();
+    } else if (action === 'delete-receipt') {
+      await deleteReceipt(el.dataset.id);
+    } else if (action === 'xray-days') {
+      state.corridorXRayDays = Number(el.dataset.days) >= 90 ? 90 : 30;
+      renderShoppingApp();
+    } else if (action === 'open-price-history') {
+      openPriceHistoryModal(el.dataset.key || null);
+    } else if (action === 'history-select-product' && state.modal?.type === 'price-history') {
+      state.modal.selectedKey = el.dataset.key;
+      renderModalHost();
+    } else if (action === 'replenish-toggle') {
+      const k = el.dataset.key;
+      if (k) {
+        const set = getSelectedReplenishSet();
+        if (set.has(k)) set.delete(k);
+        else set.add(k);
+        renderShoppingApp();
+      }
+    } else if (action === 'create-replenish-list') {
+      await createReplenishmentList();
+    } else if (action === 'retry-receipts-sql') {
+      state.needsReceiptsSqlSetup = false;
+      await loadShoppingAll();
     } else if (action === 'open-share') {
       state.modal = { type: 'share' };
       renderModalHost();
@@ -2282,7 +3492,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       renderModalHost();
     } else if (action === 'confirm-finish') {
       const carry = Boolean(document.getElementById('shop-carry-unchecked')?.checked);
-      await finishTrip(carry);
+      const exportFin = Boolean(document.getElementById('shop-finish-export-finance')?.checked);
+      await finishTrip(carry, exportFin);
     } else if (action === 'open-details') {
       const it = state.items.find((i) => i.id === el.dataset.id);
       if (it) {
@@ -2482,6 +3693,16 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   });
 
+  document.addEventListener('change', async (e) => {
+    if (e.target.id === 'shop-receipt-cam-input' || e.target.id === 'shop-receipt-gal-input') {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (file) {
+        await parseReceiptPhotoFile(file);
+      }
+    }
+  });
+
   document.addEventListener('submit', async (e) => {
     if (e.target.classList?.contains('shop-quick-form')) {
       e.preventDefault();
@@ -2498,6 +3719,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.addEventListener('input', (e) => {
     if (e.target.classList?.contains('shop-quick-input')) {
       state.quickDraft = e.target.value;
+    } else if (e.target.id === 'shop-qr-manual-input' && state.modal?.type === 'receipt-scan') {
+      state.modal.qrOrUrl = e.target.value;
+    } else if (e.target.id === 'shop-receipt-paste-area' && state.modal?.type === 'receipt-scan') {
+      state.modal.pastedText = e.target.value;
     } else if (e.target.id === 'shop-calc-qty-input' && state.modal?.type === 'price') {
       state.modal.qtyStr = e.target.value;
       updateLivePriceCalcReadout();

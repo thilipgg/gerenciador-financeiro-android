@@ -74,6 +74,7 @@ fun ShoppingRootScreen(
     onPinShortcut: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsState()
+    val receiptState by viewModel.receiptState.collectAsState()
     val c = ShopTheme.colors
     val context = LocalContext.current
 
@@ -86,6 +87,8 @@ fun ShoppingRootScreen(
     var listPendingDelete by remember { mutableStateOf<ShoppingList?>(null) }
     var showShareDialog by remember { mutableStateOf(false) }
     var showFinishDialog by remember { mutableStateOf(false) }
+    var showScanReceiptSheet by remember { mutableStateOf(false) }
+    var showPriceHistoryDialog by remember { mutableStateOf(false) }
 
     var showShelfComparator by remember { mutableStateOf(false) }
     var compareInitialOption by remember { mutableStateOf<ShelfCompareOption?>(null) }
@@ -160,6 +163,7 @@ fun ShoppingRootScreen(
                     compareTriggeredFromItem = false
                     showShelfComparator = true
                 },
+                onOpenScanReceipt = { showScanReceiptSheet = true },
                 onToggleKeepScreenOn = viewModel::toggleKeepScreenOn,
                 onToggleTheme = viewModel::toggleTheme,
                 onOpenShare = { showShareDialog = true },
@@ -255,6 +259,7 @@ fun ShoppingRootScreen(
                 if (isTabletLayout) {
                     ShoppingTabletMasterDetailLayout(
                         state = state,
+                        receiptState = receiptState,
                         quickInput = quickInput,
                         onQuickInputChange = { quickInput = it },
                         onSubmitQuickInput = submitQuickInput,
@@ -278,11 +283,21 @@ fun ShoppingRootScreen(
                         onOpenPriceSheet = { editingItemId = it.id },
                         onOpenDetailsEditor = { detailsItemId = it.id },
                         onOpenFinishTrip = { showFinishDialog = true },
-                        onCopyShareCode = { code -> viewModel.showToast("Código $code copiado!") }
+                        onCopyShareCode = { code -> viewModel.showToast("Código $code copiado!") },
+                        onOpenScanReceipt = { showScanReceiptSheet = true },
+                        onSetXRayDays = viewModel::setCorridorXRayDays,
+                        onOpenPriceHistory = { key ->
+                            viewModel.openPriceHistoryForProduct(key)
+                            showPriceHistoryDialog = true
+                        },
+                        onDeleteReceipt = viewModel::deleteReceipt,
+                        onCreateReplenishmentList = { selected -> viewModel.createReplenishmentList(selected) },
+                        onMarkReceiptsSqlConfigured = viewModel::markReceiptsSqlConfigured
                     )
                 } else {
                     ShoppingPhoneOneHandLayout(
                         state = state,
+                        receiptState = receiptState,
                         quickInput = quickInput,
                         onQuickInputChange = { quickInput = it },
                         onSubmitQuickInput = submitQuickInput,
@@ -307,7 +322,16 @@ fun ShoppingRootScreen(
                         onOpenPriceSheet = { editingItemId = it.id },
                         onOpenDetailsEditor = { detailsItemId = it.id },
                         onOpenFinishTrip = { showFinishDialog = true },
-                        onCopyShareCode = { code -> viewModel.showToast("Código $code copiado!") }
+                        onCopyShareCode = { code -> viewModel.showToast("Código $code copiado!") },
+                        onOpenScanReceipt = { showScanReceiptSheet = true },
+                        onSetXRayDays = viewModel::setCorridorXRayDays,
+                        onOpenPriceHistory = { key ->
+                            viewModel.openPriceHistoryForProduct(key)
+                            showPriceHistoryDialog = true
+                        },
+                        onDeleteReceipt = viewModel::deleteReceipt,
+                        onCreateReplenishmentList = { selected -> viewModel.createReplenishmentList(selected) },
+                        onMarkReceiptsSqlConfigured = viewModel::markReceiptsSqlConfigured
                     )
                 }
             }
@@ -469,16 +493,83 @@ fun ShoppingRootScreen(
     }
 
     if (showFinishDialog && state.activeList != null) {
+        val activeList = state.activeList!!
         FinishTripDialog(
-            listTitle = state.activeList!!.title,
+            listTitle = activeList.title,
             cartTotal = state.summary.cartTotal,
             pendingCount = state.summary.pendingCount,
             isSubmitting = state.isSubmitting,
+            alreadyExportedToFinance = !activeList.exportedTransactionId.isNullOrBlank(),
             onDismiss = { showFinishDialog = false },
-            onConfirm = { carryUnchecked ->
-                viewModel.finishShoppingTrip(carryUnchecked) {
+            onConfirm = { carryUnchecked, exportToFinance ->
+                viewModel.finishShoppingTrip(
+                    carryUncheckedToNewList = carryUnchecked,
+                    exportToFinance = exportToFinance
+                ) {
                     showFinishDialog = false
                 }
+            }
+        )
+    }
+
+    if (showScanReceiptSheet) {
+        ScanReceiptEntrySheet(
+            isParsingReceipt = receiptState.isParsingReceipt,
+            parsingStatusLabel = receiptState.parsingStatusLabel,
+            onDismiss = { showScanReceiptSheet = false },
+            onQrOrKeySubmit = { raw ->
+                showScanReceiptSheet = false
+                viewModel.startSefazQrOrKeyFlow(raw)
+            },
+            onImageBytesReady = { bytes, mime ->
+                viewModel.parseReceiptImageBytes(bytes, mime) {
+                    showScanReceiptSheet = false
+                }
+            },
+            onPastedTextSubmit = { rawText ->
+                viewModel.parsePastedReceiptText(rawText) {
+                    showScanReceiptSheet = false
+                }
+            },
+            onShowError = { msg -> viewModel.showToast(msg, isError = true) }
+        )
+    }
+
+    receiptState.activeSefazUrl?.let { sefazUrl ->
+        SefazRjWebViewDialog(
+            url = sefazUrl,
+            accessKey = receiptState.activeSefazAccessKey,
+            onDismiss = viewModel::dismissSefazWebView,
+            onExtracted = { payloadJson ->
+                viewModel.onSefazDomExtracted(payloadJson)
+            }
+        )
+    }
+
+    receiptState.pendingAuditReport?.let { auditReport ->
+        ReceiptAuditAndFinishDialog(
+            report = auditReport,
+            activeList = state.activeList,
+            isSaving = receiptState.isSavingReceipt,
+            onDismiss = viewModel::dismissPendingAudit,
+            onConfirm = { updateCart, exportFinance, financeCat, closeList ->
+                viewModel.confirmAndSaveReceipt(
+                    alsoUpdateCartPrices = updateCart,
+                    alsoExportToFinance = exportFinance,
+                    financeCategory = financeCat,
+                    alsoCloseActiveList = closeList
+                )
+            }
+        )
+    }
+
+    if (showPriceHistoryDialog || receiptState.selectedInsightProductKey != null) {
+        PriceHistoryAndMarketsDialog(
+            insights = receiptState.priceInsights,
+            initialProductKey = receiptState.selectedInsightProductKey,
+            onDismiss = {
+                showPriceHistoryDialog = false
+                viewModel.closePriceHistory()
             }
         )
     }
@@ -520,6 +611,7 @@ private fun ShoppingTopHeader(
     state: ShoppingUiState,
     onSwitchToFinance: () -> Unit,
     onOpenComparator: () -> Unit,
+    onOpenScanReceipt: () -> Unit,
     onToggleKeepScreenOn: () -> Unit,
     onToggleTheme: () -> Unit,
     onOpenShare: () -> Unit,
@@ -629,8 +721,38 @@ private fun ShoppingTopHeader(
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
+                Box(
+                    modifier = Modifier
+                        .height(38.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(c.financeGreenSoft)
+                        .border(1.dp, c.financeGreen.copy(alpha = 0.5f), RoundedCornerShape(11.dp))
+                        .clickable(onClick = onOpenScanReceipt)
+                        .padding(horizontal = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.QrCodeScanner,
+                            contentDescription = "Ler Cupom Fiscal",
+                            tint = c.financeGreen,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "Nota",
+                            color = c.financeGreen,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 11.sp,
+                            maxLines = 1
+                        )
+                    }
+                }
+
                 Box(
                     modifier = Modifier
                         .height(38.dp)
@@ -638,7 +760,7 @@ private fun ShoppingTopHeader(
                         .background(c.accentSoft)
                         .border(1.dp, c.accent.copy(alpha = 0.55f), RoundedCornerShape(11.dp))
                         .clickable(onClick = onOpenComparator)
-                        .padding(horizontal = 10.dp),
+                        .padding(horizontal = 9.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Row(
@@ -649,13 +771,13 @@ private fun ShoppingTopHeader(
                             imageVector = Icons.Rounded.Scale,
                             contentDescription = null,
                             tint = c.accent,
-                            modifier = Modifier.size(15.dp)
+                            modifier = Modifier.size(14.dp)
                         )
                         Text(
                             text = "Kg/L",
                             color = c.accent,
                             fontWeight = FontWeight.ExtraBold,
-                            fontSize = 11.5.sp,
+                            fontSize = 11.sp,
                             maxLines = 1
                         )
                     }
@@ -773,6 +895,7 @@ private fun ShoppingTopHeader(
 @Composable
 private fun ShoppingPhoneOneHandLayout(
     state: ShoppingUiState,
+    receiptState: ReceiptFeatureState,
     quickInput: String,
     onQuickInputChange: (String) -> Unit,
     onSubmitQuickInput: () -> Unit,
@@ -791,7 +914,13 @@ private fun ShoppingPhoneOneHandLayout(
     onOpenPriceSheet: (ShoppingItem) -> Unit,
     onOpenDetailsEditor: (ShoppingItem) -> Unit,
     onOpenFinishTrip: () -> Unit,
-    onCopyShareCode: (String) -> Unit
+    onCopyShareCode: (String) -> Unit,
+    onOpenScanReceipt: () -> Unit,
+    onSetXRayDays: (Int) -> Unit,
+    onOpenPriceHistory: (String?) -> Unit,
+    onDeleteReceipt: (String) -> Unit,
+    onCreateReplenishmentList: (List<br.com.fsltda.financeiro.shopping.model.ReplenishmentSuggestion>) -> Unit,
+    onMarkReceiptsSqlConfigured: () -> Unit
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         Box(
@@ -817,6 +946,7 @@ private fun ShoppingPhoneOneHandLayout(
                 ShoppingTab.CART -> {
                     ShoppingCartPhoneTabContent(
                         state = state,
+                        itemPriceHints = receiptState.itemPriceHints,
                         onSwitchToLists = { onSelectTab(ShoppingTab.LISTS) },
                         onOpenShare = onOpenShare,
                         onSetFilter = onSetFilter,
@@ -831,8 +961,15 @@ private fun ShoppingPhoneOneHandLayout(
                 ShoppingTab.SUMMARY -> {
                     ShoppingSummaryTabContent(
                         state = state,
+                        receiptState = receiptState,
                         onOpenFinishTrip = onOpenFinishTrip,
-                        onOpenShare = onOpenShare
+                        onOpenShare = onOpenShare,
+                        onOpenScanReceipt = onOpenScanReceipt,
+                        onSetXRayDays = onSetXRayDays,
+                        onOpenPriceHistory = onOpenPriceHistory,
+                        onDeleteReceipt = onDeleteReceipt,
+                        onCreateReplenishmentList = onCreateReplenishmentList,
+                        onMarkReceiptsSqlConfigured = onMarkReceiptsSqlConfigured
                     )
                 }
             }
@@ -860,6 +997,7 @@ private fun ShoppingPhoneOneHandLayout(
 @Composable
 private fun ShoppingTabletMasterDetailLayout(
     state: ShoppingUiState,
+    receiptState: ReceiptFeatureState,
     quickInput: String,
     onQuickInputChange: (String) -> Unit,
     onSubmitQuickInput: () -> Unit,
@@ -877,7 +1015,13 @@ private fun ShoppingTabletMasterDetailLayout(
     onOpenPriceSheet: (ShoppingItem) -> Unit,
     onOpenDetailsEditor: (ShoppingItem) -> Unit,
     onOpenFinishTrip: () -> Unit,
-    onCopyShareCode: (String) -> Unit
+    onCopyShareCode: (String) -> Unit,
+    onOpenScanReceipt: () -> Unit,
+    onSetXRayDays: (Int) -> Unit,
+    onOpenPriceHistory: (String?) -> Unit,
+    onDeleteReceipt: (String) -> Unit,
+    onCreateReplenishmentList: (List<br.com.fsltda.financeiro.shopping.model.ReplenishmentSuggestion>) -> Unit,
+    onMarkReceiptsSqlConfigured: () -> Unit
 ) {
     val c = ShopTheme.colors
     val context = LocalContext.current
@@ -888,10 +1032,10 @@ private fun ShoppingTabletMasterDetailLayout(
             .padding(horizontal = 14.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Painel Esquerdo: Lista Ativa, Contabilidade Interna, Membros e Minhas Listas
+        // Painel Esquerdo: Lista Ativa, Contabilidade Interna, Notas Fiscais, Inteligência, Membros e Minhas Listas
         Column(
             modifier = Modifier
-                .width(330.dp)
+                .width(340.dp)
                 .fillMaxHeight()
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -902,6 +1046,19 @@ private fun ShoppingTabletMasterDetailLayout(
                 onlinePartnerNames = state.onlinePartnerNames,
                 onListHeaderClick = {},
                 onOpenShare = onOpenShare
+            )
+
+            if (receiptState.needsReceiptsSqlSetup) {
+                ReceiptsSqlSetupMiniCard(
+                    sqlScript = receiptState.receiptsSetupSql,
+                    onRetry = onMarkReceiptsSqlConfigured
+                )
+            }
+
+            ReceiptsHubCard(
+                receipts = receiptState.receipts,
+                onOpenScanReceipt = onOpenScanReceipt,
+                onDeleteReceipt = onDeleteReceipt
             )
 
             MemberBreakdownCard(
@@ -1013,6 +1170,24 @@ private fun ShoppingTabletMasterDetailLayout(
             if (state.activeList != null && state.summary.byCategory.isNotEmpty()) {
                 CategoryBreakdownCard(summary = state.summary)
             }
+
+            CorridorXRayCard(
+                xRay = receiptState.corridorXRay,
+                selectedDays = receiptState.corridorXRayDays,
+                onSelectDays = onSetXRayDays
+            )
+
+            PriceHistorySummaryCard(
+                insights = receiptState.priceInsights,
+                onOpenPriceHistory = onOpenPriceHistory
+            )
+
+            if (receiptState.replenishmentSuggestions.isNotEmpty()) {
+                SmartReplenishmentCard(
+                    suggestions = receiptState.replenishmentSuggestions,
+                    onCreateList = onCreateReplenishmentList
+                )
+            }
         }
 
         // Painel Direito: Corredores em Grade 2 Colunas + Barra Rápida
@@ -1080,6 +1255,7 @@ private fun ShoppingTabletMasterDetailLayout(
                             ShoppingItemCard(
                                 item = item,
                                 currentUserId = state.currentUserId,
+                                priceHint = receiptState.itemPriceHints[item.id],
                                 onToggleCheck = { onToggleItemCheck(item) },
                                 onToggleClaim = { onToggleItemClaim(item) },
                                 onOpenPrice = { onOpenPriceSheet(item) },
@@ -1103,6 +1279,7 @@ private fun ShoppingTabletMasterDetailLayout(
 @Composable
 private fun ShoppingCartPhoneTabContent(
     state: ShoppingUiState,
+    itemPriceHints: Map<String, br.com.fsltda.financeiro.shopping.model.ItemPriceHint> = emptyMap(),
     onSwitchToLists: () -> Unit,
     onOpenShare: () -> Unit,
     onSetFilter: (ShoppingFilter) -> Unit,
@@ -1187,6 +1364,7 @@ private fun ShoppingCartPhoneTabContent(
                     ShoppingItemCard(
                         item = item,
                         currentUserId = state.currentUserId,
+                        priceHint = itemPriceHints[item.id],
                         onToggleCheck = { onToggleItemCheck(item) },
                         onToggleClaim = { onToggleItemClaim(item) },
                         onOpenPrice = { onOpenPriceSheet(item) },
@@ -1499,6 +1677,7 @@ private fun FilterChipsRow(
 private fun ShoppingItemCard(
     item: ShoppingItem,
     currentUserId: String,
+    priceHint: br.com.fsltda.financeiro.shopping.model.ItemPriceHint? = null,
     onToggleCheck: () -> Unit,
     onToggleClaim: () -> Unit,
     onOpenPrice: () -> Unit,
@@ -1610,6 +1789,32 @@ private fun ShoppingItemCard(
                                 color = c.financeGreen,
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+
+                    if (priceHint != null) {
+                        val hintBg = when {
+                            priceHint.isHigherThanHistory -> c.dangerSoft
+                            priceHint.isLowerThanHistory -> c.successSoft
+                            else -> c.bgElevated
+                        }
+                        val hintFg = when {
+                            priceHint.isHigherThanHistory -> c.danger
+                            priceHint.isLowerThanHistory -> c.success
+                            else -> c.textMuted
+                        }
+                        Surface(
+                            color = hintBg,
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text(
+                                text = priceHint.text,
+                                color = hintFg,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                             )
                         }
@@ -2178,8 +2383,15 @@ private fun ShoppingListsTabContent(
 @Composable
 private fun ShoppingSummaryTabContent(
     state: ShoppingUiState,
+    receiptState: ReceiptFeatureState,
     onOpenFinishTrip: () -> Unit,
-    onOpenShare: () -> Unit
+    onOpenShare: () -> Unit,
+    onOpenScanReceipt: () -> Unit,
+    onSetXRayDays: (Int) -> Unit,
+    onOpenPriceHistory: (String?) -> Unit,
+    onDeleteReceipt: (String) -> Unit,
+    onCreateReplenishmentList: (List<br.com.fsltda.financeiro.shopping.model.ReplenishmentSuggestion>) -> Unit,
+    onMarkReceiptsSqlConfigured: () -> Unit
 ) {
     val c = ShopTheme.colors
     val summary = state.summary
@@ -2204,6 +2416,23 @@ private fun ShoppingSummaryTabContent(
                     modifier = Modifier.padding(12.dp)
                 )
             }
+        }
+
+        if (receiptState.needsReceiptsSqlSetup) {
+            item(key = "receipts_sql_setup") {
+                ReceiptsSqlSetupMiniCard(
+                    sqlScript = receiptState.receiptsSetupSql,
+                    onRetry = onMarkReceiptsSqlConfigured
+                )
+            }
+        }
+
+        item(key = "receipts_hub_card") {
+            ReceiptsHubCard(
+                receipts = receiptState.receipts,
+                onOpenScanReceipt = onOpenScanReceipt,
+                onDeleteReceipt = onDeleteReceipt
+            )
         }
 
         item(key = "totals_card") {
@@ -2268,6 +2497,30 @@ private fun ShoppingSummaryTabContent(
             }
         }
 
+        item(key = "corridor_xray_card") {
+            CorridorXRayCard(
+                xRay = receiptState.corridorXRay,
+                selectedDays = receiptState.corridorXRayDays,
+                onSelectDays = onSetXRayDays
+            )
+        }
+
+        item(key = "price_history_card") {
+            PriceHistorySummaryCard(
+                insights = receiptState.priceInsights,
+                onOpenPriceHistory = onOpenPriceHistory
+            )
+        }
+
+        if (receiptState.replenishmentSuggestions.isNotEmpty()) {
+            item(key = "smart_replenishment_card") {
+                SmartReplenishmentCard(
+                    suggestions = receiptState.replenishmentSuggestions,
+                    onCreateList = onCreateReplenishmentList
+                )
+            }
+        }
+
         if (summary.byMember.isNotEmpty()) {
             item(key = "member_breakdown") {
                 MemberBreakdownCard(summary = summary, currentUserId = state.currentUserId)
@@ -2277,6 +2530,430 @@ private fun ShoppingSummaryTabContent(
         if (summary.byCategory.isNotEmpty()) {
             item(key = "category_breakdown") {
                 CategoryBreakdownCard(summary = summary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReceiptsSqlSetupMiniCard(
+    sqlScript: String,
+    onRetry: () -> Unit
+) {
+    val c = ShopTheme.colors
+    val context = LocalContext.current
+    var copied by remember { mutableStateOf(false) }
+
+    Surface(
+        color = c.bgCard,
+        border = BorderStroke(1.dp, c.accent.copy(alpha = 0.55f)),
+        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "Ativar Módulo de Notas Fiscais no Supabase",
+                color = c.accent,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 14.sp
+            )
+            Text(
+                text = "Rode supabase/shopping_receipts_schema.sql no SQL Editor do Supabase para salvar NFC-e e histórico de preços na nuvem.",
+                color = c.textMuted,
+                fontSize = 11.5.sp
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = {
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText("F.S. Compras Receipts SQL", sqlScript))
+                        copied = true
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
+                    shape = RoundedCornerShape(11.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(if (copied) "SQL Copiado ✓" else "Copiar SQL Notas", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                }
+                OutlinedButton(onClick = onRetry, shape = RoundedCornerShape(11.dp)) {
+                    Text("Tentar", color = c.textMain, fontSize = 11.5.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReceiptsHubCard(
+    receipts: List<br.com.fsltda.financeiro.shopping.model.ShoppingReceipt>,
+    onOpenScanReceipt: () -> Unit,
+    onDeleteReceipt: (String) -> Unit
+) {
+    val c = ShopTheme.colors
+    Surface(
+        color = c.bgCard,
+        border = BorderStroke(1.dp, c.financeGreen.copy(alpha = 0.4f)),
+        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Notas Fiscais (NFC-e RJ)", color = c.textMain, fontWeight = FontWeight.ExtraBold, fontSize = 14.5.sp)
+                    Text("QR Code gratuito no celular ou Foto IA", color = c.textMuted, fontSize = 11.sp)
+                }
+                Button(
+                    onClick = onOpenScanReceipt,
+                    colors = ButtonDefaults.buttonColors(containerColor = c.financeGreen, contentColor = c.onSuccess),
+                    shape = RoundedCornerShape(11.dp),
+                    contentPadding = PaddingValues(horizontal = 11.dp, vertical = 7.dp)
+                ) {
+                    Icon(Icons.Rounded.QrCodeScanner, null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("Ler Nota", fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+                }
+            }
+
+            if (receipts.isEmpty()) {
+                Text(
+                    text = "Nenhum cupom importado ainda. Escaneie no caixa para auditar preços e alimentar o histórico.",
+                    color = c.textMuted,
+                    fontSize = 11.5.sp
+                )
+            } else {
+                receipts.take(5).forEach { rec ->
+                    Surface(
+                        color = c.bgElevated,
+                        border = BorderStroke(1.dp, c.border),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = rec.storeName,
+                                    color = c.textMain,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                val srcLabel = when (rec.source) {
+                                    "ai_photo" -> "Foto IA"
+                                    "pasted_text" -> "Texto"
+                                    else -> "QR RJ"
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "${rec.issuedAt.take(10)} • $srcLabel",
+                                        color = c.textMuted,
+                                        fontSize = 10.5.sp
+                                    )
+                                    if (!rec.exportedTransactionId.isNullOrBlank()) {
+                                        Surface(color = c.financeGreenSoft, shape = RoundedCornerShape(6.dp)) {
+                                            Text(
+                                                text = "Finanças ✓",
+                                                color = c.financeGreen,
+                                                fontSize = 9.5.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Text(
+                                text = FinanceEngine.formatCurrency(rec.totalAmount),
+                                color = c.accent,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 13.sp
+                            )
+                            IconButton(
+                                onClick = { onDeleteReceipt(rec.id) },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(Icons.Rounded.DeleteOutline, "Excluir nota", tint = c.textMuted, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CorridorXRayCard(
+    xRay: br.com.fsltda.financeiro.shopping.model.CorridorXRay,
+    selectedDays: Int,
+    onSelectDays: (Int) -> Unit
+) {
+    val c = ShopTheme.colors
+    Surface(
+        color = c.bgCard,
+        border = BorderStroke(1.dp, c.border),
+        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Raio-X por Corredor", color = c.textMain, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text(
+                        text = "${xRay.receiptCount} cupom(ns) • ${FinanceEngine.formatCurrency(xRay.totalSpent)}",
+                        color = c.textMuted,
+                        fontSize = 11.sp
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    listOf(30, 90).forEach { days ->
+                        val active = selectedDays == days
+                        Surface(
+                            onClick = { onSelectDays(days) },
+                            color = if (active) c.accentSoft else c.bgElevated,
+                            border = BorderStroke(1.dp, if (active) c.accent else c.border),
+                            shape = RoundedCornerShape(999.dp)
+                        ) {
+                            Text(
+                                text = "${days}d",
+                                color = if (active) c.accent else c.textMuted,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (xRay.rows.isEmpty()) {
+                Text(
+                    text = "Sem gastos de notas fiscais nos últimos ${selectedDays} dias.",
+                    color = c.textMuted,
+                    fontSize = 11.5.sp
+                )
+            } else {
+                xRay.rows.take(6).forEach { row ->
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(
+                                text = "${ShoppingEngine.aisleEmoji(row.category)} ${row.category}",
+                                color = c.textMain,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "${FinanceEngine.formatCurrency(row.totalAmount)} (${row.percent}%)",
+                                color = c.accent,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(5.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(c.bgElevated)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth((row.percent / 100f).coerceIn(0f, 1f))
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(c.accent)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PriceHistorySummaryCard(
+    insights: List<br.com.fsltda.financeiro.shopping.model.ProductPriceInsight>,
+    onOpenPriceHistory: (String?) -> Unit
+) {
+    val c = ShopTheme.colors
+    Surface(
+        color = c.bgCard,
+        border = BorderStroke(1.dp, c.border),
+        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Histórico & Mercados (RJ)", color = c.textMain, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text("Onde compensou comprar mais barato", color = c.textMuted, fontSize = 11.sp)
+                }
+                TextButton(
+                    onClick = { onOpenPriceHistory(null) },
+                    enabled = insights.isNotEmpty()
+                ) {
+                    Text("Ver Gráficos", color = c.accent, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+                }
+            }
+
+            if (insights.isEmpty()) {
+                Text(
+                    text = "Salve notas fiscais para comparar preços entre Guanabara, Mundial, Zona Sul e outros.",
+                    color = c.textMuted,
+                    fontSize = 11.5.sp
+                )
+            } else {
+                insights.take(4).forEach { ins ->
+                    Surface(
+                        onClick = { onOpenPriceHistory(ins.productKey) },
+                        color = c.bgElevated,
+                        border = BorderStroke(1.dp, c.border),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = ins.displayName,
+                                    color = c.textMain,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "Melhor: ${ins.cheapestStore}",
+                                    color = c.textMuted,
+                                    fontSize = 10.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text(
+                                text = "${FinanceEngine.formatCurrency(ins.minPrice)}/${ins.baseUnitLabel}",
+                                color = c.financeGreen,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 12.5.sp
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmartReplenishmentCard(
+    suggestions: List<br.com.fsltda.financeiro.shopping.model.ReplenishmentSuggestion>,
+    onCreateList: (List<br.com.fsltda.financeiro.shopping.model.ReplenishmentSuggestion>) -> Unit
+) {
+    val c = ShopTheme.colors
+    var selectedMap by remember(suggestions) {
+        mutableStateOf(suggestions.associate { it.productKey to it.isDue })
+    }
+    val chosen = suggestions.filter { selectedMap[it.productKey] == true }
+
+    Surface(
+        color = c.bgCard,
+        border = BorderStroke(1.dp, c.partnerCyan.copy(alpha = 0.4f)),
+        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Reposição Inteligente", color = c.partnerCyan, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+                    Text("Baseado no ciclo das suas últimas compras", color = c.textMuted, fontSize = 11.sp)
+                }
+            }
+
+            suggestions.take(6).forEach { sug ->
+                val isChecked = selectedMap[sug.productKey] == true
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(c.bgElevated)
+                        .clickable {
+                            selectedMap = selectedMap.toMutableMap().apply { put(sug.productKey, !isChecked) }
+                        }
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Checkbox(
+                        checked = isChecked,
+                        onCheckedChange = { checked ->
+                            selectedMap = selectedMap.toMutableMap().apply { put(sug.productKey, checked) }
+                        }
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "${sug.name} (${ShoppingEngine.formatQuantity(sug.suggestedQuantity, sug.suggestedUnit)})",
+                            color = c.textMain,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = if (sug.isDue) "Ciclo ~${sug.avgCycleDays}d (há ${sug.daysSinceLast}d)" else "Última há ${sug.daysSinceLast}d • ciclo ~${sug.avgCycleDays}d",
+                            color = if (sug.isDue) c.accent else c.textMuted,
+                            fontSize = 10.5.sp
+                        )
+                    }
+                    if (sug.estimatedUnitPrice > 0.0) {
+                        Text(
+                            text = FinanceEngine.formatCurrency(sug.estimatedUnitPrice),
+                            color = c.textMuted,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            Button(
+                onClick = { onCreateList(chosen) },
+                enabled = chosen.isNotEmpty(),
+                colors = ButtonDefaults.buttonColors(containerColor = c.partnerCyan, contentColor = c.onAccent),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "+ Criar Lista (${chosen.size} ${if (chosen.size == 1) "item" else "itens"})",
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 12.5.sp
+                )
             }
         }
     }

@@ -1469,11 +1469,13 @@ fun FinishTripDialog(
     cartTotal: Double,
     pendingCount: Int,
     isSubmitting: Boolean,
+    alreadyExportedToFinance: Boolean = false,
     onDismiss: () -> Unit,
-    onConfirm: (carryUncheckedToNewList: Boolean) -> Unit
+    onConfirm: (carryUncheckedToNewList: Boolean, exportToFinance: Boolean) -> Unit
 ) {
     val c = ShopTheme.colors
     var carryOver by remember { mutableStateOf(pendingCount > 0) }
+    var exportToFinance by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1486,11 +1488,50 @@ fun FinishTripDialog(
                     color = c.textMain,
                     fontSize = 13.sp
                 )
-                Text(
-                    text = "Este total fica separado do Gestor Financeiro.",
-                    color = c.textMuted,
-                    fontSize = 11.5.sp
-                )
+                if (br.com.fsltda.financeiro.shopping.domain.ShoppingFinanceBridge.ENABLE_FINANCE_EXPORT && cartTotal > 0.0) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (exportToFinance) c.financeGreenSoft else c.bgElevated)
+                            .border(
+                                1.dp,
+                                if (exportToFinance) c.financeGreen else c.border,
+                                RoundedCornerShape(12.dp)
+                            )
+                            .clickable(enabled = !alreadyExportedToFinance) {
+                                exportToFinance = !exportToFinance
+                            }
+                            .padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(
+                            checked = exportToFinance,
+                            enabled = !alreadyExportedToFinance,
+                            onCheckedChange = { exportToFinance = it }
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Column {
+                            Text(
+                                text = if (alreadyExportedToFinance) "Já lançado no seu Finanças ✓" else "Lançar no meu Finanças (Alimentação)",
+                                color = if (alreadyExportedToFinance) c.textMuted else c.financeGreen,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Opcional • apenas na sua conta pessoal (casal isolado)",
+                                color = c.textMuted,
+                                fontSize = 10.5.sp
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = "Este total fica separado do Gestor Financeiro.",
+                        color = c.textMuted,
+                        fontSize = 11.5.sp
+                    )
+                }
                 if (pendingCount > 0) {
                     Row(
                         modifier = Modifier
@@ -1514,7 +1555,7 @@ fun FinishTripDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onConfirm(carryOver) },
+                onClick = { onConfirm(carryOver, exportToFinance) },
                 enabled = !isSubmitting,
                 colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent)
             ) {

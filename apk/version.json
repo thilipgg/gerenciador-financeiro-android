@@ -1,6 +1,6 @@
 {
-  "versionCode": 14,
-  "versionName": "2.4.1",
+  "versionCode": 15,
+  "versionName": "2.5.0",
   "apkUrl": "https://github.com/thilipgg/gerenciador-financeiro-android/raw/main/apk/FS-LTDA-Gestor-Financeiro.apk",
-  "notes": "• Correção do alinhamento do seletor superior Finanças | Compras e acabamento visual do cabeçalho (ícone dedicado para tela acesa e tema âmbar consistente no Android e PWA)\n• Correção do cálculo de subtotais e média R$/kg e R$/L para itens em gramas (g), mililitros (ml) e centímetros (cm) — eliminando valores inflados 1000×\n• Reconhecimento por voz e adição rápida aprimorados para português (gramas, quilos, meio quilo, '4 reais e 99', pacotes e etiqueta)\n• Conversão inteligente de quantidade ao alternar unidades na calculadora, campo de quantidade editável e alerta de 1 toque para peso/volume alto (ex.: 800 kg → 800 g)\n• Correções no retorno do comparador Kg/L e aviso quando unidades incompatíveis (un vs m) são misturadas"
+  "notes": "• Leitura dupla de NFC-e RJ (UF 33): scanner de QR Code + WebView SEFAZ-RJ e leitura de foto/print da nota com IA (Gemini Flash), além de colagem de texto\n• Auditoria de caixa carrinho × nota com destaque de diferenças, descontos e totais pagos\n• Histórico de preços no RJ e ranking por mercado com gráfico de evolução e menor preço direto no item da lista\n• Fechamento opcional para Finanças com exportação do gasto para conta e carteira separadas\n• Raio-X por corredor (30d/90d) e lista de Reposição Inteligente com base nas últimas notas"
 }
