@@ -126,13 +126,22 @@ function extractTextFromInteraction(interaction: Record<string, unknown>): strin
       }
     }
   }
+  if (chunks.length === 0 && Array.isArray(interaction?.outputs)) {
+    for (const out of interaction.outputs) {
+      const block = out as Record<string, unknown>;
+      if (block?.type === "text" && typeof block.text === "string") {
+        chunks.push(block.text);
+      }
+    }
+  }
   return chunks.join("").trim();
 }
 
-async function verifySupabaseJwt(authHeader: string): Promise<boolean> {
+async function verifySupabaseJwt(authHeader: string, fallbackApikey = ""): Promise<boolean> {
   const supabaseUrl = Deno.env.get("SUPABASE_URL") || "";
   const supabaseKey = Deno.env.get("SUPABASE_ANON_KEY") ||
-    Deno.env.get("SUPABASE_PUBLISHABLE_KEY") || "";
+    Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ||
+    fallbackApikey;
   if (!supabaseUrl || !supabaseKey || !authHeader.startsWith("Bearer ")) {
     return false;
   }
@@ -160,6 +169,7 @@ async function callGeminiInteractions(
     headers: {
       "Content-Type": "application/json",
       "x-goog-api-key": apiKey,
+      "Api-Revision": "2026-05-20",
     },
     body: JSON.stringify({
       model,
@@ -167,7 +177,7 @@ async function callGeminiInteractions(
       input: inputParts,
       generation_config: {
         thinking_level: "low",
-        max_output_tokens: 4096,
+        max_output_tokens: 32768,
       },
       response_format: {
         type: "text",
@@ -202,14 +212,14 @@ async function callGeminiInteractions(
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
-    return new Response("ok", { status: 204, headers: CORS_HEADERS });
+    return new Response(null, { status: 204, headers: CORS_HEADERS });
   }
   if (req.method !== "POST") {
     return jsonResponse({ error: "METHOD_NOT_ALLOWED" }, 405);
   }
 
   const authHeader = req.headers.get("Authorization") || "";
-  const authorized = await verifySupabaseJwt(authHeader);
+  const authorized = await verifySupabaseJwt(authHeader, req.headers.get("apikey") || "");
   if (!authorized) {
     return jsonResponse({ error: "UNAUTHORIZED", message: "Sessão inválida ou expirada." }, 401);
   }
@@ -232,7 +242,10 @@ Deno.serve(async (req: Request) => {
     return jsonResponse({ error: "INVALID_JSON" }, 400);
   }
 
-  const mode = body.mode === "text" ? "text" : "image";
+  const rawTextInput = String(body.raw_text ?? body.rawText ?? "").trim();
+  let base64 = String(body.image_base64 ?? body.imageBase64 ?? "").trim();
+  const mimeType = String(body.mime_type ?? body.mimeType ?? "image/jpeg").trim().toLowerCase();
+  const mode = body.mode === "text" || (!base64 && rawTextInput.length > 0) ? "text" : "image";
   const prompt = [
     "Extraia todos os dados e itens deste cupom fiscal / NFC-e brasileiro (principalmente RJ / UF 33).",
     "Regras importantes:",
@@ -248,14 +261,11 @@ Deno.serve(async (req: Request) => {
   const inputParts: Array<Record<string, unknown>> = [];
 
   if (mode === "text") {
-    const rawText = String(body.rawText || "").trim();
-    if (rawText.length < 10) {
+    if (rawTextInput.length < 10) {
       return jsonResponse({ error: "EMPTY_TEXT", message: "Texto da nota muito curto." }, 400);
     }
-    inputParts.push({ type: "text", text: `${prompt}\n\nTEXTO DO CUPOM:\n${rawText.slice(0, 30000)}` });
+    inputParts.push({ type: "text", text: `${prompt}\n\nTEXTO DO CUPOM:\n${rawTextInput.slice(0, 30000)}` });
   } else {
-    let base64 = String(body.imageBase64 || "").trim();
-    const mimeType = String(body.mimeType || "image/jpeg").trim().toLowerCase();
     if (!ALLOWED_IMAGE_MIME.has(mimeType)) {
       return jsonResponse({ error: "UNSUPPORTED_IMAGE", message: "Envie imagem JPEG, PNG ou WebP." }, 400);
     }
