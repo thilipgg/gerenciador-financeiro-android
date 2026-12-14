@@ -1195,3 +1195,31 @@ html:not(.dark) .shop-check-circle {
   object-fit: cover;
 }
 
+.shop-ai-loading {
+  margin: 0 12px 6px;
+  padding: 7px 12px;
+  border-radius: 12px;
+  background: var(--shop-accent-soft);
+  border: 1px solid color-mix(in srgb, var(--shop-accent) 45%, transparent);
+  color: var(--shop-accent);
+  font-size: 0.78rem;
+  font-weight: 800;
+  text-align: center;
+}
+
+.shop-ai-batch-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--shop-elevated);
+  border: 1px solid var(--shop-border);
+  border-radius: 13px;
+  padding: 8px 10px;
+  cursor: pointer;
+}
+
+.shop-ai-batch-row.selected {
+  border-color: color-mix(in srgb, var(--shop-accent) 55%, transparent);
+}
+
+

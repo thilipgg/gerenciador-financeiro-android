@@ -1482,6 +1482,215 @@ class FinanceRepository(context: Context) {
             normalized
         }
 
+    // =========================================================
+    // ASSISTENTE IA (#2 FATURA/EXTRATO + #6 FALA/TEXTO LIVRE)
+    // =========================================================
+
+    suspend fun parseFinanceTextWithAi(
+        text: String,
+        todayIso: String,
+        accountNames: List<String>,
+        existingTransactions: List<Transaction>
+    ): AiFinanceParseResult = withContext(Dispatchers.IO) {
+        val cleanText = text.trim()
+        require(cleanText.length >= 3) { "Descreva ao menos um lançamento." }
+        val today = FinanceEngine.parseIsoDate(todayIso) ?: LocalDate.now()
+
+        if (isDemoMode) {
+            return@withContext AiAutomationEngine.fallbackParseFinanceText(cleanText, existingTransactions, today)
+        }
+
+        val payload = buildJsonObject {
+            put("mode", "finance_text")
+            put("text", cleanText.take(12_000))
+            put("today", todayIso)
+            put("accounts", buildJsonArray {
+                accountNames.take(12).forEach { add(JsonPrimitive(it)) }
+            })
+        }.toString()
+
+        return@withContext try {
+            val rawResp = invokeAiParseEndpoint(payload, timeoutSeconds = 35L)
+            val parsed = AiAutomationEngine.parseFinanceAiResponse(
+                responseJson = rawResp,
+                mode = "finance_text",
+                existingTransactions = existingTransactions,
+                today = today
+            )
+            if (parsed.items.isNotEmpty()) parsed
+            else AiAutomationEngine.fallbackParseFinanceText(cleanText, existingTransactions, today)
+        } catch (e: ApiException) {
+            if (e.statusCode == 401 || e.statusCode == 503 || e.statusCode == 400) throw e
+            val fallback = AiAutomationEngine.fallbackParseFinanceText(cleanText, existingTransactions, today)
+            if (fallback.items.isNotEmpty()) {
+                fallback.copy(infoBanner = "Edge Function 'ai-parse' indisponível agora — interpretado localmente.")
+            } else {
+                throw e
+            }
+        } catch (e: Exception) {
+            val fallback = AiAutomationEngine.fallbackParseFinanceText(cleanText, existingTransactions, today)
+            if (fallback.items.isNotEmpty()) {
+                fallback.copy(infoBanner = "Sem resposta da nuvem — interpretado localmente.")
+            } else {
+                throw e
+            }
+        }
+    }
+
+    suspend fun parseStatementWithAi(
+        attachments: List<AiUploadedAttachment>,
+        rawText: String?,
+        bankHint: String?,
+        dueDateOverride: String?,
+        todayIso: String,
+        existingTransactions: List<Transaction>
+    ): AiFinanceParseResult = withContext(Dispatchers.IO) {
+        val cleanText = rawText?.trim().orEmpty()
+        val today = FinanceEngine.parseIsoDate(todayIso) ?: LocalDate.now()
+
+        if (isDemoMode) {
+            val ym = YearMonth.from(today)
+            fun dayStr(d: Int) = "%04d-%02d-%02d".format(ym.year, ym.monthValue, FinanceEngine.clampDayToMonth(ym.year, ym.monthValue - 1, d))
+            val dueStr = dueDateOverride?.takeIf { it.isNotBlank() } ?: dayStr(20)
+            val demoJson = buildJsonObject {
+                put("issuer_bank", bankHint?.ifBlank { null } ?: "Nubank (Demo)")
+                put("statement_due_date", dueStr)
+                put("statement_total", 1013.80)
+                put("transactions", buildJsonArray {
+                    add(buildJsonObject {
+                        put("description", "Supermercado do Mês")
+                        put("raw_description", "SUPERMERCADO DO MES RJ")
+                        put("amount", 820.50)
+                        put("type", "expense")
+                        put("category", "Alimentação")
+                        put("date", dayStr(8))
+                        put("due_date", dueStr)
+                        put("paid_status", "pending")
+                    })
+                    add(buildJsonObject {
+                        put("description", "Uber Viagem")
+                        put("raw_description", "UBER *TRIP HELP.UBER.COM")
+                        put("amount", 38.90)
+                        put("type", "expense")
+                        put("category", "Transporte")
+                        put("date", dayStr(11))
+                        put("due_date", dueStr)
+                        put("paid_status", "pending")
+                    })
+                    add(buildJsonObject {
+                        put("description", "iFood Lanches")
+                        put("raw_description", "IFD*BRASIL RESTAURANTES")
+                        put("amount", 64.50)
+                        put("type", "expense")
+                        put("category", "Alimentação")
+                        put("date", dayStr(13))
+                        put("due_date", dueStr)
+                        put("paid_status", "pending")
+                    })
+                    add(buildJsonObject {
+                        put("description", "Amazon Prime (03/10)")
+                        put("raw_description", "AMZ*MARKETPLACE PARC 03/10")
+                        put("amount", 89.90)
+                        put("type", "expense")
+                        put("category", "Outros")
+                        put("date", dayStr(6))
+                        put("due_date", dueStr)
+                        put("paid_status", "pending")
+                        put("installment_label", "03/10")
+                    })
+                })
+            }.toString()
+            return@withContext AiAutomationEngine.parseFinanceAiResponse(
+                responseJson = demoJson,
+                mode = "statement_import",
+                existingTransactions = existingTransactions,
+                today = today
+            ).copy(usedLocalFallback = true, infoBanner = "Simulação de fatura (Modo Visitante).")
+        }
+
+        require(attachments.isNotEmpty() || cleanText.length >= 10) {
+            "Envie um PDF, imagens da fatura ou cole o texto do extrato."
+        }
+        require(attachments.size <= 4) { "Envie no máximo 4 arquivos por importação." }
+
+        var totalBase64Chars = 0
+        val filesJson = buildJsonArray {
+            for (att in attachments) {
+                val b64 = android.util.Base64.encodeToString(att.bytes, android.util.Base64.NO_WRAP)
+                totalBase64Chars += b64.length
+                add(buildJsonObject {
+                    put("base64", b64)
+                    put("mime_type", att.mimeType)
+                })
+            }
+        }
+        require(totalBase64Chars <= 7_500_000) {
+            "Os arquivos ultrapassam o limite (~5,5 MB). Envie menos páginas ou comprima o PDF."
+        }
+
+        val payload = buildJsonObject {
+            put("mode", "statement_import")
+            put("files", filesJson)
+            if (cleanText.isNotEmpty()) put("text", cleanText.take(45_000))
+            if (!bankHint.isNullOrBlank()) put("bank_hint", bankHint.trim())
+            if (!dueDateOverride.isNullOrBlank()) put("due_date_override", dueDateOverride.trim())
+            put("today", todayIso)
+        }.toString()
+
+        val rawResp = invokeAiParseEndpoint(payload, timeoutSeconds = 60L)
+        return@withContext AiAutomationEngine.parseFinanceAiResponse(
+            responseJson = rawResp,
+            mode = "statement_import",
+            existingTransactions = existingTransactions,
+            today = today
+        )
+    }
+
+    private suspend fun invokeAiParseEndpoint(payloadJson: String, timeoutSeconds: Long): String {
+        val aiClient = httpClient.newBuilder()
+            .callTimeout(timeoutSeconds, TimeUnit.SECONDS)
+            .readTimeout(timeoutSeconds, TimeUnit.SECONDS)
+            .writeTimeout(35, TimeUnit.SECONDS)
+            .build()
+
+        var session = SupabaseSessionClient.requireSession(appContext)
+        fun buildReq(token: String) = Request.Builder()
+            .url("$baseUrl/functions/v1/ai-parse")
+            .addHeader("apikey", anonKey)
+            .addHeader("Authorization", "Bearer $token")
+            .addHeader("Content-Type", "application/json")
+            .post(payloadJson.toRequestBody(jsonMediaType))
+            .build()
+
+        return aiClient.newCall(buildReq(session.accessToken)).execute().use { resp ->
+            val raw = resp.body?.string().orEmpty()
+            if (resp.isSuccessful) {
+                raw
+            } else if (resp.code == 401 && session.refreshToken.isNotBlank()) {
+                session = SupabaseSessionClient.getValidSessionOrNull(appContext, forceRefresh = true)
+                    ?: throw ApiException("Sessão expirada. Faça login novamente.", 401)
+                aiClient.newCall(buildReq(session.accessToken)).execute().use { retryResp ->
+                    val retryRaw = retryResp.body?.string().orEmpty()
+                    if (!retryResp.isSuccessful) {
+                        val msg = SupabaseSessionClient.parseSupabaseError(
+                            retryRaw,
+                            "Erro ${retryResp.code} ao chamar IA."
+                        )
+                        throw ApiException(msg, retryResp.code)
+                    }
+                    retryRaw
+                }
+            } else {
+                val msg = if (resp.code == 404) {
+                    "Edge Function 'ai-parse' ainda não publicada no Supabase."
+                } else {
+                    SupabaseSessionClient.parseSupabaseError(raw, "Erro ${resp.code} ao interpretar com IA.")
+                }
+                throw ApiException(msg, resp.code)
+            }
+        }
+    }
+
     private fun JsonObjectBuilder.putNullable(key: String, value: String?) {
         if (value.isNullOrBlank()) {
             put(key, JsonNull)

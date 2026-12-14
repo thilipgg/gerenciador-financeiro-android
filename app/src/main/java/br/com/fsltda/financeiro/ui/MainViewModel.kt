@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import br.com.fsltda.financeiro.data.FinanceRepository
+import br.com.fsltda.financeiro.domain.AiAutomationEngine
 import br.com.fsltda.financeiro.domain.FinanceEngine
 import br.com.fsltda.financeiro.model.*
 import br.com.fsltda.financeiro.util.AppUpdateManager
@@ -92,6 +93,21 @@ data class MainUiState(
     val toast: ToastBanner? = null
 )
 
+data class AiFinanceAssistantState(
+    val isOpen: Boolean = false,
+    val activeTab: Int = 0, // 0 = Falar / Colar, 1 = Fatura / Extrato
+    val textInput: String = "",
+    val statementTextInput: String = "",
+    val bankHint: String = "",
+    val dueDateOverride: String = "",
+    val attachments: List<AiUploadedAttachment> = emptyList(),
+    val isLoading: Boolean = false,
+    val loadingLabel: String = "",
+    val result: AiFinanceParseResult? = null,
+    val isImporting: Boolean = false,
+    val errorMessage: String? = null
+)
+
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val repository = FinanceRepository(application)
@@ -116,6 +132,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
     )
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
+
+    private val _aiAssistantState = MutableStateFlow(AiFinanceAssistantState())
+    val aiAssistantState: StateFlow<AiFinanceAssistantState> = _aiAssistantState.asStateFlow()
 
     private var accountsSaveJob: Job? = null
     private var monthChangeJob: Job? = null
@@ -1264,6 +1283,241 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(needsInstallPermissionPrompt = false) }
         if (!AppUpdateManager.launchInstaller(ctx, file)) {
             showToast("Não foi possível abrir o instalador do Android.", isError = true)
+        }
+    }
+
+    // =========================================================
+    // ASSISTENTE IA (#2 FATURA/EXTRATO + #6 FALA/TEXTO LIVRE)
+    // =========================================================
+
+    fun openAiAssistant(initialTab: Int = 0) {
+        _aiAssistantState.update {
+            it.copy(
+                isOpen = true,
+                activeTab = initialTab.coerceIn(0, 1),
+                errorMessage = null
+            )
+        }
+    }
+
+    fun closeAiAssistant() {
+        _aiAssistantState.update {
+            if (it.isLoading || it.isImporting) it else it.copy(isOpen = false, errorMessage = null)
+        }
+    }
+
+    fun setAiAssistantTab(tab: Int) {
+        _aiAssistantState.update {
+            it.copy(activeTab = tab.coerceIn(0, 1), errorMessage = null)
+        }
+    }
+
+    fun updateAiTextInput(text: String) {
+        _aiAssistantState.update { it.copy(textInput = text, errorMessage = null) }
+    }
+
+    fun appendAiVoiceText(spoken: String) {
+        val clean = spoken.trim()
+        if (clean.isEmpty()) return
+        _aiAssistantState.update { cur ->
+            val next = if (cur.textInput.isBlank()) clean else "${cur.textInput.trimEnd()}\n$clean"
+            cur.copy(textInput = next, errorMessage = null)
+        }
+    }
+
+    fun updateAiStatementTextInput(text: String) {
+        _aiAssistantState.update { it.copy(statementTextInput = text, errorMessage = null) }
+    }
+
+    fun updateAiBankHint(bank: String) {
+        _aiAssistantState.update { it.copy(bankHint = bank, errorMessage = null) }
+    }
+
+    fun updateAiDueDateOverride(dueDateIso: String) {
+        _aiAssistantState.update { it.copy(dueDateOverride = dueDateIso, errorMessage = null) }
+    }
+
+    fun addAiAttachments(newFiles: List<AiUploadedAttachment>) {
+        if (newFiles.isEmpty()) return
+        _aiAssistantState.update { cur ->
+            val merged = (cur.attachments + newFiles).take(4)
+            cur.copy(attachments = merged, errorMessage = null)
+        }
+    }
+
+    fun removeAiAttachment(attachmentId: String) {
+        _aiAssistantState.update { cur ->
+            cur.copy(attachments = cur.attachments.filterNot { it.id == attachmentId }, errorMessage = null)
+        }
+    }
+
+    fun clearAiResult() {
+        _aiAssistantState.update { it.copy(result = null, errorMessage = null) }
+    }
+
+    fun analyzeFinanceTextWithAi() {
+        val cur = _aiAssistantState.value
+        if (cur.isLoading || cur.isImporting) return
+        val clean = cur.textInput.trim()
+        if (clean.length < 3) {
+            _aiAssistantState.update { it.copy(errorMessage = "Fale ou digite ao menos um lançamento.") }
+            return
+        }
+
+        viewModelScope.launch {
+            _aiAssistantState.update {
+                it.copy(isLoading = true, loadingLabel = "Interpretando lançamentos com IA...", errorMessage = null)
+            }
+            try {
+                val res = repository.parseFinanceTextWithAi(
+                    text = clean,
+                    todayIso = FinanceEngine.formatDateISO(LocalDate.now()),
+                    accountNames = _uiState.value.accounts.map { it.name },
+                    existingTransactions = _uiState.value.transactions
+                )
+                if (res.items.isEmpty()) {
+                    _aiAssistantState.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = "Não consegui identificar valores. Ex.: \"42 de Uber no Nubank e 180 de luz vence dia 15\"."
+                        )
+                    }
+                } else {
+                    soundManager.playClick()
+                    _aiAssistantState.update { it.copy(isLoading = false, result = res, errorMessage = null) }
+                }
+            } catch (e: Exception) {
+                _aiAssistantState.update {
+                    it.copy(isLoading = false, errorMessage = e.message ?: "Erro ao analisar texto.")
+                }
+            }
+        }
+    }
+
+    fun analyzeStatementWithAi() {
+        val cur = _aiAssistantState.value
+        if (cur.isLoading || cur.isImporting) return
+        if (!repository.isDemoMode && cur.attachments.isEmpty() && cur.statementTextInput.trim().length < 10) {
+            _aiAssistantState.update {
+                it.copy(errorMessage = "Anexe o PDF ou prints da fatura (até 4), ou cole o texto do extrato.")
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            _aiAssistantState.update {
+                it.copy(isLoading = true, loadingLabel = "Lendo fatura / extrato com Gemini...", errorMessage = null)
+            }
+            try {
+                val res = repository.parseStatementWithAi(
+                    attachments = cur.attachments,
+                    rawText = cur.statementTextInput,
+                    bankHint = cur.bankHint.ifBlank { null },
+                    dueDateOverride = cur.dueDateOverride.ifBlank { null },
+                    todayIso = FinanceEngine.formatDateISO(LocalDate.now()),
+                    existingTransactions = _uiState.value.transactions
+                )
+                if (res.items.isEmpty()) {
+                    _aiAssistantState.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = "Nenhum lançamento encontrado no documento. Tente um print mais nítido ou o PDF original."
+                        )
+                    }
+                } else {
+                    soundManager.playClick()
+                    _aiAssistantState.update { it.copy(isLoading = false, result = res, errorMessage = null) }
+                }
+            } catch (e: Exception) {
+                _aiAssistantState.update {
+                    it.copy(isLoading = false, errorMessage = e.message ?: "Erro ao ler fatura com IA.")
+                }
+            }
+        }
+    }
+
+    fun toggleAiDraftSelection(itemId: String) {
+        _aiAssistantState.update { cur ->
+            val res = cur.result ?: return@update cur
+            cur.copy(
+                result = res.copy(
+                    items = res.items.map { if (it.id == itemId) it.copy(selected = !it.selected) else it }
+                )
+            )
+        }
+    }
+
+    fun toggleAiDraftType(itemId: String) {
+        _aiAssistantState.update { cur ->
+            val res = cur.result ?: return@update cur
+            cur.copy(
+                result = res.copy(
+                    items = res.items.map { item ->
+                        if (item.id != itemId) item
+                        else {
+                            val nextType = if (item.type == "income") "expense" else "income"
+                            val nextCat = if (nextType == "income") "Outros" else item.category
+                            item.copy(type = nextType, category = nextCat)
+                        }
+                    }
+                )
+            )
+        }
+    }
+
+    fun cycleAiDraftCategory(itemId: String) {
+        _aiAssistantState.update { cur ->
+            val res = cur.result ?: return@update cur
+            cur.copy(
+                result = res.copy(
+                    items = res.items.map { item ->
+                        if (item.id != itemId) item
+                        else {
+                            val list = if (item.type == "income") FinanceEngine.INCOME_CATEGORIES else FinanceEngine.EXPENSE_CATEGORIES
+                            val idx = list.indexOfFirst { it.equals(item.category, ignoreCase = true) }
+                            val nextCat = list[(idx + 1) % list.size]
+                            item.copy(category = nextCat)
+                        }
+                    }
+                )
+            )
+        }
+    }
+
+    fun confirmImportAiFinanceItems() {
+        val cur = _aiAssistantState.value
+        val res = cur.result ?: return
+        if (cur.isImporting) return
+        val inputs = AiAutomationEngine.expandSelectedToTransactionInputs(res.items)
+        if (inputs.isEmpty()) {
+            _aiAssistantState.update { it.copy(errorMessage = "Marque ao menos 1 lançamento para importar.") }
+            return
+        }
+
+        viewModelScope.launch {
+            _aiAssistantState.update { it.copy(isImporting = true, errorMessage = null) }
+            try {
+                val created = repository.insertTransactionsBatch(inputs)
+                soundManager.playSuccess()
+                val y = _uiState.value.selectedYear
+                val m0 = _uiState.value.selectedMonth
+                runCatching { repository.materializeRecurrences(y, m0, null) }
+                val fresh = repository.fetchTransactions()
+                val receipts = repository.getReceiptAttachments()
+                _uiState.update {
+                    it.copy(
+                        transactions = fresh,
+                        receiptAttachments = receipts
+                    )
+                }
+                syncWidgetSnapshot(transactions = fresh)
+                _aiAssistantState.value = AiFinanceAssistantState(isOpen = false)
+                showToast("${created.size} lançamento(s) importado(s)!")
+            } catch (e: Exception) {
+                _aiAssistantState.update {
+                    it.copy(isImporting = false, errorMessage = e.message ?: "Erro ao salvar lançamentos.")
+                }
+            }
         }
     }
 

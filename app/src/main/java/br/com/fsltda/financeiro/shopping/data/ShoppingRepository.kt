@@ -1269,6 +1269,61 @@ class ShoppingRepository(context: Context) {
             ?: throw IllegalStateException("A IA não encontrou itens legíveis nesta foto. Tente aproximar a câmera do cupom.")
     }
 
+    suspend fun parseShoppingTextWithAi(
+        rawText: String
+    ): Pair<List<br.com.fsltda.financeiro.model.AiShoppingDraftItem>, Boolean> = withContext(Dispatchers.IO) {
+        val cleanText = rawText.trim()
+        if (cleanText.isBlank()) return@withContext emptyList<br.com.fsltda.financeiro.model.AiShoppingDraftItem>() to true
+
+        if (isDemoMode) {
+            return@withContext br.com.fsltda.financeiro.domain.AiAutomationEngine.fallbackSplitShoppingText(cleanText) to true
+        }
+
+        val bodyStr = buildJsonObject {
+            put("mode", "shopping_text")
+            put("text", cleanText.take(8_000))
+        }.toString()
+
+        val aiClient = SupabaseSessionClient.httpClient.newBuilder()
+            .callTimeout(25, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(25, java.util.concurrent.TimeUnit.SECONDS)
+            .writeTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+
+        runCatching {
+            var session = SupabaseSessionClient.requireSession(appContext)
+            fun buildReq(token: String) = Request.Builder()
+                .url("$baseUrl/functions/v1/ai-parse")
+                .addHeader("apikey", anonKey)
+                .addHeader("Authorization", "Bearer $token")
+                .addHeader("Content-Type", "application/json")
+                .post(bodyStr.toRequestBody(jsonMediaType))
+                .build()
+
+            val responseBody = aiClient.newCall(buildReq(session.accessToken)).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (resp.isSuccessful) {
+                    raw
+                } else if (resp.code == 401 && session.refreshToken.isNotBlank()) {
+                    session = SupabaseSessionClient.getValidSessionOrNull(appContext, forceRefresh = true)
+                        ?: throw ApiException("Sessão expirada.", 401)
+                    aiClient.newCall(buildReq(session.accessToken)).execute().use { retryResp ->
+                        val retryRaw = retryResp.body?.string().orEmpty()
+                        if (!retryResp.isSuccessful) throw ApiException("Erro ${retryResp.code}", retryResp.code)
+                        retryRaw
+                    }
+                } else {
+                    throw ApiException("Erro ${resp.code}", resp.code)
+                }
+            }
+
+            val parsed = br.com.fsltda.financeiro.domain.AiAutomationEngine.parseShoppingAiResponse(responseBody)
+            if (parsed.isNotEmpty()) return@withContext parsed to false
+        }
+
+        br.com.fsltda.financeiro.domain.AiAutomationEngine.fallbackSplitShoppingText(cleanText) to true
+    }
+
     private fun computeNormalizedForDraftItem(
         item: br.com.fsltda.financeiro.shopping.model.ParsedReceiptItemDraft
     ): Pair<Double, String>? {

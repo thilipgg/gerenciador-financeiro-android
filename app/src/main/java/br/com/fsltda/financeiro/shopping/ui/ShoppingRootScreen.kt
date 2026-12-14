@@ -75,6 +75,7 @@ fun ShoppingRootScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
     val receiptState by viewModel.receiptState.collectAsState()
+    val aiBatchState by viewModel.aiBatchState.collectAsState()
     val c = ShopTheme.colors
     val context = LocalContext.current
 
@@ -118,7 +119,7 @@ fun ShoppingRootScreen(
                 ?.trim()
                 .orEmpty()
             if (spoken.isNotBlank()) {
-                viewModel.quickAddItem(spoken)
+                viewModel.submitSmartQuickInput(spoken, sourceLabel = "Voz")
             }
         }
     }
@@ -128,7 +129,7 @@ fun ShoppingRootScreen(
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
-                putExtra(RecognizerIntent.EXTRA_PROMPT, "Fale o item (ex.: Patinho 800g 44,90 ou Leite 6x 4,89)")
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "Fale 1 item ou vários (ex.: Patinho 800g, 2 leites e pão)")
             }
             try {
                 voiceLauncher.launch(intent)
@@ -141,7 +142,7 @@ fun ShoppingRootScreen(
     val submitQuickInput = {
         val clean = quickInput.trim()
         if (clean.isNotBlank()) {
-            viewModel.quickAddItem(clean)
+            viewModel.submitSmartQuickInput(clean, sourceLabel = "Barra rápida")
             quickInput = ""
         }
     }
@@ -247,6 +248,35 @@ fun ShoppingRootScreen(
                     sqlScript = state.setupSqlScript,
                     onRetry = viewModel::refreshAll
                 )
+            }
+
+            AnimatedVisibility(visible = aiBatchState.isLoading) {
+                Surface(
+                    color = c.accentSoft,
+                    border = BorderStroke(1.dp, c.accent.copy(alpha = 0.45f)),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = c.accent
+                        )
+                        Text(
+                            text = aiBatchState.loadingLabel.ifBlank { "Organizando itens com IA..." },
+                            color = c.accent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
             }
 
             BoxWithConstraints(
@@ -571,6 +601,16 @@ fun ShoppingRootScreen(
                 showPriceHistoryDialog = false
                 viewModel.closePriceHistory()
             }
+        )
+    }
+
+    if (!aiBatchState.isLoading && aiBatchState.items.isNotEmpty()) {
+        AiShoppingBatchDialog(
+            batchState = aiBatchState,
+            onToggleItem = viewModel::toggleAiShoppingItem,
+            onCycleCategory = viewModel::cycleAiShoppingCategory,
+            onDismiss = viewModel::dismissAiShoppingBatch,
+            onConfirm = viewModel::confirmAiShoppingBatch
         )
     }
 
@@ -2019,13 +2059,14 @@ private fun QuickAddItemBar(
                 onValueChange = onValueChange,
                 placeholder = {
                     Text(
-                        text = "Ex.: Patinho 800g 44,90 ou Leite 6x 4,89",
+                        text = "Ex.: Patinho 800g ou vários itens...",
                         fontSize = 12.5.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 },
-                singleLine = true,
+                singleLine = false,
+                maxLines = 3,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { onSubmit() }),
                 shape = RoundedCornerShape(14.dp),

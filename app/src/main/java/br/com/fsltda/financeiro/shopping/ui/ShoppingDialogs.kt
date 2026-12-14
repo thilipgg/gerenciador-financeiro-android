@@ -1641,3 +1641,153 @@ fun SqlSetupRequiredCard(
         }
     }
 }
+
+@Composable
+fun AiShoppingBatchDialog(
+    batchState: br.com.fsltda.financeiro.model.AiShoppingBatchState,
+    onToggleItem: (String) -> Unit,
+    onCycleCategory: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    val c = ShopTheme.colors
+    val selectedCount = batchState.items.count { it.selected }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            color = c.bgCard,
+            border = BorderStroke(1.dp, c.accent.copy(alpha = 0.45f)),
+            shape = RoundedCornerShape(24.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 20.dp)
+                .heightIn(max = 620.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Itens identificados (${batchState.items.size})",
+                            color = c.textMain,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 16.sp
+                        )
+                        Text(
+                            text = if (batchState.usedLocalFallback) "Organizado localmente • toque no corredor para ajustar"
+                            else "Organizado com Gemini • toque no corredor para ajustar",
+                            color = c.textMuted,
+                            fontSize = 11.sp
+                        )
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Fechar", tint = c.textMuted)
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    batchState.items.forEach { item ->
+                        Surface(
+                            onClick = { onToggleItem(item.id) },
+                            color = if (item.selected) c.bgElevated else c.bgApp,
+                            border = BorderStroke(1.dp, if (item.selected) c.accent.copy(alpha = 0.5f) else c.border),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Checkbox(
+                                    checked = item.selected,
+                                    onCheckedChange = { onToggleItem(item.id) },
+                                    colors = CheckboxDefaults.colors(checkedColor = c.accent, checkmarkColor = c.onAccent),
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(
+                                        text = item.name,
+                                        color = if (item.selected) c.textMain else c.textMuted,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    val qtyLabel = ShoppingEngine.formatQuantity(item.quantity, item.unit)
+                                    val pkgLabel = if (item.packageSize != null && !item.packageUnit.isNullOrBlank()) {
+                                        " • emb. ${ShoppingEngine.formatQuantity(item.packageSize, item.packageUnit)}"
+                                    } else ""
+                                    val priceLabel = if (item.unitPrice > 0.0) {
+                                        " • ${FinanceEngine.formatCurrency(item.unitPrice)}"
+                                    } else ""
+                                    Text(
+                                        text = "$qtyLabel$pkgLabel$priceLabel",
+                                        color = c.textMuted,
+                                        fontSize = 11.5.sp
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(c.bgCard)
+                                        .border(1.dp, c.border, RoundedCornerShape(10.dp))
+                                        .clickable { onCycleCategory(item.id) }
+                                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                                ) {
+                                    Text(
+                                        text = "${ShoppingEngine.aisleEmoji(item.category)} ${item.category}",
+                                        color = c.accent,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Cancelar", color = c.textMuted)
+                    }
+                    Button(
+                        onClick = onConfirm,
+                        enabled = selectedCount > 0,
+                        colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1.6f)
+                    ) {
+                        Text("Adicionar $selectedCount ✓", fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+            }
+        }
+    }
+}

@@ -259,6 +259,7 @@ private fun AuthenticatedDashboardShell(
 ) {
     val c = FsTheme.colors
     val context = LocalContext.current
+    val aiState by viewModel.aiAssistantState.collectAsStateWithLifecycle()
 
     var showTransactionModal by remember { mutableStateOf(false) }
     var editingTransaction by remember { mutableStateOf<Transaction?>(null) }
@@ -401,18 +402,38 @@ private fun AuthenticatedDashboardShell(
             },
             floatingActionButton = {
                 if (state.activeTab == DashboardTab.OVERVIEW || state.activeTab == DashboardTab.TRANSACTIONS) {
-                    FloatingActionButton(
-                        onClick = {
-                            editingTransaction = null
-                            activeExternalDraft = null
-                            showTransactionModal = true
-                        },
-                        containerColor = c.primary,
-                        contentColor = c.onPrimary,
-                        shape = RoundedCornerShape(18.dp),
-                        modifier = Modifier.size(54.dp)
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(Icons.Rounded.Add, contentDescription = "Novo lançamento", modifier = Modifier.size(26.dp))
+                        SmallFloatingActionButton(
+                            onClick = { viewModel.openAiAssistant(0) },
+                            containerColor = c.bgElevated,
+                            contentColor = c.primary,
+                            shape = RoundedCornerShape(14.dp),
+                            elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 4.dp),
+                            modifier = Modifier
+                                .border(1.dp, c.primary.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = "Assistente IA",
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        FloatingActionButton(
+                            onClick = {
+                                editingTransaction = null
+                                activeExternalDraft = null
+                                showTransactionModal = true
+                            },
+                            containerColor = c.primary,
+                            contentColor = c.onPrimary,
+                            shape = RoundedCornerShape(18.dp),
+                            modifier = Modifier.size(54.dp)
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = "Novo lançamento", modifier = Modifier.size(26.dp))
+                        }
                     }
                 }
             },
@@ -576,6 +597,30 @@ private fun AuthenticatedDashboardShell(
                     }
                 )
             }
+        }
+
+        if (aiState.isOpen) {
+            AiFinanceAssistantDialog(
+                aiState = aiState,
+                isDemoMode = state.isDemoMode,
+                onDismiss = viewModel::closeAiAssistant,
+                onSelectTab = viewModel::setAiAssistantTab,
+                onTextChange = viewModel::updateAiTextInput,
+                onVoiceResult = viewModel::appendAiVoiceText,
+                onStatementTextChange = viewModel::updateAiStatementTextInput,
+                onBankHintChange = viewModel::updateAiBankHint,
+                onDueDateChange = viewModel::updateAiDueDateOverride,
+                onAddAttachments = viewModel::addAiAttachments,
+                onRemoveAttachment = viewModel::removeAiAttachment,
+                onAnalyzeText = viewModel::analyzeFinanceTextWithAi,
+                onAnalyzeStatement = viewModel::analyzeStatementWithAi,
+                onToggleItem = viewModel::toggleAiDraftSelection,
+                onToggleType = viewModel::toggleAiDraftType,
+                onCycleCategory = viewModel::cycleAiDraftCategory,
+                onBackToEdit = viewModel::clearAiResult,
+                onConfirmImport = viewModel::confirmImportAiFinanceItems,
+                onShowError = { msg -> viewModel.showToast(msg, isError = true) }
+            )
         }
 
         if (showSettingsOverlay) {

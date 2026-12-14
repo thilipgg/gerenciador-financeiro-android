@@ -11,6 +11,11 @@ import {
   computeCorridorXRay,
   computeReplenishmentSuggestions,
 } from './receipt-engine.js?v=1';
+import {
+  shouldRouteShoppingInputToAi,
+  fallbackSplitShoppingText,
+  normalizeAiShoppingItems,
+} from './ai-engine.js?v=1';
 
 // =====================================================================
 // MOTOR PURO DE REGRAS (Espelho JS do ShoppingEngine.kt)
@@ -652,6 +657,7 @@ const state = {
   keepScreenOn: false,
   wakeLockSentinel: null,
   quickDraft: '',
+  aiLoadingLabel: '',
   editingItemId: null,
   modal: null, // { type, ... }
   pendingShareCodeFromUrl: null,
@@ -1993,9 +1999,127 @@ async function addItem(fields) {
   try {
     const { error } = await supabase.from('shopping_items').insert([newItem]);
     if (error) throw error;
-    writeLocalCache(state.lists, active.id, state.members, state.items);
+    writeLocalCache(state.lists, active.id, state.members, state.items, state.receipts, state.receiptItems);
   } catch (err) {
     showShopToast(err?.message || 'Erro ao salvar item no servidor.', true);
+  }
+}
+
+async function addItemsBatch(drafts) {
+  const valid = (Array.isArray(drafts) ? drafts : []).filter((d) => String(d?.name || '').trim());
+  if (!valid.length) return 0;
+
+  let active = getActiveList();
+  if (!active) {
+    active = await createShoppingList('Compra do Mês', null);
+    if (!active) return 0;
+  }
+
+  const uid = state.user?.id || null;
+  const now = new Date().toISOString();
+  const rows = valid.map((fields) => ({
+    id: generateUuid(),
+    list_id: active.id,
+    name: String(fields.name || '').trim(),
+    category: fields.category || inferCategory(fields.name),
+    quantity: Number(fields.quantity) > 0 ? Number(fields.quantity) : 1,
+    unit: fields.unit || 'un',
+    unit_price: Number(fields.unit_price) > 0 ? roundMoney(fields.unit_price) : 0,
+    price_mode: fields.price_mode === 'total' ? 'total' : 'per_unit',
+    package_size: Number(fields.package_size) > 0 ? Number(fields.package_size) : null,
+    package_unit: fields.package_size > 0 && fields.package_unit ? fields.package_unit : null,
+    checked: false,
+    notes: fields.notes || null,
+    created_by: uid,
+    updated_by: uid,
+    created_at: now,
+    updated_at: now,
+  }));
+
+  state.items = [...state.items, ...rows];
+  renderShoppingApp();
+
+  if (state.isDemo) {
+    const store = readDemoStore();
+    store.items.push(...rows);
+    writeDemoStore(store);
+    return rows.length;
+  }
+
+  try {
+    const { error } = await supabase.from('shopping_items').insert(rows);
+    if (error) throw error;
+    writeLocalCache(state.lists, active.id, state.members, state.items, state.receipts, state.receiptItems);
+    return rows.length;
+  } catch (err) {
+    showShopToast(err?.message || 'Erro ao salvar lote de itens no servidor.', true);
+    return 0;
+  }
+}
+
+async function handleSmartShoppingInput(rawText, sourceLabel = 'Texto') {
+  const clean = String(rawText || '').trim();
+  if (!clean) return;
+
+  if (!shouldRouteShoppingInputToAi(clean)) {
+    const parsed = parseQuickItemInput(clean);
+    if (parsed.name) await addItem(parsed);
+    return;
+  }
+
+  state.aiLoadingLabel = 'Organizando lista com IA...';
+  renderShoppingApp();
+
+  const openBatch = (items, usedLocalFallback) => {
+    state.modal = {
+      type: 'ai-shopping-batch',
+      sourceLabel,
+      usedLocalFallback,
+      rawText: clean,
+      items,
+    };
+    renderModalHost();
+  };
+
+  try {
+    if (state.isDemo) {
+      const local = fallbackSplitShoppingText(clean, parseQuickItemInput);
+      if (local.length) {
+        openBatch(local, true);
+      } else {
+        const parsed = parseQuickItemInput(clean);
+        if (parsed.name) await addItem(parsed);
+      }
+      return;
+    }
+
+    let aiItems = [];
+    try {
+      const { data, error } = await supabase.functions.invoke('ai-parse', {
+        body: { mode: 'shopping_text', text: clean },
+      });
+      if (!error && !data?.error) {
+        aiItems = normalizeAiShoppingItems(data?.items, inferCategory);
+      }
+    } catch {
+      aiItems = [];
+    }
+
+    if (aiItems.length) {
+      openBatch(aiItems, false);
+      return;
+    }
+
+    const fallback = fallbackSplitShoppingText(clean, parseQuickItemInput);
+    if (fallback.length) {
+      openBatch(fallback, true);
+    } else {
+      const parsed = parseQuickItemInput(clean);
+      if (parsed.name) await addItem(parsed);
+    }
+  } finally {
+    state.aiLoadingLabel = '';
+    renderShoppingApp();
   }
 }
 
@@ -2453,10 +2577,11 @@ function renderShoppingApp() {
 
   const speechSupported = 'SpeechRecognition' in window || 'webkitSpeechRecognition' in window;
   const renderQuickBar = (variant) => `
+    ${state.aiLoadingLabel ? `<div class="shop-ai-loading">✨ ${escapeHtml(state.aiLoadingLabel)}</div>` : ''}
     <form class="shop-quick-bar shop-quick-form" data-variant="${variant}">
-      <input id="shop-quick-input-${variant}" class="shop-quick-input" type="text" placeholder="Ex.: Leite 6x 4,89 ou Patinho 0,8kg" value="${escapeHtml(quickDraftVal)}" autocomplete="off" />
-      ${speechSupported ? `<button type="button" class="shop-round-btn" data-action="voice-add" title="Falar item"><i class="ri-mic-line"></i></button>` : ''}
-      <button type="submit" class="shop-round-btn primary" title="Adicionar item"><i class="ri-add-line"></i></button>
+      <input id="shop-quick-input-${variant}" class="shop-quick-input" type="text" placeholder="Ex.: Patinho 800g ou vários itens..." value="${escapeHtml(quickDraftVal)}" autocomplete="off" />
+      ${speechSupported ? `<button type="button" class="shop-round-btn" data-action="voice-add" title="Falar item ou lista com IA"><i class="ri-mic-line"></i></button>` : ''}
+      <button type="submit" class="shop-round-btn primary" title="Adicionar item ou organizar lista"><i class="ri-add-line"></i></button>
     </form>
   `;
 
@@ -3076,6 +3201,43 @@ function renderModalHost() {
         </div>
       </div>
     `;
+  } else if (m.type === 'ai-shopping-batch') {
+    const items = Array.isArray(m.items) ? m.items : [];
+    const selectedCount = items.filter((i) => i.selected).length;
+    host.innerHTML = `
+      <div class="shop-modal-backdrop" data-action="close-modal-backdrop">
+        <div class="shop-modal-panel wide">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <div>
+              <div style="font-weight:900; font-size:1.05rem;">Itens identificados (${items.length})</div>
+              <div style="font-size:0.74rem; color:var(--shop-muted);">${m.usedLocalFallback ? 'Organizado localmente • toque no corredor para ajustar' : 'Organizado com Gemini • toque no corredor para ajustar'}</div>
+            </div>
+            <button type="button" class="shop-icon-btn" data-action="close-modal">✕</button>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:7px; max-height:52dvh; overflow-y:auto;">
+            ${items.map((it) => {
+              const qtyTxt = `${formatQuantity(it.quantity)} ${it.unit}`;
+              const pkgTxt = it.package_size > 0 && it.package_unit ? ` • emb. ${formatQuantity(it.package_size)} ${it.package_unit}` : '';
+              const priceTxt = it.unit_price > 0 ? ` • ${formatCurrency(it.unit_price)}` : '';
+              return `
+                <div class="shop-ai-batch-row ${it.selected ? 'selected' : ''}" data-action="toggle-ai-shop-item" data-id="${escapeHtml(it.id)}">
+                  <input type="checkbox" ${it.selected ? 'checked' : ''} aria-label="Selecionar item" />
+                  <div style="flex:1; min-width:0;">
+                    <div style="font-weight:800; font-size:0.86rem; color:${it.selected ? 'var(--shop-text)' : 'var(--shop-muted)'}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(it.name)}</div>
+                    <div style="font-size:0.72rem; color:var(--shop-muted);">${escapeHtml(qtyTxt)}${escapeHtml(pkgTxt)}${escapeHtml(priceTxt)}</div>
+                  </div>
+                  <button type="button" class="shop-chip" data-action="cycle-ai-shop-cat" data-id="${escapeHtml(it.id)}">${aisleEmoji(it.category)} ${escapeHtml(it.category)}</button>
+                </div>
+              `;
+            }).join('')}
+          </div>
+          <div style="display:flex; gap:8px;">
+            <button type="button" class="shop-btn" style="flex:1;" data-action="close-modal">Cancelar</button>
+            <button type="button" class="shop-btn primary" style="flex:1.6;" data-action="confirm-ai-shop-batch" ${selectedCount === 0 ? 'disabled' : ''}>Adicionar (${selectedCount})</button>
+          </div>
+        </div>
+      </div>
+    `;
   }
 }
 
@@ -3677,6 +3839,28 @@ document.addEventListener('DOMContentLoaded', async () => {
         state.tab = 'cart';
         renderShoppingApp();
       }
+    } else if (action === 'toggle-ai-shop-item' && state.modal?.type === 'ai-shopping-batch') {
+      const target = state.modal.items.find((i) => i.id === el.dataset.id);
+      if (target) {
+        target.selected = !target.selected;
+        renderModalHost();
+      }
+    } else if (action === 'cycle-ai-shop-cat' && state.modal?.type === 'ai-shopping-batch') {
+      const target = state.modal.items.find((i) => i.id === el.dataset.id);
+      if (target) {
+        const idx = AISLE_CATEGORIES.indexOf(target.category);
+        target.category = AISLE_CATEGORIES[(idx + 1) % AISLE_CATEGORIES.length];
+        renderModalHost();
+      }
+    } else if (action === 'confirm-ai-shop-batch' && state.modal?.type === 'ai-shopping-batch') {
+      const chosen = state.modal.items.filter((i) => i.selected);
+      if (!chosen.length) return;
+      state.modal = null;
+      renderModalHost();
+      const addedCount = await addItemsBatch(chosen);
+      if (addedCount > 0) {
+        showShopToast(`${addedCount} item(ns) adicionado(s) na lista!`);
+      }
     } else if (action === 'voice-add') {
       const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (!Rec) return;
@@ -3685,8 +3869,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       rec.onresult = async (ev) => {
         const txt = ev.results?.[0]?.[0]?.transcript || '';
         if (txt.trim()) {
-          const parsed = parseQuickItemInput(txt);
-          if (parsed.name) await addItem(parsed);
+          await handleSmartShoppingInput(txt, 'Voz');
         }
       };
       rec.start();
@@ -3703,6 +3886,17 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   });
 
+  document.addEventListener('paste', async (e) => {
+    if (!e.target.classList?.contains('shop-quick-input')) return;
+    const pasted = e.clipboardData?.getData('text') || '';
+    if (/[\n\r]/.test(pasted) && pasted.trim().length > 0) {
+      e.preventDefault();
+      state.quickDraft = '';
+      e.target.value = '';
+      await handleSmartShoppingInput(pasted.trim(), 'Lista colada');
+    }
+  });
+
   document.addEventListener('submit', async (e) => {
     if (e.target.classList?.contains('shop-quick-form')) {
       e.preventDefault();
@@ -3711,8 +3905,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (!raw) return;
       state.quickDraft = '';
       if (input) input.value = '';
-      const parsed = parseQuickItemInput(raw);
-      if (parsed.name) await addItem(parsed);
+      await handleSmartShoppingInput(raw, 'Texto');
     }
   });
 

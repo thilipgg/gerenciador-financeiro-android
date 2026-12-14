@@ -82,6 +82,7 @@ import {
     isTransactionInMonth,
     parseAmount,
 } from './utils.js';
+import { initAiFinanceAssistant } from './ai-finance.js?v=1';
 
 // Estado da aplicação
 let currentAppUser = null;
@@ -1062,6 +1063,12 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('open-add-modal-btn')?.addEventListener('click', () => {
         playUiSelectionSound();
         openModal(false);
+    });
+
+    initAiFinanceAssistant({
+        getTransactions: getAllTransactions,
+        getAccountNames: () => getMonthlyAccounts().map((a) => a.name),
+        reloadDashboard: loadDashboardData,
     });
 
     const closeTransactionModalWithSound = () => {

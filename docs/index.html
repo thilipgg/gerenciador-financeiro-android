@@ -30,8 +30,8 @@
 
     <link rel="stylesheet" href="style.css?v=3" />
     <link rel="stylesheet" href="phone-style.css?v=3" />
-    <link rel="stylesheet" href="obsidian-theme.css?v=5" />
-    <link rel="stylesheet" href="shopping.css?v=3" />
+    <link rel="stylesheet" href="obsidian-theme.css?v=6" />
+    <link rel="stylesheet" href="shopping.css?v=4" />
 
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   </head>
@@ -390,6 +390,9 @@
                     <span>Cockpit Rápido</span>
                   </div>
                   <div class="cockpit-actions">
+                    <button type="button" id="cockpit-ai-btn" class="cockpit-ai-btn" title="Assistente IA (Voz ou Fatura)">
+                      ✨ IA
+                    </button>
                     <button type="button" id="cockpit-add-btn" class="cockpit-add-btn">
                       <i class="ri-add-line"></i> Lançar
                     </button>
@@ -702,6 +705,10 @@
                         <i class="ri-file-copy-2-line"></i> Replicar Mês
                       </button>
 
+                      <button id="open-ai-finance-btn" class="btn-ai-accent" type="button" title="Lançar por voz, WhatsApp ou PDF/Print de Fatura">
+                        <i class="ri-sparkling-2-line"></i>
+                        IA
+                      </button>
                       <button id="open-add-modal-btn" class="btn-primary" type="button">
                         <i class="ri-add-line"></i>
                         Nova Transação
@@ -1761,8 +1768,8 @@
     <div id="toast-container" class="toast-container"></div>
 
     <!-- Script Principal -->
-    <script type="module" src="app.js?v=3"></script>
-    <script type="module" src="shopping.js?v=3"></script>
+    <script type="module" src="app.js?v=4"></script>
+    <script type="module" src="shopping.js?v=4"></script>
     <script>
       (function () {
         var isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);

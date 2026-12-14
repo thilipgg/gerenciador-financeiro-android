@@ -3,7 +3,9 @@ package br.com.fsltda.financeiro.shopping.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import br.com.fsltda.financeiro.domain.AiAutomationEngine
 import br.com.fsltda.financeiro.domain.FinanceEngine
+import br.com.fsltda.financeiro.model.AiShoppingBatchState
 import br.com.fsltda.financeiro.shopping.data.ReceiptsSchemaMissingException
 import br.com.fsltda.financeiro.shopping.data.ShoppingRealtimeClient
 import br.com.fsltda.financeiro.shopping.data.ShoppingRealtimeEvent
@@ -136,6 +138,9 @@ class ShoppingViewModel(application: Application) : AndroidViewModel(application
         ReceiptFeatureState(receiptsSetupSql = repository.loadReceiptsSetupSql())
     )
     val receiptState: StateFlow<ReceiptFeatureState> = _receiptState.asStateFlow()
+
+    private val _aiBatchState = MutableStateFlow(AiShoppingBatchState())
+    val aiBatchState: StateFlow<AiShoppingBatchState> = _aiBatchState.asStateFlow()
 
     fun onForegroundStart(initialShareCode: String? = null) {
         isForeground = true
@@ -666,6 +671,102 @@ class ShoppingViewModel(application: Application) : AndroidViewModel(application
     // =========================================================
     // AÇÕES OTIMISTAS DE ITENS (0ms NA TELA)
     // =========================================================
+
+    fun submitSmartQuickInput(rawInput: String, sourceLabel: String = "Fala / Texto") {
+        val clean = rawInput.trim()
+        if (clean.isBlank()) return
+        if (!AiAutomationEngine.shouldRouteShoppingInputToAi(clean)) {
+            quickAddItem(clean)
+            return
+        }
+        if (_aiBatchState.value.isLoading) return
+
+        viewModelScope.launch {
+            _aiBatchState.value = AiShoppingBatchState(
+                isLoading = true,
+                loadingLabel = "Organizando itens com IA...",
+                sourceLabel = sourceLabel,
+                rawText = clean
+            )
+            try {
+                val (items, usedFallback) = repository.parseShoppingTextWithAi(clean)
+                if (items.isEmpty()) {
+                    _aiBatchState.value = AiShoppingBatchState()
+                    showToast("Não consegui separar itens dessa frase. Tente separar por vírgula.", isError = true)
+                } else {
+                    soundManager.playClick()
+                    _aiBatchState.value = AiShoppingBatchState(
+                        isLoading = false,
+                        sourceLabel = sourceLabel,
+                        usedLocalFallback = usedFallback,
+                        rawText = clean,
+                        items = items
+                    )
+                }
+            } catch (e: Exception) {
+                _aiBatchState.value = AiShoppingBatchState()
+                showToast(e.message ?: "Erro ao interpretar lista.", isError = true)
+            }
+        }
+    }
+
+    fun toggleAiShoppingItem(itemId: String) {
+        _aiBatchState.update { cur ->
+            cur.copy(
+                items = cur.items.map { if (it.id == itemId) it.copy(selected = !it.selected) else it }
+            )
+        }
+    }
+
+    fun cycleAiShoppingCategory(itemId: String) {
+        _aiBatchState.update { cur ->
+            cur.copy(
+                items = cur.items.map { item ->
+                    if (item.id != itemId) item
+                    else {
+                        val cats = ShoppingEngine.AISLE_CATEGORIES
+                        val idx = cats.indexOfFirst { it.equals(item.category, ignoreCase = true) }
+                        item.copy(category = cats[(idx + 1) % cats.size])
+                    }
+                }
+            )
+        }
+    }
+
+    fun dismissAiShoppingBatch() {
+        _aiBatchState.value = AiShoppingBatchState()
+    }
+
+    fun confirmAiShoppingBatch() {
+        val selected = _aiBatchState.value.items.filter { it.selected && it.name.isNotBlank() }
+        if (selected.isEmpty()) {
+            dismissAiShoppingBatch()
+            return
+        }
+        val insertAll = {
+            selected.forEach { it ->
+                addOrUpdateNewItem(
+                    name = it.name,
+                    category = it.category,
+                    quantity = it.quantity,
+                    unit = it.unit,
+                    unitPrice = it.unitPrice,
+                    priceMode = PriceMode.fromStorage(it.priceMode),
+                    packageSize = it.packageSize,
+                    packageUnit = it.packageUnit
+                )
+            }
+            dismissAiShoppingBatch()
+            soundManager.playSuccess()
+            showToast("${selected.size} ${if (selected.size == 1) "item adicionado" else "itens adicionados"} à lista!")
+        }
+
+        if (_uiState.value.activeList == null) {
+            createList("Compra do Mês", null) { insertAll() }
+        } else {
+            insertAll()
+        }
+    }
 
     fun quickAddItem(rawInput: String) {
         val parsed = ShoppingEngine.parseQuickItemInput(rawInput)

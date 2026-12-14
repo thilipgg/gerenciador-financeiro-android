@@ -350,6 +350,49 @@ export async function insertTransaction(transaction) {
     return data[0];
 }
 
+export async function insertTransactionsBatch(transactions) {
+    const list = Array.isArray(transactions) ? transactions : [];
+    if (!list.length) return [];
+    if (list.length === 1) return [await insertTransaction(list[0])];
+
+    const cleanRows = list.map((tx) => ({
+        description: String(tx.description || '').trim(),
+        amount: parseAmount(tx.amount),
+        type: tx.type === 'income' ? 'income' : 'expense',
+        category: tx.category || 'Outros',
+        date: tx.date,
+        paid_status: tx.paid_status === 'pending' ? 'pending' : 'paid',
+        due_date: tx.due_date || null,
+        recurrence: tx.recurrence || null,
+        recurrence_end: tx.recurrence_end || null,
+        parent_id: tx.parent_id || null,
+    }));
+
+    if (isDemoMode()) {
+        const store = readDemoStore();
+        const nowIso = new Date().toISOString();
+        const created = cleanRows.map((row) => ({
+            id: generateLocalId('tx'),
+            ...row,
+            created_at: nowIso,
+        }));
+        store.transactions = [...created, ...store.transactions];
+        writeDemoStore(store);
+        return created;
+    }
+
+    const user = await getCurrentUser();
+    if (!user) throw new Error('Usuário não autenticado');
+
+    const payload = cleanRows.map((row) => ({ user_id: user.id, ...row }));
+    const { data, error } = await supabase
+        .from('transactions')
+        .insert(payload)
+        .select();
+    if (error) throw error;
+    return data || [];
+}
+
 export async function updateTransaction(id, updates) {
     if (isDemoMode()) {
         const store = readDemoStore();
