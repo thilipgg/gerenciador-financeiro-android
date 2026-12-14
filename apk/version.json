@@ -1,6 +1,6 @@
 {
-  "versionCode": 16,
-  "versionName": "2.6.0",
+  "versionCode": 17,
+  "versionName": "2.6.1",
   "apkUrl": "https://github.com/thilipgg/gerenciador-financeiro-android/raw/main/apk/FS-LTDA-Gestor-Financeiro.apk",
-  "notes": "• Assistente IA no Finanças (botão ✨ IA): importe faturas de cartão e extratos (PDF ou até 4 prints) com detecção automática de duplicatas antes de salvar\n• Lançamento por voz ou texto livre no Finanças: dite ou cole vários gastos, receitas, datas de vencimento e compras parceladas de uma vez\n• F.S. Compras unificado com 1 único microfone e barra inteligente: 1 item continua local instantâneo (R$ 0); frases e listas (WhatsApp/voz) viram lote editável por corredor\n• Disponível com paridade total no app Android e na versão Web / iPhone PWA"
+  "notes": "• Barra rápida do F.S. Compras redesenhada no padrão 1B (estilo Instagram/WhatsApp): único botão dinâmico que alterna entre microfone e aviãozinho de envio\n• Confirmação visual 2A ao arrastar para Pagar ou Excluir no Finanças: rótulos e vibração no arraste, selo rápido ✓ PAGO / ↺ PENDENTE no card e pílula imediata com botão Desfazer\n• Melhorias aplicadas também na versão Web / iPhone PWA"
 }

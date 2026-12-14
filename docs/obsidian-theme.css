@@ -1227,5 +1227,76 @@ body.fs-privacy-mode .mobile-tx-amount {
   }
 }
 
+/* =========================================================
+   CONFIRMAÇÃO VISUAL 2A — PAGO / PENDENTE / EXCLUÍDO
+   ========================================================= */
+.toast-undo-icon {
+  font-size: 18px;
+  flex-shrink: 0;
+}
+
+.toast-undo.toast-undo-success {
+  border-color: rgba(46, 230, 166, 0.55);
+}
+.toast-undo.toast-undo-success .toast-undo-icon,
+.toast-undo.toast-undo-success .toast-undo-btn {
+  color: var(--success);
+}
+.toast-undo.toast-undo-success .toast-undo-btn {
+  background: rgba(46, 230, 166, 0.16);
+  border-color: rgba(46, 230, 166, 0.35);
+}
+
+.toast-undo.toast-undo-warning {
+  border-color: rgba(251, 191, 36, 0.55);
+}
+.toast-undo.toast-undo-warning .toast-undo-icon,
+.toast-undo.toast-undo-warning .toast-undo-btn {
+  color: var(--warning);
+}
+.toast-undo.toast-undo-warning .toast-undo-btn {
+  background: rgba(251, 191, 36, 0.16);
+  border-color: rgba(251, 191, 36, 0.35);
+}
+
+.toast-undo.toast-undo-danger {
+  border-color: rgba(255, 92, 124, 0.58);
+}
+.toast-undo.toast-undo-danger .toast-undo-icon,
+.toast-undo.toast-undo-danger .toast-undo-btn {
+  color: var(--danger);
+}
+.toast-undo.toast-undo-danger .toast-undo-btn {
+  background: rgba(255, 92, 124, 0.18);
+  border-color: rgba(255, 92, 124, 0.38);
+}
+
+.tx-paid-flash {
+  border-color: var(--success) !important;
+  box-shadow: 0 0 0 1px rgba(46, 230, 166, 0.45), 0 8px 20px rgba(46, 230, 166, 0.12) !important;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.tx-pending-flash {
+  border-color: var(--warning) !important;
+  box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.45), 0 8px 20px rgba(251, 191, 36, 0.12) !important;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+button.tx-status.tx-stamp-paid {
+  background: rgba(46, 230, 166, 0.22) !important;
+  color: var(--success) !important;
+  border: 1px solid rgba(46, 230, 166, 0.5) !important;
+  font-weight: 800 !important;
+}
+
+button.tx-status.tx-stamp-pending {
+  background: rgba(251, 191, 36, 0.22) !important;
+  color: var(--warning) !important;
+  border: 1px solid rgba(251, 191, 36, 0.5) !important;
+  font-weight: 800 !important;
+}
+
+
 
 

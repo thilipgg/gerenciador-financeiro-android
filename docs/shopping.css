@@ -758,6 +758,14 @@ html:not(.dark) .shop-root {
   color: var(--shop-on-accent);
 }
 
+.shop-dynamic-action-btn {
+  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.14s ease;
+}
+
+.shop-dynamic-action-btn:active {
+  transform: scale(0.92);
+}
+
 .shop-dock {
   margin: 6px auto 8px;
   width: calc(100% - 28px);

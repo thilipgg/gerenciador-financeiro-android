@@ -767,9 +767,10 @@ export function bindTransactionDelegation() {
     transactionDelegationBound = true;
 
     const pendingDeletes = new Map();
+    const pendingToggleTimers = new Map();
 
     const handler = async (e) => {
-        // 1. Toggle rápido Pago/Pendente em 1 clique
+        // 1. Toggle rápido Pago/Pendente em 1 clique com selo 2A + Desfazer
         const statusBtn = e.target.closest('.btn-toggle-status');
         if (statusBtn) {
             const id = statusBtn.dataset.id;
@@ -779,21 +780,77 @@ export function bindTransactionDelegation() {
             const previousStatus = normalizeStatus(tx.paid_status);
             const nextStatus = previousStatus === 'paid' ? 'pending' : 'paid';
 
-            // Atualização otimista
+            const prevTimer = pendingToggleTimers.get(String(id));
+            if (prevTimer) {
+                clearTimeout(prevTimer);
+                pendingToggleTimers.delete(String(id));
+            }
+
+            // Flash visual 2A no card/linha antes de eventual saída pelo filtro
             tx.paid_status = nextStatus;
-            updateDashboardUI(allTransactions);
-            playUiSelectionSound();
+            const hostCard = statusBtn.closest('.mobile-transaction-card, tr');
+            if (hostCard) {
+                hostCard.classList.remove('tx-paid-flash', 'tx-pending-flash');
+                hostCard.classList.add(nextStatus === 'paid' ? 'tx-paid-flash' : 'tx-pending-flash');
+            }
+            statusBtn.classList.remove('status-paid', 'status-pending', 'tx-stamp-paid', 'tx-stamp-pending');
+            statusBtn.classList.add(nextStatus === 'paid' ? 'tx-stamp-paid' : 'tx-stamp-pending');
+            statusBtn.innerHTML = nextStatus === 'paid'
+                ? '<i class="ri-check-double-line"></i> PAGO'
+                : '<i class="ri-history-line"></i> PENDENTE';
+
+            if (nextStatus === 'paid') {
+                playSuccessSound();
+            } else {
+                playUiSelectionSound();
+            }
+
+            const refreshTimer = setTimeout(() => {
+                pendingToggleTimers.delete(String(id));
+                updateDashboardUI(allTransactions);
+            }, 420);
+            pendingToggleTimers.set(String(id), refreshTimer);
+
+            let undoUsed = false;
+            showToast(
+                nextStatus === 'paid'
+                    ? `"${tx.description}" marcado como Pago`
+                    : `"${tx.description}" marcado como Pendente`,
+                nextStatus === 'paid' ? 'success' : 'warning',
+                {
+                    duration: 3500,
+                    onUndo: async () => {
+                        if (undoUsed) return;
+                        undoUsed = true;
+                        const activeT = pendingToggleTimers.get(String(id));
+                        if (activeT) {
+                            clearTimeout(activeT);
+                            pendingToggleTimers.delete(String(id));
+                        }
+                        tx.paid_status = previousStatus;
+                        updateDashboardUI(allTransactions);
+                        playUiSelectionSound();
+                        try {
+                            await updateTransaction(id, { paid_status: previousStatus });
+                            window.dispatchEvent(new Event('transactions-updated'));
+                        } catch (err) {
+                            console.error('Erro ao desfazer status:', err);
+                            showToast('Não foi possível desfazer a alteração.', 'error');
+                        }
+                    },
+                }
+            );
 
             try {
                 await updateTransaction(id, { paid_status: nextStatus });
                 window.dispatchEvent(new Event('transactions-updated'));
-                showToast(
-                    nextStatus === 'paid' ? 'Marcado como Pago.' : 'Marcado como Pendente.',
-                    'success',
-                    { duration: 2000 }
-                );
             } catch (err) {
                 console.error('Erro ao alternar status:', err);
+                const activeT = pendingToggleTimers.get(String(id));
+                if (activeT) {
+                    clearTimeout(activeT);
+                    pendingToggleTimers.delete(String(id));
+                }
                 tx.paid_status = previousStatus;
                 updateDashboardUI(allTransactions);
                 showToast('Não foi possível alterar o status.', 'error');
@@ -862,7 +919,7 @@ export function bindTransactionDelegation() {
 
         pendingDeletes.set(String(id), timerId);
 
-        showToast('Transação excluída.', 'success', {
+        showToast(`"${original.description}" excluído.`, 'danger', {
             duration: 6000,
             onUndo: () => {
                 const pending = pendingDeletes.get(String(id));
@@ -1245,10 +1302,16 @@ export function showToast(message, type = 'success', options = {}) {
     const { onUndo, undoLabel = 'Desfazer', duration = 3000 } = options;
 
     if (onUndo) {
+        const tone = ['success', 'warning', 'danger'].includes(type) ? type : 'success';
+        const iconCls = tone === 'danger'
+            ? 'ri-delete-bin-line'
+            : tone === 'warning'
+                ? 'ri-time-line'
+                : 'ri-checkbox-circle-line';
         const toast = document.createElement('div');
-        toast.className = 'toast-undo';
+        toast.className = `toast-undo toast-undo-${tone}`;
         toast.innerHTML = `
-            <i class="ri-check-line" style="font-size:18px;color:#78e5a1;"></i>
+            <i class="${iconCls} toast-undo-icon"></i>
             <span class="toast-undo-text">${escapeHTML(message)}</span>
             <button type="button" class="toast-undo-btn">${escapeHTML(undoLabel)}</button>
         `;

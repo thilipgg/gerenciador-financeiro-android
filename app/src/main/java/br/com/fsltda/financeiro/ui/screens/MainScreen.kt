@@ -10,6 +10,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -52,6 +54,7 @@ import br.com.fsltda.financeiro.model.SharedTransactionDraft
 import br.com.fsltda.financeiro.model.Transaction
 import br.com.fsltda.financeiro.ui.MainUiState
 import br.com.fsltda.financeiro.ui.MainViewModel
+import br.com.fsltda.financeiro.ui.ToastTone
 import br.com.fsltda.financeiro.ui.components.AppTopHeader
 import br.com.fsltda.financeiro.ui.components.FsLogoBadge
 import br.com.fsltda.financeiro.ui.components.GlassCard
@@ -118,38 +121,54 @@ fun MainAppRoot(viewModel: MainViewModel) {
                 }
             }
 
-            // Toast flutuante nativo
+            // Toast flutuante nativo (2A semântico com Desfazer)
             AnimatedVisibility(
                 visible = state.toast != null,
-                enter = fadeIn(),
-                exit = fadeOut(),
+                enter = slideInVertically { it / 2 } + fadeIn(),
+                exit = slideOutVertically { it / 2 } + fadeOut(),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
                     .padding(horizontal = 18.dp, vertical = 84.dp)
             ) {
                 state.toast?.let { toast ->
+                    val solidError = toast.isError && toast.onAction == null
+                    val accent = when (toast.tone) {
+                        ToastTone.SUCCESS -> c.success
+                        ToastTone.WARNING -> c.warning
+                        ToastTone.DANGER -> c.danger
+                        ToastTone.NEUTRAL -> c.primary
+                    }
+                    val icon = when (toast.tone) {
+                        ToastTone.SUCCESS -> Icons.Rounded.CheckCircle
+                        ToastTone.WARNING -> Icons.Rounded.Schedule
+                        ToastTone.DANGER -> if (toast.onAction != null) Icons.Rounded.DeleteOutline else Icons.Rounded.ErrorOutline
+                        ToastTone.NEUTRAL -> Icons.Rounded.CheckCircle
+                    }
                     Surface(
-                        color = if (toast.isError) c.danger else c.bgElevated,
-                        shape = RoundedCornerShape(14.dp),
-                        shadowElevation = 8.dp
+                        color = if (solidError) c.danger else c.bgElevated,
+                        border = if (solidError) null else BorderStroke(1.dp, accent.copy(alpha = 0.65f)),
+                        shape = RoundedCornerShape(16.dp),
+                        shadowElevation = 10.dp
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = if (toast.isError) Icons.Rounded.ErrorOutline else Icons.Rounded.CheckCircle,
+                                imageVector = icon,
                                 contentDescription = null,
-                                tint = if (toast.isError) Color.White else c.success,
-                                modifier = Modifier.size(18.dp)
+                                tint = if (solidError) Color.White else accent,
+                                modifier = Modifier.size(19.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = toast.message,
-                                color = if (toast.isError) Color.White else c.textMain,
+                                color = if (solidError) Color.White else c.textMain,
                                 fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false)
                             )
                             if (toast.onAction != null && toast.actionLabel != null) {
@@ -160,7 +179,7 @@ fun MainAppRoot(viewModel: MainViewModel) {
                                         viewModel.dismissToast()
                                     }
                                 ) {
-                                    Text(toast.actionLabel, color = c.primary, fontWeight = FontWeight.Bold)
+                                    Text(toast.actionLabel, color = accent, fontWeight = FontWeight.ExtraBold)
                                 }
                             }
                         }

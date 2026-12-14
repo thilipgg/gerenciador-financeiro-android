@@ -8,9 +8,13 @@ import android.content.Intent
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -34,6 +38,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.AddToHomeScreen
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -2037,6 +2042,7 @@ private fun QuickAddItemBar(
     onVoiceClick: () -> Unit
 ) {
     val c = ShopTheme.colors
+    val hasText = value.isNotBlank()
 
     Surface(
         color = if (c.isDark) c.bgCard.copy(alpha = 0.96f) else c.bgCard,
@@ -2059,7 +2065,7 @@ private fun QuickAddItemBar(
                 onValueChange = onValueChange,
                 placeholder = {
                     Text(
-                        text = "Ex.: Patinho 800g ou vários itens...",
+                        text = "Digite, cole ou fale itens...",
                         fontSize = 12.5.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -2084,34 +2090,35 @@ private fun QuickAddItemBar(
                 modifier = Modifier
                     .size(44.dp)
                     .clip(CircleShape)
-                    .background(c.bgElevated)
-                    .border(1.dp, c.border, CircleShape)
-                    .clickable(onClick = onVoiceClick),
+                    .background(if (hasText) c.accent else c.bgElevated)
+                    .border(1.dp, if (hasText) c.accent else c.border, CircleShape)
+                    .clickable(onClick = { if (hasText) onSubmit() else onVoiceClick() }),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Mic,
-                    contentDescription = "Adicionar por voz",
-                    tint = c.accent,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(if (value.isNotBlank()) c.accent else c.bgElevated)
-                    .border(1.dp, if (value.isNotBlank()) c.accent else c.border, CircleShape)
-                    .clickable(onClick = onSubmit),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Add,
-                    contentDescription = "Adicionar item",
-                    tint = if (value.isNotBlank()) c.onAccent else c.textMuted,
-                    modifier = Modifier.size(22.dp)
-                )
+                AnimatedContent(
+                    targetState = hasText,
+                    transitionSpec = {
+                        (fadeIn() + scaleIn(initialScale = 0.8f)) togetherWith
+                            (fadeOut() + scaleOut(targetScale = 0.8f))
+                    },
+                    label = "quick_action_icon"
+                ) { showSend ->
+                    if (showSend) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Send,
+                            contentDescription = "Enviar item ou lista",
+                            tint = c.onAccent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Mic,
+                            contentDescription = "Adicionar por voz",
+                            tint = c.accent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
             }
         }
     }

@@ -24,12 +24,15 @@ import java.io.File
 import java.time.LocalDate
 import java.time.YearMonth
 
+enum class ToastTone { NEUTRAL, SUCCESS, WARNING, DANGER }
+
 data class ToastBanner(
     val message: String,
     val isError: Boolean = false,
     val id: Long = System.nanoTime(),
     val actionLabel: String? = null,
-    val onAction: (() -> Unit)? = null
+    val onAction: (() -> Unit)? = null,
+    val tone: ToastTone = if (isError) ToastTone.DANGER else ToastTone.NEUTRAL
 )
 
 data class MainUiState(
@@ -90,6 +93,7 @@ data class MainUiState(
     val needsInstallPermissionPrompt: Boolean = false,
 
     // Feedback
+    val recentlyToggledFeedback: Map<String, String> = emptyMap(),
     val toast: ToastBanner? = null
 )
 
@@ -277,13 +281,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(pendingSharedDraft = null) }
     }
 
-    fun showToast(message: String, isError: Boolean = false) {
-        _uiState.update { it.copy(toast = ToastBanner(message = message, isError = isError)) }
+    fun showToast(
+        message: String,
+        isError: Boolean = false,
+        tone: ToastTone = if (isError) ToastTone.DANGER else ToastTone.NEUTRAL
+    ) {
+        _uiState.update { it.copy(toast = ToastBanner(message = message, isError = isError, tone = tone)) }
     }
 
-    fun showUndoToast(message: String, actionLabel: String, onAction: () -> Unit) {
+    fun showUndoToast(
+        message: String,
+        actionLabel: String,
+        tone: ToastTone = ToastTone.NEUTRAL,
+        onAction: () -> Unit
+    ) {
         _uiState.update {
-            it.copy(toast = ToastBanner(message = message, actionLabel = actionLabel, onAction = onAction))
+            it.copy(
+                toast = ToastBanner(
+                    message = message,
+                    actionLabel = actionLabel,
+                    onAction = onAction,
+                    tone = tone
+                )
+            )
         }
     }
 
@@ -569,7 +589,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             val normStatus = FinanceEngine.normalizeStatus(tx.paidStatus)
             val isOverdue = FinanceEngine.isOverdueTransaction(tx)
-            val matchStatus = when (state.statusFilter) {
+            val inStampFeedback = tx.id in state.recentlyToggledFeedback
+            val matchStatus = inStampFeedback || when (state.statusFilter) {
                 "paid" -> normStatus == "paid"
                 "pending" -> normStatus == "pending"
                 "overdue" -> isOverdue
@@ -667,15 +688,56 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun togglePaidStatus(tx: Transaction) {
+        togglePaidStatusInternal(tx, fromUndo = false)
+    }
+
+    private fun togglePaidStatusInternal(tx: Transaction, fromUndo: Boolean) {
         if (!togglingTransactionIds.add(tx.id)) return
         // Resolve sempre a versão mais atual em memória para evitar toggle obsoleto ao deslizar várias vezes
         val latest = _uiState.value.transactions.find { it.id == tx.id } ?: tx
         val nextStatus = if (FinanceEngine.normalizeStatus(latest.paidStatus) == "paid") "pending" else "paid"
         val optimistic = latest.copy(paidStatus = nextStatus)
 
-        soundManager.playClick()
+        if (nextStatus == "paid") {
+            soundManager.playSuccess()
+        } else {
+            soundManager.playClick()
+        }
+
         _uiState.update { st ->
-            st.copy(transactions = st.transactions.map { if (it.id == latest.id) optimistic else it })
+            st.copy(
+                transactions = st.transactions.map { if (it.id == latest.id) optimistic else it },
+                recentlyToggledFeedback = st.recentlyToggledFeedback + (latest.id to nextStatus)
+            )
+        }
+
+        if (!fromUndo) {
+            var undoConsumed = false
+            val tone = if (nextStatus == "paid") ToastTone.SUCCESS else ToastTone.WARNING
+            val msg = if (nextStatus == "paid") {
+                "\"${latest.description}\" marcado como Pago"
+            } else {
+                "\"${latest.description}\" marcado como Pendente"
+            }
+            showUndoToast(msg, "Desfazer", tone = tone) {
+                if (!undoConsumed) {
+                    undoConsumed = true
+                    togglePaidStatusInternal(optimistic, fromUndo = true)
+                }
+            }
+        } else {
+            showToast("Alteração desfeita.", tone = ToastTone.NEUTRAL)
+        }
+
+        viewModelScope.launch {
+            delay(480)
+            _uiState.update { st ->
+                if (st.recentlyToggledFeedback[latest.id] == nextStatus) {
+                    st.copy(recentlyToggledFeedback = st.recentlyToggledFeedback - latest.id)
+                } else {
+                    st
+                }
+            }
         }
 
         viewModelScope.launch {
@@ -691,7 +753,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } catch (e: Exception) {
                 // Reverte o status otimista em caso de erro de rede
                 _uiState.update { st ->
-                    st.copy(transactions = st.transactions.map { if (it.id == latest.id) latest else it })
+                    st.copy(
+                        transactions = st.transactions.map { if (it.id == latest.id) latest else it },
+                        recentlyToggledFeedback = st.recentlyToggledFeedback - latest.id
+                    )
                 }
                 showToast("Erro ao alterar status: ${e.message}", isError = true)
             } finally {
@@ -718,40 +783,62 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 syncWidgetSnapshot(transactions = fresh)
-                showToast("Lançamento excluído.")
+                showToast("Lançamento excluído.", tone = ToastTone.DANGER)
             } catch (e: Exception) {
                 showToast("Erro ao excluir: ${e.message}", isError = true)
             }
         }
     }
 
-    /** Exclusão rápida por gesto (deslizar). Remove só este lançamento e oferece "Desfazer". */
+    /** Exclusão rápida por gesto (deslizar). Remove só este lançamento e oferece "Desfazer" imediato. */
     fun deleteTransactionWithUndo(tx: Transaction) {
         val latest = _uiState.value.transactions.find { it.id == tx.id } ?: tx
         val receipt = _uiState.value.receiptAttachments[latest.id]
+        var undoConsumed = false
+        var removeCompleted = false
+
+        soundManager.playDelete()
         _uiState.update { st -> st.copy(transactions = st.transactions.filterNot { it.id == latest.id }) }
+
+        showUndoToast("\"${latest.description}\" excluído", "Desfazer", tone = ToastTone.DANGER) {
+            if (!undoConsumed) {
+                undoConsumed = true
+                if (removeCompleted) {
+                    restoreTransaction(latest, receipt)
+                } else {
+                    _uiState.update { st ->
+                        if (st.transactions.any { it.id == latest.id }) st
+                        else st.copy(transactions = listOf(latest) + st.transactions)
+                    }
+                }
+            }
+        }
+
         viewModelScope.launch {
             try {
                 repository.removeTransaction(latest.id)
-                repository.setReceiptAttachment(latest.id, null)
-                soundManager.playDelete()
-                val fresh = repository.fetchTransactions()
-                _uiState.update {
-                    it.copy(transactions = fresh, receiptAttachments = repository.getReceiptAttachments())
+                if (undoConsumed) {
+                    restoreTransaction(latest, receipt)
+                    return@launch
                 }
-                syncWidgetSnapshot(transactions = fresh)
-                var undoConsumed = false
-                showUndoToast("\"${latest.description}\" excluído.", "Desfazer") {
-                    if (!undoConsumed) {
-                        undoConsumed = true
-                        restoreTransaction(latest, receipt)
+                repository.setReceiptAttachment(latest.id, null)
+                removeCompleted = true
+                val fresh = repository.fetchTransactions()
+                if (!undoConsumed) {
+                    _uiState.update {
+                        it.copy(transactions = fresh, receiptAttachments = repository.getReceiptAttachments())
                     }
+                    syncWidgetSnapshot(transactions = fresh)
+                } else {
+                    restoreTransaction(latest, receipt)
                 }
             } catch (e: Exception) {
-                runCatching { repository.fetchTransactions() }.getOrNull()?.let { list ->
-                    _uiState.update { it.copy(transactions = list) }
+                if (!undoConsumed) {
+                    runCatching { repository.fetchTransactions() }.getOrNull()?.let { list ->
+                        _uiState.update { it.copy(transactions = list) }
+                    }
+                    showToast("Erro ao excluir: ${e.message}", isError = true)
                 }
-                showToast("Erro ao excluir: ${e.message}", isError = true)
             }
         }
     }

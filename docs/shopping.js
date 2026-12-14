@@ -2576,14 +2576,22 @@ function renderShoppingApp() {
       </div>`;
 
   const speechSupported = 'SpeechRecognition' in window || 'webkitSpeechRecognition' in window;
-  const renderQuickBar = (variant) => `
+  const renderQuickBar = (variant) => {
+    const hasText = Boolean(String(quickDraftVal || '').trim());
+    const showVoice = !hasText && speechSupported;
+    return `
     ${state.aiLoadingLabel ? `<div class="shop-ai-loading">✨ ${escapeHtml(state.aiLoadingLabel)}</div>` : ''}
     <form class="shop-quick-bar shop-quick-form" data-variant="${variant}">
-      <input id="shop-quick-input-${variant}" class="shop-quick-input" type="text" placeholder="Ex.: Patinho 800g ou vários itens..." value="${escapeHtml(quickDraftVal)}" autocomplete="off" />
-      ${speechSupported ? `<button type="button" class="shop-round-btn" data-action="voice-add" title="Falar item ou lista com IA"><i class="ri-mic-line"></i></button>` : ''}
-      <button type="submit" class="shop-round-btn primary" title="Adicionar item ou organizar lista"><i class="ri-add-line"></i></button>
+      <input id="shop-quick-input-${variant}" class="shop-quick-input" type="text" placeholder="Digite, cole ou fale itens..." value="${escapeHtml(quickDraftVal)}" autocomplete="off" />
+      <button
+        type="${showVoice ? 'button' : 'submit'}"
+        class="shop-round-btn shop-dynamic-action-btn ${hasText ? 'primary' : ''}"
+        ${showVoice ? 'data-action="voice-add"' : ''}
+        title="${showVoice ? 'Falar item ou lista com IA' : 'Enviar item ou organizar lista'}"
+      ><i class="${showVoice ? 'ri-mic-line' : 'ri-send-plane-2-fill'}"></i></button>
     </form>
   `;
+  };
 
   root.innerHTML = `
     <div id="shop-toast-host"></div>
@@ -3886,6 +3894,24 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   });
 
+  const syncQuickBarActionButton = (inputEl) => {
+    const form = inputEl?.closest?.('.shop-quick-form');
+    const btn = form?.querySelector?.('.shop-dynamic-action-btn');
+    if (!btn) return;
+    const speechSupported = 'SpeechRecognition' in window || 'webkitSpeechRecognition' in window;
+    const hasText = Boolean(String(inputEl.value || '').trim());
+    const showVoice = !hasText && speechSupported;
+    btn.type = showVoice ? 'button' : 'submit';
+    btn.classList.toggle('primary', hasText);
+    if (showVoice) {
+      btn.setAttribute('data-action', 'voice-add');
+    } else {
+      btn.removeAttribute('data-action');
+    }
+    btn.title = showVoice ? 'Falar item ou lista com IA' : 'Enviar item ou organizar lista';
+    btn.innerHTML = `<i class="${showVoice ? 'ri-mic-line' : 'ri-send-plane-2-fill'}"></i>`;
+  };
+
   document.addEventListener('paste', async (e) => {
     if (!e.target.classList?.contains('shop-quick-input')) return;
     const pasted = e.clipboardData?.getData('text') || '';
@@ -3893,6 +3919,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       e.preventDefault();
       state.quickDraft = '';
       e.target.value = '';
+      syncQuickBarActionButton(e.target);
       await handleSmartShoppingInput(pasted.trim(), 'Lista colada');
     }
   });
@@ -3904,7 +3931,10 @@ document.addEventListener('DOMContentLoaded', async () => {
       const raw = input?.value.trim() || '';
       if (!raw) return;
       state.quickDraft = '';
-      if (input) input.value = '';
+      if (input) {
+        input.value = '';
+        syncQuickBarActionButton(input);
+      }
       await handleSmartShoppingInput(raw, 'Texto');
     }
   });
@@ -3912,6 +3942,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.addEventListener('input', (e) => {
     if (e.target.classList?.contains('shop-quick-input')) {
       state.quickDraft = e.target.value;
+      syncQuickBarActionButton(e.target);
     } else if (e.target.id === 'shop-qr-manual-input' && state.modal?.type === 'receipt-scan') {
       state.modal.qrOrUrl = e.target.value;
     } else if (e.target.id === 'shop-receipt-paste-area' && state.modal?.type === 'receipt-scan') {

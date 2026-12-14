@@ -5,7 +5,12 @@ import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -277,6 +282,7 @@ fun TransactionsScreen(
                                 tx = tx,
                                 hideValues = state.isPrivacyMode,
                                 receiptPath = receiptPath,
+                                feedbackStamp = state.recentlyToggledFeedback[tx.id],
                                 onViewReceipt = { if (receiptPath != null) viewingReceiptPath = receiptPath },
                                 onTogglePaid = { onTogglePaid(tx) },
                                 onEdit = { onEditTransaction(tx) },
@@ -408,6 +414,7 @@ private fun TransactionItemCard(
     tx: Transaction,
     hideValues: Boolean,
     receiptPath: String?,
+    feedbackStamp: String? = null,
     onViewReceipt: () -> Unit,
     onTogglePaid: () -> Unit,
     onEdit: () -> Unit,
@@ -418,13 +425,22 @@ private fun TransactionItemCard(
     val isPaid = FinanceEngine.normalizeStatus(tx.paidStatus) == "paid"
     val isOverdue = FinanceEngine.isOverdueTransaction(tx)
     val recurrenceLabel = FinanceEngine.describeRecurrence(tx.recurrence, tx.recurrenceEnd)
+    val targetBorderColor = when (feedbackStamp) {
+        "paid" -> c.success
+        "pending" -> c.warning
+        else -> if (isOverdue) c.danger.copy(alpha = 0.55f) else c.border
+    }
+    val cardBorderColor by animateColorAsState(
+        targetValue = targetBorderColor,
+        label = "tx_card_feedback_border"
+    )
 
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = c.bgCard,
         border = BorderStroke(
-            width = 1.dp,
-            color = if (isOverdue) c.danger.copy(alpha = 0.55f) else c.border
+            width = if (feedbackStamp != null) 1.5.dp else 1.dp,
+            color = cardBorderColor
         ),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -480,18 +496,46 @@ private fun TransactionItemCard(
 
                 Spacer(modifier = Modifier.width(8.dp))
 
-                Text(
-                    text = if (hideValues) {
-                        FinanceEngine.MASKED_MONEY
-                    } else {
-                        "${if (isIncome) "+" else "-"}${FinanceEngine.formatCurrency(tx.amount)}"
-                    },
-                    color = if (isIncome) c.success else c.danger,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 15.sp,
-                    maxLines = 1,
-                    softWrap = false
-                )
+                if (feedbackStamp != null) {
+                    val stampPaid = feedbackStamp == "paid"
+                    Surface(
+                        color = if (stampPaid) c.successSoft else c.warningSoft,
+                        border = BorderStroke(1.dp, if (stampPaid) c.success else c.warning),
+                        shape = RoundedCornerShape(999.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (stampPaid) Icons.Rounded.CheckCircle else Icons.Rounded.Schedule,
+                                contentDescription = null,
+                                tint = if (stampPaid) c.success else c.warning,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = if (stampPaid) "PAGO" else "PENDENTE",
+                                color = if (stampPaid) c.success else c.warning,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = if (hideValues) {
+                            FinanceEngine.MASKED_MONEY
+                        } else {
+                            "${if (isIncome) "+" else "-"}${FinanceEngine.formatCurrency(tx.amount)}"
+                        },
+                        color = if (isIncome) c.success else c.danger,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 15.sp,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -732,6 +776,7 @@ private fun SwipeableTransactionCard(
     content: @Composable () -> Unit
 ) {
     val c = FsTheme.colors
+    val haptic = LocalHapticFeedback.current
     val isPaid = FinanceEngine.normalizeStatus(tx.paidStatus) == "paid"
     // rememberUpdatedState evita closure obsoleto em rememberSwipeToDismissBoxState,
     // permitindo deslizar várias vezes seguidas para marcar e desmarcar como pago.
@@ -741,10 +786,12 @@ private fun SwipeableTransactionCard(
         confirmValueChange = { value ->
             when (value) {
                 SwipeToDismissBoxValue.EndToStart -> {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     currentOnQuickDelete()
                     true
                 }
                 SwipeToDismissBoxValue.StartToEnd -> {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     currentOnTogglePaid()
                     false
                 }
@@ -758,6 +805,7 @@ private fun SwipeableTransactionCard(
             val dir = dismissState.dismissDirection
             val toRight = dir == SwipeToDismissBoxValue.StartToEnd
             val toLeft = dir == SwipeToDismissBoxValue.EndToStart
+            val rightContentColor = if (isPaid) Color(0xFF1F1600) else c.onSuccess
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -769,17 +817,39 @@ private fun SwipeableTransactionCard(
                             else -> Color.Transparent
                         }
                     )
-                    .padding(horizontal = 22.dp),
+                    .padding(horizontal = 20.dp),
                 contentAlignment = if (toRight) Alignment.CenterStart else Alignment.CenterEnd
             ) {
                 if (toLeft) {
-                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Excluir", tint = c.onDanger)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "Excluir",
+                            color = c.onDanger,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 13.sp
+                        )
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Excluir", tint = c.onDanger)
+                    }
                 } else if (toRight) {
-                    Icon(
-                        if (isPaid) Icons.Rounded.Schedule else Icons.Rounded.CheckCircle,
-                        contentDescription = if (isPaid) "Marcar como pendente" else "Marcar como pago",
-                        tint = c.onSuccess
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            if (isPaid) Icons.Rounded.Schedule else Icons.Rounded.CheckCircle,
+                            contentDescription = if (isPaid) "Marcar como pendente" else "Marcar como pago",
+                            tint = rightContentColor
+                        )
+                        Text(
+                            text = if (isPaid) "Pendente" else "Pagar",
+                            color = rightContentColor,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 13.sp
+                        )
+                    }
                 }
             }
         },
