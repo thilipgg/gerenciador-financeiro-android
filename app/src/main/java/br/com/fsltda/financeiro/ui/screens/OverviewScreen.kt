@@ -127,7 +127,8 @@ fun OverviewScreen(
                     GlassCard(
                         modifier = Modifier.fillMaxWidth(),
                         padding = 18.dp,
-                        highlightAccent = true
+                        highlightAccent = true,
+                        auroraHero = true
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -148,6 +149,7 @@ fun OverviewScreen(
                                     color = if (monthBalance >= 0) c.success else c.danger,
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = 30.sp,
+                                    style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )

@@ -38,40 +38,40 @@ data class FsExtendedColors(
 )
 
 /**
- * Opção 1 — Obsidian Neon Tech (Neo-Banking Dark).
- * Fundo obsidiana profundo (#05080C), bordas hairline 1px, destaque esmeralda neon (#2EE6A6) + ciano (#22D3EE).
+ * Aurora Glass Unificado (Harmonia 1 — Finanças Esmeralda → Ciano).
+ * Fundo base profundo (#060913), vidros translúcidos (#0E1526), destaque Esmeralda (#2EE6A6) + Ciano (#22D3EE).
  */
 val DarkFsColors = FsExtendedColors(
     isDark = true,
-    bgApp = Color(0xFF05080C),
-    bgCard = Color(0xFF0C1219),
-    bgElevated = Color(0xFF121C26),
-    bgInput = Color(0xFF0F1821),
-    border = Color(0xFF1B2B3A),
+    bgApp = Color(0xFF060913),
+    bgCard = Color(0xFF0E1526),
+    bgElevated = Color(0xFF162038),
+    bgInput = Color(0xFF0B1120),
+    border = Color(0xFF233354),
     primary = Color(0xFF2EE6A6),
-    primarySoft = Color(0xFF0D2B24),
-    success = Color(0xFF34F5A8),
-    successSoft = Color(0xFF0C2A22),
+    primarySoft = Color(0xFF0C2B25),
+    success = Color(0xFF2EE6A6),
+    successSoft = Color(0xFF0C2923),
     danger = Color(0xFFFF5C7C),
-    dangerSoft = Color(0xFF2D1320),
+    dangerSoft = Color(0xFF2D1322),
     warning = Color(0xFFFBBF24),
     warningSoft = Color(0xFF292110),
     info = Color(0xFF22D3EE),
-    textMain = Color(0xFFF1F7FA),
-    textMuted = Color(0xFF7F97AC),
-    onPrimary = Color(0xFF041C15),
-    onSuccess = Color(0xFF041C15),
+    textMain = Color(0xFFF0F6FF),
+    textMuted = Color(0xFF8DA2C4),
+    onPrimary = Color(0xFF031F16),
+    onSuccess = Color(0xFF031F16),
     onDanger = Color(0xFFFFFFFF)
 )
 
-/** Variante clara limpa (Ice Mint Tech) para quando o usuário alterna para Tema Claro. */
+/** Variante clara Aurora Soft Ice para o módulo Finanças. */
 val LightFsColors = FsExtendedColors(
     isDark = false,
-    bgApp = Color(0xFFF2F7F6),
+    bgApp = Color(0xFFEDF3FF),
     bgCard = Color(0xFFFFFFFF),
-    bgElevated = Color(0xFFF7FBFA),
-    bgInput = Color(0xFFEAF2F0),
-    border = Color(0xFFD0E0DC),
+    bgElevated = Color(0xFFE4EDFF),
+    bgInput = Color(0xFFF3F7FF),
+    border = Color(0xFFCBD9F5),
     primary = Color(0xFF059669),
     primarySoft = Color(0xFFD1FAE5),
     success = Color(0xFF059669),
@@ -81,8 +81,8 @@ val LightFsColors = FsExtendedColors(
     warning = Color(0xFFD97706),
     warningSoft = Color(0xFFFEF3C7),
     info = Color(0xFF0891B2),
-    textMain = Color(0xFF0B1917),
-    textMuted = Color(0xFF526B68),
+    textMain = Color(0xFF0B1426),
+    textMuted = Color(0xFF4B5D7C),
     onPrimary = Color(0xFFFFFFFF),
     onSuccess = Color(0xFFFFFFFF),
     onDanger = Color(0xFFFFFFFF)

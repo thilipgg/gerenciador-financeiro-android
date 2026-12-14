@@ -1,69 +1,69 @@
 /* ==========================================================================
-   F.S. LTDA — OBSIDIAN NEON TECH + OTIMIZAÇÕES NATIVAS PARA IPHONE (iOS PWA)
-   Estilo idêntico ao aplicativo Android v2.0.0 (Opção 1)
+   F.S. LTDA — AURORA GLASS UNIFICADO (HARMONIA 1) + OTIMIZAÇÕES iOS PWA
+   Estilo idêntico ao aplicativo Android v2.7.0
    ========================================================================== */
 
 :root {
   --primary: #059669;
   --primary-hover: #047857;
-  --primary-light: rgba(5, 150, 105, 0.14);
+  --primary-light: #d1fae5;
 
   --success: #059669;
-  --success-light: rgba(5, 150, 105, 0.14);
+  --success-light: #d1fae5;
   --danger: #e11d48;
-  --danger-light: rgba(225, 29, 72, 0.13);
+  --danger-light: #ffe4e6;
   --warning: #d97706;
-  --warning-light: rgba(217, 119, 6, 0.16);
+  --warning-light: #fef3c7;
   --info: #0891b2;
-  --info-light: rgba(8, 145, 178, 0.14);
+  --info-light: #cffafe;
 
-  --bg-app: #f2f7f6;
+  --bg-app: #edf3ff;
   --bg-card: #ffffff;
-  --bg-input: #eaf2f0;
+  --bg-input: #f3f7ff;
   --glass-bg: rgba(255, 255, 255, 0.88);
-  --glass-border: rgba(15, 45, 40, 0.12);
-  --border: #d0e0dc;
+  --glass-border: rgba(203, 217, 245, 0.9);
+  --border: #cbd9f5;
   --border-hover: rgba(5, 150, 105, 0.55);
 
-  --text-main: #0b1917;
-  --text-muted: #526b68;
+  --text-main: #0b1426;
+  --text-muted: #4b5d7c;
   --text-on-primary: #ffffff;
 }
 
 :root.dark {
   --primary: #2ee6a6;
   --primary-hover: #52f3bc;
-  --primary-light: rgba(46, 230, 166, 0.15);
+  --primary-light: rgba(46, 230, 166, 0.16);
 
-  --success: #34f5a8;
-  --success-light: rgba(52, 245, 168, 0.14);
+  --success: #2ee6a6;
+  --success-light: #0c2923;
   --danger: #ff5c7c;
-  --danger-light: rgba(255, 92, 124, 0.15);
+  --danger-light: #2d1322;
   --warning: #fbbf24;
-  --warning-light: rgba(251, 191, 36, 0.14);
+  --warning-light: #292110;
   --info: #22d3ee;
-  --info-light: rgba(34, 211, 238, 0.14);
+  --info-light: rgba(34, 211, 238, 0.16);
 
-  --bg-app: #05080c;
-  --bg-card: #0c1219;
-  --bg-input: #0f1821;
-  --glass-bg: rgba(12, 18, 25, 0.92);
-  --glass-border: rgba(46, 230, 166, 0.16);
+  --bg-app: #060913;
+  --bg-card: #0e1526;
+  --bg-input: #0b1120;
+  --glass-bg: rgba(14, 21, 38, 0.82);
+  --glass-border: rgba(148, 163, 184, 0.20);
 
-  --border: #1b2b3a;
-  --border-hover: rgba(46, 230, 166, 0.5);
+  --border: #233354;
+  --border-hover: rgba(46, 230, 166, 0.50);
 
-  --text-main: #f1f7fa;
-  --text-muted: #7f97ac;
-  --text-on-primary: #041c15;
+  --text-main: #f0f6ff;
+  --text-muted: #8da2c4;
+  --text-on-primary: #031f16;
 
-  --shadow-sm: 0 10px 26px rgba(0, 0, 0, 0.32);
+  --shadow-sm: 0 10px 26px rgba(0, 0, 0, 0.34);
   --shadow-md: 0 20px 48px rgba(0, 0, 0, 0.48);
   --shadow-lg: 0 28px 72px rgba(0, 0, 0, 0.62);
   --shadow-glow: 0 0 28px rgba(46, 230, 166, 0.18);
 }
 
-/* Fundo Obsidiana com brilho esmeralda/ciano e malha tech no topo */
+/* Fundo Aurora Glass com aura esmeralda/ciano no topo (sem grade) */
 html,
 body {
   background-color: var(--bg-app) !important;
@@ -73,14 +73,19 @@ body {
 
 :root.dark body {
   background-image:
-    radial-gradient(ellipse 90% 34% at 50% 0%, rgba(46, 230, 166, 0.16), rgba(34, 211, 238, 0.05) 45%, transparent 72%),
-    linear-gradient(rgba(46, 230, 166, 0.04) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(46, 230, 166, 0.035) 1px, transparent 1px) !important;
-  background-size: 100% 100%, 24px 24px, 24px 24px !important;
+    radial-gradient(circle at 80% 0%, rgba(46, 230, 166, 0.18), transparent 46%),
+    radial-gradient(circle at 12% 8%, rgba(34, 211, 238, 0.14), transparent 44%) !important;
+  background-size: 100% 100% !important;
   background-attachment: fixed !important;
 }
 
-/* Glass cards com borda 1px refinada e leve brilho superior */
+:root:not(.dark) body {
+  background-image:
+    radial-gradient(circle at 80% 0%, rgba(16, 185, 129, 0.15), transparent 50%) !important;
+  background-size: 100% 100% !important;
+}
+
+/* Glass cards foscos com borda iluminada Aurora */
 .glass,
 .stat-card,
 .chart-card,
@@ -90,11 +95,53 @@ body {
   background: var(--glass-bg) !important;
   border: 1px solid var(--border) !important;
   box-shadow: var(--shadow-sm) !important;
+  backdrop-filter: blur(12px) !important;
+  -webkit-backdrop-filter: blur(12px) !important;
 }
 
-:root.dark .stat-card:first-child {
+:root.dark .stat-card:first-child,
+:root.dark .widget-balance.glass {
+  background: linear-gradient(135deg, rgba(6, 78, 59, 0.52), rgba(14, 116, 144, 0.38)) !important;
   border-color: rgba(46, 230, 166, 0.34) !important;
-  box-shadow: 0 0 32px rgba(46, 230, 166, 0.10), var(--shadow-sm) !important;
+  box-shadow: 0 0 32px rgba(46, 230, 166, 0.12), var(--shadow-sm) !important;
+}
+
+:root.dark .widget-balance .widget-label {
+  color: var(--text-muted) !important;
+}
+
+:root.dark .widget-balance .widget-value {
+  color: var(--success) !important;
+}
+
+:root.dark .widget-balance .widget-info::after {
+  background: rgba(46, 230, 166, 0.14) !important;
+  color: var(--primary) !important;
+}
+
+:root:not(.dark) .stat-card:first-child,
+:root:not(.dark) .widget-balance.glass {
+  background: linear-gradient(135deg, #d1fae5, #cffafe) !important;
+  border-color: #a7f3d0 !important;
+}
+
+:root:not(.dark) .widget-balance .widget-label {
+  color: #334155 !important;
+}
+
+:root:not(.dark) .widget-balance .widget-value {
+  color: #059669 !important;
+}
+
+:root:not(.dark) .widget-balance .widget-info::after {
+  background: rgba(5, 150, 105, 0.14) !important;
+  color: #047857 !important;
+}
+
+:root:not(.dark) .widget-balance .balance-orb {
+  background: rgba(5, 150, 105, 0.14) !important;
+  color: #059669 !important;
+  border: 1px solid rgba(5, 150, 105, 0.25) !important;
 }
 
 /* Botões primários com alto contraste (texto escuro sobre verde neon no modo escuro) */
@@ -217,7 +264,7 @@ body {
     padding-bottom: calc(108px + env(safe-area-inset-bottom, 0px)) !important;
   }
 
-  /* Dock flutuante em cápsula fosca (assinatura Obsidian Neon Tech) */
+  /* Dock flutuante em cápsula fosca — Aurora Glass */
   .mobile-tab-bar {
     position: fixed !important;
     left: 14px !important;
@@ -228,8 +275,8 @@ body {
     margin: 0 auto !important;
     border-radius: 28px !important;
     padding: 6px !important;
-    background: rgba(18, 28, 38, 0.94) !important;
-    border: 1px solid rgba(46, 230, 166, 0.28) !important;
+    background: rgba(11, 17, 32, 0.90) !important;
+    border: 1px solid rgba(46, 230, 166, 0.30) !important;
     box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55) !important;
     backdrop-filter: blur(18px) !important;
     -webkit-backdrop-filter: blur(18px) !important;
@@ -238,19 +285,44 @@ body {
   }
 
   :root:not(.dark) .mobile-tab-bar {
-    background: rgba(255, 255, 255, 0.96) !important;
-    border: 1px solid rgba(5, 150, 105, 0.22) !important;
-    box-shadow: 0 10px 28px rgba(10, 40, 35, 0.14) !important;
+    background: rgba(255, 255, 255, 0.94) !important;
+    border: 1px solid #cbd9f5 !important;
+    box-shadow: 0 10px 28px rgba(11, 20, 38, 0.12) !important;
   }
 
-  .mobile-tab-bar .mobile-tab-btn {
+  .mobile-tab-bar::before {
+    display: none !important;
+    content: none !important;
+  }
+
+  .mobile-tab-bar .mobile-tab-btn,
+  .mobile-tab-bar .sidebar-tab {
     border-radius: 22px !important;
     padding: 8px 4px !important;
+    background: transparent !important;
+    border: 1px solid transparent !important;
+    color: var(--text-muted) !important;
+    box-shadow: none !important;
   }
 
-  .mobile-tab-bar .mobile-tab-btn.active {
+  .mobile-tab-bar .sidebar-tab::after,
+  .mobile-tab-bar .sidebar-tab.active::after {
+    display: none !important;
+    content: none !important;
+  }
+
+  .mobile-tab-bar .mobile-tab-btn.active,
+  .mobile-tab-bar .sidebar-tab.active {
     background: var(--primary-light) !important;
+    border-color: color-mix(in srgb, var(--primary) 38%, transparent) !important;
     color: var(--primary) !important;
+    box-shadow: none !important;
+  }
+
+  .mobile-tab-bar .sidebar-tab.active i,
+  .mobile-tab-bar .sidebar-tab.active span {
+    color: var(--primary) !important;
+    filter: none !important;
   }
 
   /* Modais roláveis mesmo com teclado do iPhone aberto */
@@ -280,21 +352,48 @@ body {
   }
 }
 
+/* Listras laterais 3.5px + algarismos tabulares Aurora Glass nos cartões de lançamento */
+.mobile-transaction-card.tx-stripe-income {
+  border-left: 3.5px solid var(--primary) !important;
+}
+
+.mobile-transaction-card.tx-stripe-paid {
+  border-left: 3.5px solid var(--success) !important;
+}
+
+.mobile-transaction-card.tx-stripe-overdue {
+  border-left: 3.5px solid var(--danger) !important;
+}
+
+.mobile-transaction-card.tx-stripe-pending {
+  border-left: 3.5px solid var(--warning) !important;
+}
+
+.mobile-amount,
+.amount-income,
+.amount-expense,
+.cockpit-hero-value,
+.stat-value {
+  font-variant-numeric: tabular-nums;
+}
+
 /* ==========================================================================
-   COCKPIT WIDGET OBSIDIAN (OPÇÃO 1) — INTEGRADO NO TOPO PARA IPHONE / WEB
+   COCKPIT WIDGET AURORA GLASS — INTEGRADO NO TOPO PARA IPHONE / WEB
    ========================================================================== */
 .obsidian-cockpit {
-  background: linear-gradient(180deg, rgba(11, 25, 28, 0.96), rgba(5, 8, 12, 0.98)) !important;
-  border: 1px solid rgba(46, 230, 166, 0.36) !important;
+  background: linear-gradient(135deg, rgba(6, 78, 59, 0.52), rgba(14, 116, 144, 0.38)) !important;
+  border: 1px solid rgba(46, 230, 166, 0.34) !important;
   border-radius: 22px;
   padding: 14px 16px;
   margin-bottom: 16px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42), 0 0 24px rgba(46, 230, 166, 0.08);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42), 0 0 24px rgba(46, 230, 166, 0.10);
 }
 
 :root:not(.dark) .obsidian-cockpit {
-  background: linear-gradient(180deg, #ffffff, #f2faf7) !important;
-  border: 1px solid rgba(5, 150, 105, 0.28) !important;
+  background: linear-gradient(135deg, #d1fae5, #cffafe) !important;
+  border: 1px solid #a7f3d0 !important;
   box-shadow: 0 8px 24px rgba(5, 40, 32, 0.08);
 }
 
@@ -446,7 +545,7 @@ body.fs-privacy-mode .mobile-tx-amount {
   height: 38px;
   border-radius: 12px;
   border: 1px solid var(--border);
-  background: rgba(12, 18, 25, 0.88);
+  background: rgba(14, 21, 38, 0.88);
   color: var(--text-main);
   display: inline-flex;
   align-items: center;
@@ -454,7 +553,13 @@ body.fs-privacy-mode .mobile-tx-amount {
   font-size: 18px;
   cursor: pointer;
   flex-shrink: 0;
-  transition: transform 0.15s ease, border-color 0.2s ease, color 0.2s ease;
+  transition: transform 0.15s ease, border-color 0.2s ease, color 0.2s ease, background 0.2s ease;
+}
+
+:root:not(.dark) .obsidian-hdr-btn {
+  background: rgba(255, 255, 255, 0.94);
+  color: var(--text-main);
+  border-color: var(--border);
 }
 
 .obsidian-hdr-btn:active {
@@ -464,6 +569,10 @@ body.fs-privacy-mode .mobile-tx-amount {
 .obsidian-hdr-btn.active {
   color: var(--warning);
   border-color: rgba(251, 191, 36, 0.45);
+}
+
+:root:not(.dark) .obsidian-hdr-btn.active {
+  background: var(--warning-light);
 }
 
 .obsidian-hdr-btn.has-alerts {
@@ -485,7 +594,7 @@ body.fs-privacy-mode .mobile-tx-amount {
   padding: 0 4px;
   border-radius: 999px;
   background: var(--primary);
-  color: #041c15;
+  color: var(--text-on-primary);
   border: 2px solid var(--bg-app);
   font-size: 10px;
   font-weight: 800;

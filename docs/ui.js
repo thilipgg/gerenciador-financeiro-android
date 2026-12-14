@@ -722,10 +722,18 @@ function renderTable(transactions) {
                 const amountClass = isIncome ? 'amount-income' : 'amount-expense';
                 const amountPrefix = isIncome ? '+ ' : '- ';
                 const isPaid = normalizeStatus(t.paid_status) === 'paid';
+                const isOverdue = !isPaid && isOverdueTransaction(t);
+                const stripeClass = isIncome
+                    ? 'tx-stripe-income'
+                    : isPaid
+                        ? 'tx-stripe-paid'
+                        : isOverdue
+                            ? 'tx-stripe-overdue'
+                            : 'tx-stripe-pending';
                 const displayDate = t.due_date ? formatDateBR(t.due_date) : formatDateBR(t.date);
 
                 return `
-                    <div class="mobile-transaction-card glass animate-fade" data-id="${safeId}">
+                    <div class="mobile-transaction-card glass animate-fade ${stripeClass}" data-id="${safeId}">
                         <div class="mobile-top">
                             <div class="mobile-desc">${escapeHTML(t.description)}${recurrenceBadgeHTML(t)}</div>
                             <div class="mobile-amount ${amountClass}">${amountPrefix}${formatCurrency(t.amount)}</div>
@@ -1213,8 +1221,8 @@ export function closeModal() {
 // TEMA (corrige persistência do modo claro!)
 // =====================================================================
 
-const THEME_COLOR_DARK = '#07152d';
-const THEME_COLOR_LIGHT = '#eaf1ff';
+const THEME_COLOR_DARK = '#060913';
+const THEME_COLOR_LIGHT = '#edf3ff';
 
 function syncThemeColorMeta(isDark) {
     const meta =

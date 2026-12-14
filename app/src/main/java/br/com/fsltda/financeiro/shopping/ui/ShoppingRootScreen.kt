@@ -663,219 +663,289 @@ private fun ShoppingTopHeader(
     onRefresh: () -> Unit
 ) {
     val c = ShopTheme.colors
+    var utilDrawerOpen by remember { mutableStateOf(false) }
+    val hasActiveUtility = state.keepScreenOn || state.onlinePartnerNames.isNotEmpty() || state.isLoading
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        c.bgCard.copy(alpha = 0.96f),
-                        c.bgApp.copy(alpha = 0.90f)
-                    )
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    if (c.isDark) Color(0xFF0B1120).copy(alpha = 0.88f)
+                    else Color.White.copy(alpha = 0.90f)
                 )
-            )
-            .statusBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                .statusBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Brush.linearGradient(listOf(c.accent, c.accentSecondary))),
-                    contentAlignment = Alignment.Center
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ShoppingCart,
-                        contentDescription = null,
-                        tint = c.onAccent,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(13.dp))
+                            .background(Brush.linearGradient(listOf(c.accent, c.accentSecondary))),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = "F.S. Compras",
-                            color = c.textMain,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 15.5.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                        Icon(
+                            imageVector = Icons.Rounded.ShoppingCart,
+                            contentDescription = null,
+                            tint = c.onAccent,
+                            modifier = Modifier.size(20.dp)
                         )
-                        if (state.isDemoMode) {
-                            Surface(
-                                color = c.accentSoft,
-                                shape = RoundedCornerShape(999.dp)
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "F.S. Compras",
+                                color = c.textMain,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 15.sp,
+                                letterSpacing = 0.4.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (state.isDemoMode) {
+                                Surface(
+                                    color = c.accentSoft,
+                                    shape = RoundedCornerShape(999.dp)
+                                ) {
+                                    Text(
+                                        text = "DEMO",
+                                        color = c.accent,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        val (dotColor, statusText) = when (state.liveConnectionStatus) {
+                            LiveSyncStatus.LIVE -> c.success to if (state.onlinePartnerNames.isNotEmpty()) {
+                                "Ao vivo • ${state.onlinePartnerNames.joinToString(", ")}"
+                            } else {
+                                "Ao vivo"
+                            }
+                            LiveSyncStatus.POLLING -> c.accent to "Sync 5s"
+                            LiveSyncStatus.DEMO -> c.partnerCyan to "Modo Demonstração"
+                            LiveSyncStatus.OFFLINE -> c.danger to "Offline (cache local)"
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(dotColor)
+                            )
+                            Text(
+                                text = statusText,
+                                color = c.textMuted,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                // 3 controles limpos à direita: Nota, Kg/L e Gaveta ⋯
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(c.accentSoft)
+                            .border(1.dp, c.accent.copy(alpha = 0.45f), RoundedCornerShape(11.dp))
+                            .clickable(onClick = onOpenScanReceipt)
+                            .padding(horizontal = 9.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.QrCodeScanner,
+                                contentDescription = "Ler Cupom Fiscal",
+                                tint = c.accent,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Nota",
+                                color = c.accent,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 11.sp,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(c.bgElevated)
+                            .border(1.dp, c.border, RoundedCornerShape(11.dp))
+                            .clickable(onClick = onOpenComparator)
+                            .padding(horizontal = 9.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Scale,
+                                contentDescription = "Comparador Kg/L",
+                                tint = c.textMain,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Kg/L",
+                                color = c.textMain,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 11.sp,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    Box {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(if (utilDrawerOpen) c.accentSoft else c.bgElevated)
+                                .border(
+                                    width = 1.dp,
+                                    color = if (utilDrawerOpen) c.accent.copy(alpha = 0.6f) else c.border,
+                                    shape = RoundedCornerShape(11.dp)
+                                )
+                                .clickable { utilDrawerOpen = !utilDrawerOpen },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreHoriz,
+                                contentDescription = "Mais utilidades",
+                                tint = if (utilDrawerOpen) c.accent else c.textMain,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        if (hasActiveUtility && !utilDrawerOpen) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 4.dp, end = 4.dp)
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(if (state.onlinePartnerNames.isNotEmpty()) c.partnerCyan else c.accent)
+                            )
+                        }
+                    }
+                }
+            }
+
+            AnimatedVisibility(visible = utilDrawerOpen) {
+                Surface(
+                    color = c.bgElevated,
+                    border = BorderStroke(1.dp, c.border),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        HeaderUtilityChip(
+                            icon = Icons.Rounded.Lightbulb,
+                            label = "Tela",
+                            active = state.keepScreenOn,
+                            activeTint = c.accent,
+                            onClick = onToggleKeepScreenOn,
+                            modifier = Modifier.weight(1f)
+                        )
+                        HeaderUtilityChip(
+                            icon = if (state.isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                            label = "Tema",
+                            active = false,
+                            activeTint = c.accent,
+                            onClick = onToggleTheme,
+                            modifier = Modifier.weight(1f)
+                        )
+                        HeaderUtilityChip(
+                            icon = Icons.Rounded.Group,
+                            label = "Casal",
+                            active = state.onlinePartnerNames.isNotEmpty(),
+                            activeTint = c.partnerCyan,
+                            onClick = onOpenShare,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(onClick = onRefresh)
+                                .padding(vertical = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
+                                if (state.isLoading) {
+                                    CircularProgressIndicator(
+                                        color = c.accent,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Refresh,
+                                        contentDescription = "Atualizar",
+                                        tint = c.textMuted,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
                                 Text(
-                                    text = "DEMO",
-                                    color = c.accent,
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    text = "Sync",
+                                    color = if (state.isLoading) c.accent else c.textMuted,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
                                 )
                             }
                         }
                     }
-
-                    val (dotColor, statusText) = when (state.liveConnectionStatus) {
-                        LiveSyncStatus.LIVE -> c.success to if (state.onlinePartnerNames.isNotEmpty()) {
-                            "Ao vivo • ${state.onlinePartnerNames.joinToString(", ")} online"
-                        } else {
-                            "Ao vivo"
-                        }
-                        LiveSyncStatus.POLLING -> c.accent to "Sync 5s"
-                        LiveSyncStatus.DEMO -> c.partnerCyan to "Modo Demonstração"
-                        LiveSyncStatus.OFFLINE -> c.danger to "Offline (cache local)"
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(dotColor)
-                        )
-                        Text(
-                            text = statusText,
-                            color = c.textMuted,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
                 }
             }
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .height(38.dp)
-                        .clip(RoundedCornerShape(11.dp))
-                        .background(c.financeGreenSoft)
-                        .border(1.dp, c.financeGreen.copy(alpha = 0.5f), RoundedCornerShape(11.dp))
-                        .clickable(onClick = onOpenScanReceipt)
-                        .padding(horizontal = 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.QrCodeScanner,
-                            contentDescription = "Ler Cupom Fiscal",
-                            tint = c.financeGreen,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = "Nota",
-                            color = c.financeGreen,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 11.sp,
-                            maxLines = 1
-                        )
-                    }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .height(38.dp)
-                        .clip(RoundedCornerShape(11.dp))
-                        .background(c.accentSoft)
-                        .border(1.dp, c.accent.copy(alpha = 0.55f), RoundedCornerShape(11.dp))
-                        .clickable(onClick = onOpenComparator)
-                        .padding(horizontal = 9.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Scale,
-                            contentDescription = null,
-                            tint = c.accent,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = "Kg/L",
-                            color = c.accent,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 11.sp,
-                            maxLines = 1
-                        )
-                    }
-                }
-
-                // Tela acesa no mercado (ícone distinto do botão de tema)
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(11.dp))
-                        .background(if (state.keepScreenOn) c.accentSoft else c.bgElevated)
-                        .border(1.dp, if (state.keepScreenOn) c.accent else c.border, RoundedCornerShape(11.dp))
-                        .clickable(onClick = onToggleKeepScreenOn),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Lightbulb,
-                        contentDescription = "Manter tela acesa no mercado",
-                        tint = if (state.keepScreenOn) c.accent else c.textMuted,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-
-                // Tema Claro Warm Sand / Escuro Obsidian Amber
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(11.dp))
-                        .background(c.bgElevated)
-                        .border(1.dp, c.border, RoundedCornerShape(11.dp))
-                        .clickable(onClick = onToggleTheme),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = if (state.isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                        contentDescription = "Alternar tema",
-                        tint = c.textMuted,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-        }
-
-        // Alternador Super-App Dual [ Finanças | Compras ] + Ações rápidas de sync (todos alinhados em 42.dp)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+            // Linha 2 unificada: mesmo AppModeSwitcher largura total do módulo Finanças
             AppModeSwitcher(
                 activeModule = AppModule.SHOPPING,
                 shoppingPendingCount = state.summary.pendingCount,
-                trackBg = c.bgElevated,
+                trackBg = c.bgInput,
                 trackBorder = c.border,
                 financeAccent = c.financeGreen,
                 financeSoft = c.financeGreenSoft,
@@ -885,54 +955,51 @@ private fun ShoppingTopHeader(
                 textMuted = c.textMuted,
                 onSelectFinance = onSwitchToFinance,
                 onSelectShopping = {},
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.fillMaxWidth(),
+                financeAccentSecondary = if (c.isDark) Color(0xFF22D3EE) else Color(0xFF0891B2),
+                shoppingAccentSecondary = c.accentSecondary,
+                financeOnAccent = c.onSuccess
             )
+        }
+        HorizontalDivider(color = c.border.copy(alpha = 0.55f), thickness = 1.dp)
+    }
+}
 
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(if (state.onlinePartnerNames.isNotEmpty()) c.partnerCyan.copy(alpha = 0.14f) else c.bgElevated)
-                    .border(
-                        width = 1.dp,
-                        color = if (state.onlinePartnerNames.isNotEmpty()) c.partnerCyan.copy(alpha = 0.55f) else c.border,
-                        shape = RoundedCornerShape(12.dp)
-                    )
-                    .clickable(onClick = onOpenShare),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Group,
-                    contentDescription = "Casal Sincronizado",
-                    tint = if (state.onlinePartnerNames.isNotEmpty()) c.partnerCyan else c.textMuted,
-                    modifier = Modifier.size(19.dp)
-                )
-            }
-
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(c.bgElevated)
-                    .border(1.dp, c.border, RoundedCornerShape(12.dp))
-                    .clickable(onClick = onRefresh),
-                contentAlignment = Alignment.Center
-            ) {
-                if (state.isLoading) {
-                    CircularProgressIndicator(
-                        color = c.accent,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(18.dp)
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = "Atualizar",
-                        tint = c.textMuted,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
-            }
+@Composable
+private fun HeaderUtilityChip(
+    icon: ImageVector,
+    label: String,
+    active: Boolean,
+    activeTint: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val c = ShopTheme.colors
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (active) activeTint.copy(alpha = 0.14f) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (active) activeTint else c.textMuted,
+                modifier = Modifier.size(15.dp)
+            )
+            Text(
+                text = label,
+                color = if (active) activeTint else c.textMuted,
+                fontSize = 11.sp,
+                fontWeight = if (active) FontWeight.ExtraBold else FontWeight.Bold,
+                maxLines = 1
+            )
         }
     }
 }
@@ -967,6 +1034,7 @@ private fun ShoppingPhoneOneHandLayout(
     onCreateReplenishmentList: (List<br.com.fsltda.financeiro.shopping.model.ReplenishmentSuggestion>) -> Unit,
     onMarkReceiptsSqlConfigured: () -> Unit
 ) {
+    val c = ShopTheme.colors
     Column(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
@@ -1020,22 +1088,31 @@ private fun ShoppingPhoneOneHandLayout(
             }
         }
 
-        // Zona 1-mão fixa na base: barra rápida (na aba Carrinho) + Dock 3 abas
-        if (state.activeTab == ShoppingTab.CART) {
-            QuickAddItemBar(
-                value = quickInput,
-                onValueChange = onQuickInputChange,
-                onSubmit = onSubmitQuickInput,
-                onVoiceClick = onVoiceClick
-            )
+        // Deck fosco unificado na base (1-mão): barra rápida 1B + Dock 3 abas
+        Surface(
+            color = if (c.isDark) Color(0xFF0B1120).copy(alpha = 0.92f) else Color.White.copy(alpha = 0.94f),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                HorizontalDivider(color = c.border.copy(alpha = 0.6f), thickness = 1.dp)
+                if (state.activeTab == ShoppingTab.CART) {
+                    QuickAddItemBar(
+                        value = quickInput,
+                        onValueChange = onQuickInputChange,
+                        onSubmit = onSubmitQuickInput,
+                        onVoiceClick = onVoiceClick,
+                        embeddedInDeck = true
+                    )
+                }
+                ShoppingBottomDock(
+                    activeTab = state.activeTab,
+                    listsCount = state.lists.size,
+                    pendingCount = state.summary.pendingCount,
+                    onSelectTab = onSelectTab,
+                    embeddedInDeck = true
+                )
+            }
         }
-
-        ShoppingBottomDock(
-            activeTab = state.activeTab,
-            listsCount = state.lists.size,
-            pendingCount = state.summary.pendingCount,
-            onSelectTab = onSelectTab
-        )
     }
 }
 
@@ -1090,7 +1167,8 @@ private fun ShoppingTabletMasterDetailLayout(
                 summary = state.summary,
                 onlinePartnerNames = state.onlinePartnerNames,
                 onListHeaderClick = {},
-                onOpenShare = onOpenShare
+                onOpenShare = onOpenShare,
+                onOpenFinishTrip = onOpenFinishTrip
             )
 
             if (receiptState.needsReceiptsSqlSetup) {
@@ -1350,43 +1428,18 @@ private fun ShoppingCartPhoneTabContent(
                 summary = state.summary,
                 onlinePartnerNames = state.onlinePartnerNames,
                 onListHeaderClick = onSwitchToLists,
-                onOpenShare = onOpenShare
+                onOpenShare = onOpenShare,
+                onOpenFinishTrip = onOpenFinishTrip
             )
         }
 
         item(key = "filters_row") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterChipsRow(
-                    activeFilter = state.filter,
-                    summary = state.summary,
-                    onSetFilter = onSetFilter,
-                    modifier = Modifier.weight(1f)
-                )
-                if (state.summary.checkedCount > 0 && state.activeList?.status == "active") {
-                    Box(
-                        modifier = Modifier
-                            .height(34.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(c.financeGreenSoft)
-                            .border(1.dp, c.financeGreen.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
-                            .clickable(onClick = onOpenFinishTrip)
-                            .padding(horizontal = 12.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "Encerrar ✓",
-                            color = c.financeGreen,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 11.5.sp,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
+            FilterChipsRow(
+                activeFilter = state.filter,
+                summary = state.summary,
+                onSetFilter = onSetFilter,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
 
         if (groupedCorridors.isEmpty()) {
@@ -1427,30 +1480,47 @@ private fun CartHudSummaryCard(
     summary: ShoppingSummary,
     onlinePartnerNames: List<String>,
     onListHeaderClick: () -> Unit,
-    onOpenShare: () -> Unit
+    onOpenShare: () -> Unit,
+    onOpenFinishTrip: (() -> Unit)? = null
 ) {
     val c = ShopTheme.colors
     val cardBorderBrush = if (c.isDark) {
-        Brush.verticalGradient(
+        Brush.linearGradient(
             colors = listOf(
-                c.accent.copy(alpha = 0.48f),
-                c.border,
-                c.border.copy(alpha = 0.45f)
+                c.accent.copy(alpha = 0.36f),
+                c.accentSecondary.copy(alpha = 0.28f),
+                c.border.copy(alpha = 0.55f)
             )
         )
     } else {
-        Brush.verticalGradient(colors = listOf(c.accent.copy(alpha = 0.40f), c.border))
+        Brush.linearGradient(colors = listOf(Color(0xFFBFDBFE), Color(0xFFC7D2FE)))
     }
+    val heroBrush = Brush.linearGradient(
+        colors = if (c.isDark) {
+            listOf(
+                Color(0xFF1E3A8A).copy(alpha = 0.52f),
+                Color(0xFF312E81).copy(alpha = 0.42f)
+            )
+        } else {
+            listOf(
+                Color(0xFFDBEAFE),
+                Color(0xFFEEF2FF)
+            )
+        }
+    )
 
     Surface(
-        color = if (c.isDark) c.bgCard.copy(alpha = 0.94f) else c.bgCard,
+        color = Color.Transparent,
         border = BorderStroke(1.dp, cardBorderBrush),
         shape = RoundedCornerShape(22.dp),
-        shadowElevation = if (c.isDark) 6.dp else 2.dp,
+        shadowElevation = if (c.isDark) 8.dp else 3.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(heroBrush)
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
@@ -1517,7 +1587,7 @@ private fun CartHudSummaryCard(
                             .height(30.dp)
                             .clip(RoundedCornerShape(999.dp))
                             .background(c.accentSoft)
-                            .border(1.dp, c.accent.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
+                            .border(1.dp, c.accent.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
                             .clickable(onClick = onOpenShare)
                             .padding(horizontal = 10.dp),
                         contentAlignment = Alignment.Center
@@ -1559,63 +1629,79 @@ private fun CartHudSummaryCard(
                     )
                     Text(
                         text = FinanceEngine.formatCurrency(summary.cartTotal),
-                        color = c.accent,
+                        color = c.textMain,
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 24.sp,
+                        fontSize = 26.sp,
+                        style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                Column(horizontalAlignment = Alignment.End) {
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (summary.checkedCount > 0 && activeList?.status == "active" && onOpenFinishTrip != null) {
+                        Box(
+                            modifier = Modifier
+                                .height(30.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(c.financeGreenSoft)
+                                .border(1.dp, c.financeGreen.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                                .clickable(onClick = onOpenFinishTrip)
+                                .padding(horizontal = 12.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Encerrar ✓",
+                                color = c.financeGreen,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 11.5.sp,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
                     if (summary.budgetLimit != null && summary.budgetRemaining != null) {
                         val remColor = when (summary.budgetStatus) {
                             ShoppingBudgetStatus.OVER -> c.danger
-                            ShoppingBudgetStatus.WARNING -> c.accent
+                            ShoppingBudgetStatus.WARNING -> Color(0xFFFBBF24)
                             else -> c.success
                         }
                         Text(
-                            text = if (summary.budgetRemaining >= 0) "Sobra da meta" else "Acima da meta",
-                            color = c.textMuted,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1
-                        )
-                        Text(
-                            text = FinanceEngine.formatCurrency(kotlin.math.abs(summary.budgetRemaining)),
+                            text = if (summary.budgetRemaining >= 0) "Sobra: ${FinanceEngine.formatCurrency(summary.budgetRemaining)}" else "Acima: ${FinanceEngine.formatCurrency(kotlin.math.abs(summary.budgetRemaining))}",
                             color = remColor,
                             fontWeight = FontWeight.ExtraBold,
-                            fontSize = 15.sp,
+                            fontSize = 11.5.sp,
+                            style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     } else {
                         Text(
-                            text = "Faltam ${summary.pendingCount} itens",
+                            text = if (summary.remainingEstimatedTotal > 0) {
+                                "Faltam ${summary.pendingCount} • Proj. ${FinanceEngine.formatCurrency(summary.projectedTotal)}"
+                            } else {
+                                "Faltam ${summary.pendingCount} itens"
+                            },
                             color = c.textMuted,
-                            fontSize = 11.5.sp,
-                            maxLines = 1
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 11.sp,
+                            style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        if (summary.remainingEstimatedTotal > 0) {
-                            Text(
-                                text = "Projeção: ${FinanceEngine.formatCurrency(summary.projectedTotal)}",
-                                color = c.textMain,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
                     }
                 }
             }
 
             if (summary.budgetLimit != null) {
                 val progress = (summary.budgetUsagePercent / 100f).coerceIn(0f, 1f)
-                val barColor = when (summary.budgetStatus) {
-                    ShoppingBudgetStatus.OVER -> c.danger
-                    ShoppingBudgetStatus.WARNING -> c.accent
-                    else -> c.success
+                val barBrush = when (summary.budgetStatus) {
+                    ShoppingBudgetStatus.OVER -> Brush.horizontalGradient(listOf(c.danger, c.danger))
+                    ShoppingBudgetStatus.WARNING -> Brush.horizontalGradient(listOf(Color(0xFFFBBF24), Color(0xFFF59E0B)))
+                    else -> Brush.horizontalGradient(listOf(c.accent, c.accentSecondary))
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Box(
@@ -1623,14 +1709,14 @@ private fun CartHudSummaryCard(
                             .fillMaxWidth()
                             .height(6.dp)
                             .clip(RoundedCornerShape(999.dp))
-                            .background(c.bgElevated)
+                            .background(c.bgInput)
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth(progress)
                                 .fillMaxHeight()
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(barColor)
+                                .background(barBrush)
                         )
                     }
                     Row(
@@ -1641,6 +1727,7 @@ private fun CartHudSummaryCard(
                             text = "${summary.budgetUsagePercent}% da meta (${FinanceEngine.formatCurrency(summary.budgetLimit)})",
                             color = c.textMuted,
                             fontSize = 10.5.sp,
+                            style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1648,6 +1735,7 @@ private fun CartHudSummaryCard(
                             text = "Faltam ${summary.pendingCount}",
                             color = c.textMuted,
                             fontSize = 10.5.sp,
+                            style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                             maxLines = 1
                         )
                     }
@@ -1735,14 +1823,23 @@ private fun ShoppingItemCard(
     val isClaimedByMe = isClaimedBySomeone && item.claimingBy == currentUserId
     val claimTint = if (isClaimedByMe) c.partnerCyan else c.partnerCoral
 
+    val stripeColor = when {
+        item.checked -> c.success
+        isClaimedBySomeone -> claimTint
+        else -> c.accent
+    }
     val cardBorder = when {
         item.checked -> c.success.copy(alpha = 0.28f)
-        isClaimedBySomeone -> claimTint.copy(alpha = 0.6f)
+        isClaimedBySomeone -> claimTint.copy(alpha = 0.55f)
         else -> c.border
     }
 
     Surface(
-        color = if (item.checked) c.bgCard.copy(alpha = 0.72f) else c.bgCard,
+        color = if (item.checked) {
+            c.bgCard.copy(alpha = if (c.isDark) 0.62f else 0.78f)
+        } else {
+            c.bgCard.copy(alpha = if (c.isDark) 0.86f else 0.94f)
+        },
         border = BorderStroke(1.dp, cardBorder),
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier
@@ -1757,196 +1854,222 @@ private fun ShoppingItemCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                .height(IntrinsicSize.Min)
         ) {
-            // Alvo de toque amplo (40dp) envolvendo o círculo visual (28dp)
             Box(
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onToggleCheck),
-                contentAlignment = Alignment.Center
+                    .width(3.5.dp)
+                    .fillMaxHeight()
+                    .background(stripeColor)
+            )
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                // Alvo de toque amplo (40dp) envolvendo o círculo visual (28dp)
                 Box(
                     modifier = Modifier
-                        .size(28.dp)
+                        .size(40.dp)
                         .clip(CircleShape)
-                        .background(if (item.checked) c.success else c.bgElevated)
-                        .border(
-                            width = 1.5.dp,
-                            color = if (item.checked) c.success else c.border,
-                            shape = CircleShape
-                        ),
+                        .clickable(onClick = onToggleCheck),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (item.checked) {
-                        Icon(
-                            imageVector = Icons.Rounded.Check,
-                            contentDescription = "Desmarcar item",
-                            tint = c.onSuccess,
-                            modifier = Modifier.size(17.dp)
-                        )
-                    }
-                }
-            }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = item.name,
-                    color = if (item.checked) c.textMuted else c.textMain,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp,
-                    textDecoration = if (item.checked) TextDecoration.LineThrough else TextDecoration.None,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Surface(
-                        color = c.bgElevated,
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Text(
-                            text = ShoppingEngine.formatQuantity(item.quantity, item.unit),
-                            color = c.textMain,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                        )
-                    }
-
-                    if (normTag != null) {
-                        Surface(
-                            color = c.financeGreenSoft,
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Text(
-                                text = normTag.formattedTag,
-                                color = c.financeGreen,
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-
-                    if (priceHint != null) {
-                        val hintBg = when {
-                            priceHint.isHigherThanHistory -> c.dangerSoft
-                            priceHint.isLowerThanHistory -> c.successSoft
-                            else -> c.bgElevated
-                        }
-                        val hintFg = when {
-                            priceHint.isHigherThanHistory -> c.danger
-                            priceHint.isLowerThanHistory -> c.success
-                            else -> c.textMuted
-                        }
-                        Surface(
-                            color = hintBg,
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Text(
-                                text = priceHint.text,
-                                color = hintFg,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-
-                    if (item.checked && !item.checkedByName.isNullOrBlank()) {
-                        Text(
-                            text = "✓ ${item.checkedByName}",
-                            color = c.success,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    } else if (isClaimedBySomeone && !isClaimedByMe) {
-                        Text(
-                            text = "🔒 ${item.claimingByName ?: "Parceiro"} pegando",
-                            color = claimTint,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-
-                if (!item.notes.isNullOrBlank()) {
-                    Text(
-                        text = item.notes,
-                        color = c.textMuted,
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            Column(
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (subtotal > 0.0) c.bgElevated else c.accentSoft)
-                        .border(
-                            width = 1.dp,
-                            color = if (subtotal > 0.0) c.border else c.accent.copy(alpha = 0.55f),
-                            shape = RoundedCornerShape(10.dp)
-                        )
-                        .clickable(onClick = onOpenPrice)
-                        .padding(horizontal = 9.dp, vertical = 5.dp)
-                ) {
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(
-                            text = if (subtotal > 0.0) FinanceEngine.formatCurrency(subtotal) else "+ Preço",
-                            color = if (subtotal > 0.0) c.textMain else c.accent,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 12.5.sp,
-                            maxLines = 1
-                        )
-                        val effQty = ShoppingEngine.effectiveBillingQuantity(item.quantity, item.unit)
-                        if (subtotal > 0.0 && PriceMode.fromStorage(item.priceMode) == PriceMode.PER_UNIT && abs(effQty - 1.0) > 0.001) {
-                            Text(
-                                text = "${FinanceEngine.formatCurrency(item.unitPrice)}/${ShoppingEngine.pricingUnitLabel(item.unit)}",
-                                color = c.textMuted,
-                                fontSize = 9.5.sp,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
-
-                if (!item.checked) {
                     Box(
                         modifier = Modifier
-                            .height(24.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (isClaimedBySomeone) claimTint.copy(alpha = 0.16f) else c.bgElevated)
-                            .border(1.dp, if (isClaimedBySomeone) claimTint else c.border, RoundedCornerShape(8.dp))
-                            .clickable(onClick = onToggleClaim)
-                            .padding(horizontal = 8.dp),
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(if (item.checked) c.success else c.bgElevated)
+                            .border(
+                                width = 1.5.dp,
+                                color = if (item.checked) c.success else c.border,
+                                shape = CircleShape
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
+                        if (item.checked) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = "Desmarcar item",
+                                tint = c.onSuccess,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = item.name,
+                        color = if (item.checked) c.textMuted else c.textMain,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        textDecoration = if (item.checked) TextDecoration.LineThrough else TextDecoration.None,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Surface(
+                            color = c.bgElevated,
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text(
+                                text = ShoppingEngine.formatQuantity(item.quantity, item.unit),
+                                color = c.textMain,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+
+                        if (normTag != null) {
+                            Surface(
+                                color = c.financeGreenSoft,
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text(
+                                    text = normTag.formattedTag,
+                                    color = c.financeGreen,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+
+                        if (priceHint != null) {
+                            val hintBg = when {
+                                priceHint.isHigherThanHistory -> c.dangerSoft
+                                priceHint.isLowerThanHistory -> c.successSoft
+                                else -> c.bgElevated
+                            }
+                            val hintFg = when {
+                                priceHint.isHigherThanHistory -> c.danger
+                                priceHint.isLowerThanHistory -> c.success
+                                else -> c.textMuted
+                            }
+                            Surface(
+                                color = hintBg,
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text(
+                                    text = priceHint.text,
+                                    color = hintFg,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+
+                        if (item.checked && !item.checkedByName.isNullOrBlank()) {
+                            Text(
+                                text = "✓ ${item.checkedByName}",
+                                color = c.success,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+
+                    if (!item.notes.isNullOrBlank()) {
                         Text(
-                            text = if (isClaimedByMe) "Pegando ✓" else if (isClaimedBySomeone) "🔒 ${item.claimingByName?.substringBefore(" ") ?: "Em uso"}" else "🔒 Pegando",
-                            color = if (isClaimedBySomeone) claimTint else c.textMuted,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
+                            text = item.notes,
+                            color = c.textMuted,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
+                    }
+                }
+
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (subtotal > 0.0) c.bgElevated else c.accentSoft)
+                            .border(
+                                width = 1.dp,
+                                color = if (subtotal > 0.0) c.border else c.accent.copy(alpha = 0.55f),
+                                shape = RoundedCornerShape(10.dp)
+                            )
+                            .clickable(onClick = onOpenPrice)
+                            .padding(horizontal = 9.dp, vertical = 5.dp)
+                    ) {
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = if (subtotal > 0.0) FinanceEngine.formatCurrency(subtotal) else "+ Preço",
+                                color = if (subtotal > 0.0) c.textMain else c.accent,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 12.5.sp,
+                                style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+                                maxLines = 1
+                            )
+                            val effQty = ShoppingEngine.effectiveBillingQuantity(item.quantity, item.unit)
+                            if (subtotal > 0.0 && PriceMode.fromStorage(item.priceMode) == PriceMode.PER_UNIT && abs(effQty - 1.0) > 0.001) {
+                                Text(
+                                    text = "${FinanceEngine.formatCurrency(item.unitPrice)}/${ShoppingEngine.pricingUnitLabel(item.unit)}",
+                                    color = c.textMuted,
+                                    fontSize = 9.5.sp,
+                                    style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+
+                    if (!item.checked) {
+                        if (isClaimedBySomeone) {
+                            Box(
+                                modifier = Modifier
+                                    .height(24.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(claimTint.copy(alpha = 0.16f))
+                                    .border(1.dp, claimTint.copy(alpha = 0.65f), RoundedCornerShape(999.dp))
+                                    .clickable(onClick = onToggleClaim)
+                                    .padding(horizontal = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (isClaimedByMe) "● Você" else "● ${item.claimingByName?.substringBefore(" ") ?: "Parceiro"}",
+                                    color = claimTint,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1
+                                )
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(c.bgElevated)
+                                    .border(1.dp, c.border, CircleShape)
+                                    .clickable(onClick = onToggleClaim),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PersonOutline,
+                                    contentDescription = "Marcar que estou pegando",
+                                    tint = c.textMuted,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -2039,24 +2162,20 @@ private fun QuickAddItemBar(
     value: String,
     onValueChange: (String) -> Unit,
     onSubmit: () -> Unit,
-    onVoiceClick: () -> Unit
+    onVoiceClick: () -> Unit,
+    embeddedInDeck: Boolean = false
 ) {
     val c = ShopTheme.colors
     val hasText = value.isNotBlank()
 
-    Surface(
-        color = if (c.isDark) c.bgCard.copy(alpha = 0.96f) else c.bgCard,
-        border = BorderStroke(1.dp, c.border),
-        shape = RoundedCornerShape(20.dp),
-        shadowElevation = if (c.isDark) 6.dp else 2.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 4.dp)
-    ) {
+    val barContent: @Composable () -> Unit = {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 7.dp),
+                .padding(
+                    horizontal = if (embeddedInDeck) 12.dp else 10.dp,
+                    vertical = if (embeddedInDeck) 6.dp else 7.dp
+                ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -2075,7 +2194,7 @@ private fun QuickAddItemBar(
                 maxLines = 3,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { onSubmit() }),
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(18.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = c.bgInput,
                     unfocusedContainerColor = c.bgInput,
@@ -2090,8 +2209,15 @@ private fun QuickAddItemBar(
                 modifier = Modifier
                     .size(44.dp)
                     .clip(CircleShape)
-                    .background(if (hasText) c.accent else c.bgElevated)
-                    .border(1.dp, if (hasText) c.accent else c.border, CircleShape)
+                    .then(
+                        if (hasText) {
+                            Modifier.background(Brush.linearGradient(listOf(c.accent, c.accentSecondary)))
+                        } else {
+                            Modifier
+                                .background(c.bgElevated)
+                                .border(1.dp, c.border, CircleShape)
+                        }
+                    )
                     .clickable(onClick = { if (hasText) onSubmit() else onVoiceClick() }),
                 contentAlignment = Alignment.Center
             ) {
@@ -2122,6 +2248,22 @@ private fun QuickAddItemBar(
             }
         }
     }
+
+    if (embeddedInDeck) {
+        barContent()
+    } else {
+        Surface(
+            color = if (c.isDark) c.bgCard.copy(alpha = 0.86f) else c.bgCard.copy(alpha = 0.94f),
+            border = BorderStroke(1.dp, c.border),
+            shape = RoundedCornerShape(20.dp),
+            shadowElevation = if (c.isDark) 6.dp else 2.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 4.dp)
+        ) {
+            barContent()
+        }
+    }
 }
 
 @Composable
@@ -2129,59 +2271,70 @@ private fun ShoppingBottomDock(
     activeTab: ShoppingTab,
     listsCount: Int,
     pendingCount: Int,
-    onSelectTab: (ShoppingTab) -> Unit
+    onSelectTab: (ShoppingTab) -> Unit,
+    embeddedInDeck: Boolean = false
 ) {
     val c = ShopTheme.colors
-    val dockBorder = Brush.verticalGradient(
-        colors = listOf(
-            c.accent.copy(alpha = if (c.isDark) 0.34f else 0.24f),
-            c.border
-        )
-    )
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Surface(
-            color = if (c.isDark) c.bgElevated.copy(alpha = 0.95f) else c.bgCard.copy(alpha = 0.98f),
-            border = BorderStroke(1.dp, dockBorder),
-            shape = RoundedCornerShape(28.dp),
-            shadowElevation = if (c.isDark) 14.dp else 6.dp,
+    val rowContent: @Composable () -> Unit = {
+        Row(
             modifier = Modifier
-                .widthIn(max = 500.dp)
                 .fillMaxWidth()
+                .padding(
+                    horizontal = if (embeddedInDeck) 10.dp else 6.dp,
+                    vertical = if (embeddedInDeck) 5.dp else 6.dp
+                ),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
+            DockTabButton(
+                label = if (listsCount > 0) "Listas ($listsCount)" else "Listas",
+                icon = Icons.AutoMirrored.Rounded.FormatListBulleted,
+                selected = activeTab == ShoppingTab.LISTS,
+                onClick = { onSelectTab(ShoppingTab.LISTS) },
+                modifier = Modifier.weight(1f)
+            )
+            DockTabButton(
+                label = if (pendingCount > 0) "Carrinho ($pendingCount)" else "Carrinho",
+                icon = Icons.Rounded.ShoppingCart,
+                selected = activeTab == ShoppingTab.CART,
+                onClick = { onSelectTab(ShoppingTab.CART) },
+                modifier = Modifier.weight(1f)
+            )
+            DockTabButton(
+                label = "Resumo",
+                icon = Icons.Rounded.PieChart,
+                selected = activeTab == ShoppingTab.SUMMARY,
+                onClick = { onSelectTab(ShoppingTab.SUMMARY) },
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+
+    if (embeddedInDeck) {
+        rowContent()
+    } else {
+        val dockBorder = Brush.verticalGradient(
+            colors = listOf(
+                c.accent.copy(alpha = if (c.isDark) 0.34f else 0.24f),
+                c.border
+            )
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                color = if (c.isDark) Color(0xFF0B1120).copy(alpha = 0.90f) else Color.White.copy(alpha = 0.94f),
+                border = BorderStroke(1.dp, dockBorder),
+                shape = RoundedCornerShape(28.dp),
+                shadowElevation = if (c.isDark) 14.dp else 6.dp,
                 modifier = Modifier
+                    .widthIn(max = 500.dp)
                     .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
             ) {
-                DockTabButton(
-                    label = if (listsCount > 0) "Listas ($listsCount)" else "Listas",
-                    icon = Icons.AutoMirrored.Rounded.FormatListBulleted,
-                    selected = activeTab == ShoppingTab.LISTS,
-                    onClick = { onSelectTab(ShoppingTab.LISTS) },
-                    modifier = Modifier.weight(1f)
-                )
-                DockTabButton(
-                    label = if (pendingCount > 0) "Carrinho ($pendingCount)" else "Carrinho",
-                    icon = Icons.Rounded.ShoppingCart,
-                    selected = activeTab == ShoppingTab.CART,
-                    onClick = { onSelectTab(ShoppingTab.CART) },
-                    modifier = Modifier.weight(1f)
-                )
-                DockTabButton(
-                    label = "Resumo",
-                    icon = Icons.Rounded.PieChart,
-                    selected = activeTab == ShoppingTab.SUMMARY,
-                    onClick = { onSelectTab(ShoppingTab.SUMMARY) },
-                    modifier = Modifier.weight(1f)
-                )
+                rowContent()
             }
         }
     }
@@ -2449,23 +2602,6 @@ private fun ShoppingSummaryTabContent(
         contentPadding = PaddingValues(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item(key = "isolated_notice") {
-            Surface(
-                color = c.financeGreenSoft,
-                border = BorderStroke(1.dp, c.financeGreen.copy(alpha = 0.4f)),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = "Contabilidade interna do supermercado — independente das contas do Gestor Financeiro.",
-                    color = c.financeGreen,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(12.dp)
-                )
-            }
-        }
-
         if (receiptState.needsReceiptsSqlSetup) {
             item(key = "receipts_sql_setup") {
                 ReceiptsSqlSetupMiniCard(
@@ -2579,6 +2715,18 @@ private fun ShoppingSummaryTabContent(
             item(key = "category_breakdown") {
                 CategoryBreakdownCard(summary = summary)
             }
+        }
+
+        item(key = "isolated_notice") {
+            Text(
+                text = "Contabilidade interna do supermercado — independente das contas do Gestor Financeiro.",
+                color = c.textMuted,
+                fontSize = 11.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            )
         }
     }
 }

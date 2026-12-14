@@ -1,6 +1,6 @@
 {
-  "versionCode": 17,
-  "versionName": "2.6.1",
+  "versionCode": 18,
+  "versionName": "2.7.0",
   "apkUrl": "https://github.com/thilipgg/gerenciador-financeiro-android/raw/main/apk/FS-LTDA-Gestor-Financeiro.apk",
-  "notes": "• Barra rápida do F.S. Compras redesenhada no padrão 1B (estilo Instagram/WhatsApp): único botão dinâmico que alterna entre microfone e aviãozinho de envio\n• Confirmação visual 2A ao arrastar para Pagar ou Excluir no Finanças: rótulos e vibração no arraste, selo rápido ✓ PAGO / ↺ PENDENTE no card e pílula imediata com botão Desfazer\n• Melhorias aplicadas também na versão Web / iPhone PWA"
+  "notes": "• Novo visual unificado Aurora Glass (Harmonia 1) no F.S. Finanças e F.S. Compras: vidros translúcidos, fundo #060913 / #EDF3FF, listra lateral de status nos cards e números tabulares\n• F.S. Compras com identidade Azul Gemini → Índigo, parceiro B em Violeta, cabeçalho limpo com gaveta ⋯ retrátil, Encerrar ✓ integrado no HUD e deck inferior fosco\n• F.S. Finanças com identidade Esmeralda → Ciano e nova versão Web / iPhone PWA (cache v11)"
 }

@@ -49,54 +49,42 @@ fun ObsidianTechBackdrop(modifier: Modifier = Modifier) {
     Canvas(modifier = modifier.fillMaxSize()) {
         drawRect(color = c.bgApp)
         if (c.isDark) {
-            val topGlowHeight = size.height * 0.38f
+            val topGlowHeight = size.height * 0.44f
             drawRect(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        c.primary.copy(alpha = 0.20f),
+                        c.primary.copy(alpha = 0.18f),
                         c.info.copy(alpha = 0.08f),
                         Color.Transparent
                     ),
-                    center = Offset(size.width * 0.5f, 0f),
-                    radius = size.width * 0.92f
+                    center = Offset(size.width * 0.80f, 0f),
+                    radius = size.width * 0.85f
                 ),
                 size = Size(size.width, topGlowHeight)
             )
-            // Malha tech discreta no cabeçalho
-            val step = 22.dp.toPx()
-            val meshH = (size.height * 0.24f).coerceAtMost(210.dp.toPx())
-            var y = step
-            while (y < meshH) {
-                val alpha = ((1f - y / meshH) * 0.085f).coerceAtLeast(0f)
-                drawLine(
-                    color = c.primary.copy(alpha = alpha),
-                    start = Offset(0f, y),
-                    end = Offset(size.width, y),
-                    strokeWidth = 0.8.dp.toPx()
-                )
-                y += step
-            }
-            var x = step
-            while (x < size.width) {
-                drawLine(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(c.primary.copy(alpha = 0.07f), Color.Transparent),
-                        startY = 0f,
-                        endY = meshH
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        c.info.copy(alpha = 0.14f),
+                        Color.Transparent
                     ),
-                    start = Offset(x, 0f),
-                    end = Offset(x, meshH),
-                    strokeWidth = 0.8.dp.toPx()
-                )
-                x += step
-            }
+                    center = Offset(size.width * 0.12f, size.height * 0.08f),
+                    radius = size.width * 0.72f
+                ),
+                size = Size(size.width, topGlowHeight)
+            )
         } else {
             drawRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(c.primary.copy(alpha = 0.09f), Color.Transparent),
-                    startY = 0f,
-                    endY = size.height * 0.28f
-                )
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        c.primary.copy(alpha = 0.15f),
+                        c.info.copy(alpha = 0.05f),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width * 0.80f, 0f),
+                    radius = size.width * 0.90f
+                ),
+                size = Size(size.width, size.height * 0.36f)
             )
         }
     }
@@ -184,29 +172,71 @@ fun GlassCard(
     modifier: Modifier = Modifier,
     padding: Dp = 16.dp,
     highlightAccent: Boolean = false,
+    auroraHero: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val c = FsTheme.colors
-    val borderBrush = if (c.isDark) {
-        Brush.verticalGradient(
+    val borderBrush = when {
+        auroraHero && c.isDark -> Brush.linearGradient(
+            colors = listOf(
+                c.primary.copy(alpha = 0.42f),
+                c.info.copy(alpha = 0.28f),
+                c.border.copy(alpha = 0.55f)
+            )
+        )
+        auroraHero -> Brush.linearGradient(
+            colors = listOf(
+                Color(0xFFA7F3D0),
+                Color(0xFFA5F3FC)
+            )
+        )
+        c.isDark -> Brush.verticalGradient(
             colors = listOf(
                 if (highlightAccent) c.primary.copy(alpha = 0.42f) else c.primary.copy(alpha = 0.16f),
                 c.border,
-                c.border.copy(alpha = 0.45f)
+                c.border.copy(alpha = 0.55f)
             )
         )
-    } else {
-        Brush.verticalGradient(colors = listOf(c.border, c.border))
+        else -> Brush.verticalGradient(colors = listOf(c.border, c.border))
     }
+    val heroBrush = if (auroraHero) {
+        Brush.linearGradient(
+            colors = if (c.isDark) {
+                listOf(
+                    Color(0xFF064E3B).copy(alpha = 0.56f),
+                    Color(0xFF0E7490).copy(alpha = 0.42f)
+                )
+            } else {
+                listOf(
+                    Color(0xFFD1FAE5),
+                    Color(0xFFCFFAFE)
+                )
+            }
+        )
+    } else null
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(22.dp),
-        color = if (c.isDark) c.bgCard.copy(alpha = 0.94f) else c.bgCard,
+        color = when {
+            auroraHero -> Color.Transparent
+            c.isDark -> c.bgCard.copy(alpha = 0.86f)
+            else -> c.bgCard.copy(alpha = 0.94f)
+        },
         border = BorderStroke(1.dp, borderBrush),
-        shadowElevation = if (c.isDark) 6.dp else 2.dp
+        shadowElevation = if (c.isDark) 8.dp else 3.dp
     ) {
         Column(
-            modifier = Modifier.padding(padding),
+            modifier = Modifier
+                .then(
+                    if (heroBrush != null) {
+                        Modifier
+                            .fillMaxWidth()
+                            .background(heroBrush)
+                    } else {
+                        Modifier
+                    }
+                )
+                .padding(padding),
             content = content
         )
     }
@@ -229,21 +259,17 @@ fun AppTopHeader(
     shoppingPendingCount: Int = 0
 ) {
     val c = FsTheme.colors
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        c.bgApp.copy(alpha = 0.92f),
-                        c.bgApp.copy(alpha = 0.65f),
-                        Color.Transparent
-                    )
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    if (c.isDark) Color(0xFF0B1120).copy(alpha = 0.88f)
+                    else Color.White.copy(alpha = 0.90f)
                 )
-            )
-            .statusBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 10.dp)
-    ) {
+                .statusBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+        ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -279,11 +305,11 @@ fun AppTopHeader(
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = "F.S. LTDA",
+                            text = "F.S. Finanças",
                             color = c.textMain,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 15.sp,
-                            letterSpacing = 0.6.sp,
+                            letterSpacing = 0.4.sp,
                             maxLines = 1
                         )
                         if (isDemoMode) {
@@ -388,19 +414,24 @@ fun AppTopHeader(
             AppModeSwitcher(
                 activeModule = AppModule.FINANCE,
                 shoppingPendingCount = shoppingPendingCount,
-                trackBg = c.bgElevated,
+                trackBg = c.bgInput,
                 trackBorder = c.border,
                 financeAccent = c.primary,
                 financeSoft = c.primarySoft,
-                shoppingAccent = c.warning,
-                shoppingSoft = c.warningSoft,
-                shoppingOnAccent = if (c.isDark) Color(0xFF1A1103) else Color.White,
+                shoppingAccent = if (c.isDark) Color(0xFF60A5FA) else Color(0xFF2563EB),
+                shoppingSoft = if (c.isDark) Color(0xFF17274A) else Color(0xFFDBEAFE),
+                shoppingOnAccent = if (c.isDark) Color(0xFF051024) else Color.White,
                 textMuted = c.textMuted,
                 onSelectFinance = {},
                 onSelectShopping = onOpenShoppingClick,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                financeAccentSecondary = c.info,
+                financeOnAccent = c.onPrimary,
+                shoppingAccentSecondary = if (c.isDark) Color(0xFF818CF8) else Color(0xFF4F46E5)
             )
         }
+        }
+        HorizontalDivider(color = c.border.copy(alpha = 0.55f), thickness = 1.dp)
     }
 }
 
@@ -423,14 +454,17 @@ fun AppModeSwitcher(
     textMuted: Color,
     onSelectFinance: () -> Unit,
     onSelectShopping: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    financeAccentSecondary: Color = Color(0xFF22D3EE),
+    shoppingAccentSecondary: Color = Color(0xFF818CF8),
+    financeOnAccent: Color = Color(0xFF031F16)
 ) {
     Box(
         modifier = modifier
-            .height(42.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .height(40.dp)
+            .clip(RoundedCornerShape(999.dp))
             .background(trackBg)
-            .border(1.dp, trackBorder, RoundedCornerShape(14.dp))
+            .border(1.dp, trackBorder, RoundedCornerShape(999.dp))
             .padding(3.dp)
     ) {
         Row(
@@ -443,11 +477,14 @@ fun AppModeSwitcher(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(if (isFinance) financeSoft else Color.Transparent)
+                    .clip(RoundedCornerShape(999.dp))
                     .then(
                         if (isFinance) {
-                            Modifier.border(1.dp, financeAccent.copy(alpha = 0.55f), RoundedCornerShape(11.dp))
+                            Modifier.background(
+                                Brush.horizontalGradient(
+                                    colors = listOf(financeAccent, financeAccentSecondary)
+                                )
+                            )
                         } else {
                             Modifier
                         }
@@ -463,12 +500,12 @@ fun AppModeSwitcher(
                     Icon(
                         imageVector = Icons.Rounded.AccountBalanceWallet,
                         contentDescription = null,
-                        tint = if (isFinance) financeAccent else textMuted,
+                        tint = if (isFinance) financeOnAccent else textMuted,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
                         text = "Finanças",
-                        color = if (isFinance) financeAccent else textMuted,
+                        color = if (isFinance) financeOnAccent else textMuted,
                         fontWeight = if (isFinance) FontWeight.ExtraBold else FontWeight.SemiBold,
                         fontSize = 12.5.sp,
                         maxLines = 1,
@@ -482,11 +519,14 @@ fun AppModeSwitcher(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(if (isShopping) shoppingSoft else Color.Transparent)
+                    .clip(RoundedCornerShape(999.dp))
                     .then(
                         if (isShopping) {
-                            Modifier.border(1.dp, shoppingAccent.copy(alpha = 0.55f), RoundedCornerShape(11.dp))
+                            Modifier.background(
+                                Brush.horizontalGradient(
+                                    colors = listOf(shoppingAccent, shoppingAccentSecondary)
+                                )
+                            )
                         } else {
                             Modifier
                         }
@@ -502,12 +542,12 @@ fun AppModeSwitcher(
                     Icon(
                         imageVector = Icons.Rounded.ShoppingCart,
                         contentDescription = null,
-                        tint = if (isShopping) shoppingAccent else textMuted,
+                        tint = if (isShopping) shoppingOnAccent else textMuted,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
                         text = "Compras",
-                        color = if (isShopping) shoppingAccent else textMuted,
+                        color = if (isShopping) shoppingOnAccent else textMuted,
                         fontWeight = if (isShopping) FontWeight.ExtraBold else FontWeight.SemiBold,
                         fontSize = 12.5.sp,
                         maxLines = 1,
@@ -519,15 +559,18 @@ fun AppModeSwitcher(
                                 .height(18.dp)
                                 .defaultMinSize(minWidth = 18.dp)
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(shoppingAccent)
+                                .background(
+                                    if (isShopping) Color.Black.copy(alpha = 0.22f) else shoppingSoft
+                                )
                                 .padding(horizontal = 5.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = if (shoppingPendingCount > 99) "99+" else shoppingPendingCount.toString(),
-                                color = shoppingOnAccent,
+                                color = if (isShopping) shoppingOnAccent else shoppingAccent,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.ExtraBold,
+                                style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                                 lineHeight = 10.sp,
                                 maxLines = 1
                             )

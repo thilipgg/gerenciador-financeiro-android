@@ -434,217 +434,241 @@ private fun TransactionItemCard(
         targetValue = targetBorderColor,
         label = "tx_card_feedback_border"
     )
+    val stripeColor = when (feedbackStamp) {
+        "paid" -> c.success
+        "pending" -> c.warning
+        else -> when {
+            isIncome -> c.primary
+            isPaid -> c.success
+            isOverdue -> c.danger
+            else -> c.warning
+        }
+    }
 
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = c.bgCard,
+        color = if (c.isDark) c.bgCard.copy(alpha = 0.86f) else c.bgCard.copy(alpha = 0.94f),
         border = BorderStroke(
             width = if (feedbackStamp != null) 1.5.dp else 1.dp,
             color = cardBorderColor
         ),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(
+        Row(
             modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
                 .combinedClickable(onClick = onEdit, onLongClick = onLongPress)
-                .padding(horizontal = 12.dp, vertical = 10.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
+            Box(
+                modifier = Modifier
+                    .width(3.5.dp)
+                    .fillMaxHeight()
+                    .background(stripeColor)
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
             ) {
                 Row(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            color = if (isIncome) c.successSoft else c.primarySoft,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(text = FinanceEngine.categoryEmoji(tx.category), fontSize = 18.sp)
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = tx.description,
+                                color = c.textMain,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = buildString {
+                                    append(tx.category)
+                                    append(" • ")
+                                    append(FinanceEngine.formatDateBR(tx.date))
+                                    if (!tx.dueDate.isNullOrBlank() && tx.dueDate != tx.date) {
+                                        append(" (Venc. ${FinanceEngine.formatDateBR(tx.dueDate)})")
+                                    }
+                                },
+                                color = c.textMuted,
+                                fontSize = 11.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    if (feedbackStamp != null) {
+                        val stampPaid = feedbackStamp == "paid"
+                        Surface(
+                            color = if (stampPaid) c.successSoft else c.warningSoft,
+                            border = BorderStroke(1.dp, if (stampPaid) c.success else c.warning),
+                            shape = RoundedCornerShape(999.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (stampPaid) Icons.Rounded.CheckCircle else Icons.Rounded.Schedule,
+                                    contentDescription = null,
+                                    tint = if (stampPaid) c.success else c.warning,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = if (stampPaid) "PAGO" else "PENDENTE",
+                                    color = if (stampPaid) c.success else c.warning,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 11.sp
+                                )
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = if (hideValues) {
+                                FinanceEngine.MASKED_MONEY
+                            } else {
+                                "${if (isIncome) "+" else "-"}${FinanceEngine.formatCurrency(tx.amount)}"
+                            },
+                            color = if (isIncome) c.success else c.danger,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 15.sp,
+                            style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Surface(
-                        color = if (isIncome) c.successSoft else c.primarySoft,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.size(40.dp)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(text = FinanceEngine.categoryEmoji(tx.category), fontSize = 18.sp)
-                        }
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = tx.description,
-                            color = c.textMain,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = buildString {
-                                append(tx.category)
-                                append(" • ")
-                                append(FinanceEngine.formatDateBR(tx.date))
-                                if (!tx.dueDate.isNullOrBlank() && tx.dueDate != tx.date) {
-                                    append(" (Venc. ${FinanceEngine.formatDateBR(tx.dueDate)})")
-                                }
+                        Surface(
+                            onClick = onTogglePaid,
+                            color = when {
+                                isPaid -> c.successSoft
+                                isOverdue -> c.dangerSoft
+                                else -> c.warningSoft
                             },
-                            color = c.textMuted,
-                            fontSize = 11.sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                if (feedbackStamp != null) {
-                    val stampPaid = feedbackStamp == "paid"
-                    Surface(
-                        color = if (stampPaid) c.successSoft else c.warningSoft,
-                        border = BorderStroke(1.dp, if (stampPaid) c.success else c.warning),
-                        shape = RoundedCornerShape(999.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (stampPaid) Icons.Rounded.CheckCircle else Icons.Rounded.Schedule,
-                                contentDescription = null,
-                                tint = if (stampPaid) c.success else c.warning,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Text(
-                                text = if (stampPaid) "PAGO" else "PENDENTE",
-                                color = if (stampPaid) c.success else c.warning,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 11.sp
-                            )
-                        }
-                    }
-                } else {
-                    Text(
-                        text = if (hideValues) {
-                            FinanceEngine.MASKED_MONEY
-                        } else {
-                            "${if (isIncome) "+" else "-"}${FinanceEngine.formatCurrency(tx.amount)}"
-                        },
-                        color = if (isIncome) c.success else c.danger,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 15.sp,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Surface(
-                        onClick = onTogglePaid,
-                        color = when {
-                            isPaid -> c.successSoft
-                            isOverdue -> c.dangerSoft
-                            else -> c.warningSoft
-                        },
-                        shape = RoundedCornerShape(999.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = if (isPaid) Icons.Rounded.CheckCircle else Icons.Rounded.Schedule,
-                                contentDescription = null,
-                                tint = when {
-                                    isPaid -> c.success
-                                    isOverdue -> c.danger
-                                    else -> c.warning
-                                },
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = when {
-                                    isPaid -> "Pago"
-                                    isOverdue -> "Vencido"
-                                    else -> "Pendente"
-                                },
-                                color = when {
-                                    isPaid -> c.success
-                                    isOverdue -> c.danger
-                                    else -> c.warning
-                                },
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 11.sp
-                            )
-                        }
-                    }
-
-                    if (recurrenceLabel.isNotBlank() || !tx.parentId.isNullOrBlank()) {
-                        Surface(
-                            color = c.primarySoft,
                             shape = RoundedCornerShape(999.dp)
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    Icons.Rounded.Repeat,
+                                    imageVector = if (isPaid) Icons.Rounded.CheckCircle else Icons.Rounded.Schedule,
                                     contentDescription = null,
-                                    tint = c.primary,
-                                    modifier = Modifier.size(12.dp)
+                                    tint = when {
+                                        isPaid -> c.success
+                                        isOverdue -> c.danger
+                                        else -> c.warning
+                                    },
+                                    modifier = Modifier.size(13.dp)
                                 )
-                                Spacer(modifier = Modifier.width(3.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = recurrenceLabel.ifBlank { "Recorrente" },
-                                    color = c.primary,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.SemiBold
+                                    text = when {
+                                        isPaid -> "Pago"
+                                        isOverdue -> "Vencido"
+                                        else -> "Pendente"
+                                    },
+                                    color = when {
+                                        isPaid -> c.success
+                                        isOverdue -> c.danger
+                                        else -> c.warning
+                                    },
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp
                                 )
                             }
                         }
-                    }
 
-                    if (receiptPath != null) {
-                        Surface(
-                            onClick = onViewReceipt,
-                            color = c.bgInput,
-                            shape = RoundedCornerShape(999.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                        if (recurrenceLabel.isNotBlank() || !tx.parentId.isNullOrBlank()) {
+                            Surface(
+                                color = c.primarySoft,
+                                shape = RoundedCornerShape(999.dp)
                             ) {
-                                Icon(
-                                    Icons.Rounded.AttachFile,
-                                    contentDescription = "Ver comprovante",
-                                    tint = c.info,
-                                    modifier = Modifier.size(12.dp)
-                                )
-                                Spacer(modifier = Modifier.width(2.dp))
-                                Text(
-                                    text = "Recibo",
-                                    color = c.info,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Repeat,
+                                        contentDescription = null,
+                                        tint = c.primary,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text(
+                                        text = recurrenceLabel.ifBlank { "Recorrente" },
+                                        color = c.primary,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+
+                        if (receiptPath != null) {
+                            Surface(
+                                onClick = onViewReceipt,
+                                color = c.bgInput,
+                                shape = RoundedCornerShape(999.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.AttachFile,
+                                        contentDescription = "Ver comprovante",
+                                        tint = c.info,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(2.dp))
+                                    Text(
+                                        text = "Recibo",
+                                        color = c.info,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
                             }
                         }
                     }
-                }
 
+                }
             }
         }
     }

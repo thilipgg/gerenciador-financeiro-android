@@ -457,7 +457,7 @@ private fun AuthenticatedDashboardShell(
                 }
             },
             bottomBar = {
-                // Dock flutuante em cápsula fosca — assinatura Obsidian Neon Tech
+                // Dock flutuante em cápsula fosca — assinatura Aurora Glass
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -467,12 +467,13 @@ private fun AuthenticatedDashboardShell(
                 ) {
                     val dockBorder = Brush.verticalGradient(
                         colors = listOf(
-                            c.primary.copy(alpha = if (c.isDark) 0.34f else 0.22f),
+                            c.primary.copy(alpha = if (c.isDark) 0.34f else 0.24f),
+                            c.info.copy(alpha = if (c.isDark) 0.22f else 0.14f),
                             c.border
                         )
                     )
                     Surface(
-                        color = if (c.isDark) c.bgElevated.copy(alpha = 0.95f) else c.bgCard.copy(alpha = 0.98f),
+                        color = if (c.isDark) Color(0xFF0B1120).copy(alpha = 0.90f) else Color.White.copy(alpha = 0.94f),
                         shape = RoundedCornerShape(28.dp),
                         border = BorderStroke(1.dp, dockBorder),
                         shadowElevation = if (c.isDark) 14.dp else 6.dp,

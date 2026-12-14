@@ -655,6 +655,7 @@ const state = {
   isSubmitting: false,
   needsSqlSetup: false,
   keepScreenOn: false,
+  utilityDrawerOpen: false,
   wakeLockSentinel: null,
   quickDraft: '',
   aiLoadingLabel: '',
@@ -2211,11 +2212,11 @@ function renderItemCardHtml(item, itemPriceHints = {}) {
   const claimedByMe = claimed && item.claiming_by === myId;
   const cls = item.checked ? 'checked' : claimedByMe ? 'claimed-me' : claimed ? 'claimed-partner' : '';
 
-  const claimLabel = claimedByMe
-    ? 'Pegando ✓'
-    : claimed
-      ? `🔒 ${String(item.claiming_by_name || 'Em uso').split(' ')[0]}`
-      : '🔒 Pegando';
+  const claimHtml = !item.checked
+    ? claimed
+      ? `<button type="button" class="shop-claim-btn ${claimedByMe ? 'mine' : 'partner'}" data-action="toggle-claim" data-id="${escapeHtml(item.id)}">${claimedByMe ? '● Você' : `● ${escapeHtml(String(item.claiming_by_name || 'Parceiro').split(' ')[0])}`}</button>`
+      : `<button type="button" class="shop-claim-btn quiet" data-action="toggle-claim" data-id="${escapeHtml(item.id)}" aria-label="Pegando item" title="Marcar que estou pegando"><i class="ri-user-line"></i></button>`
+    : '';
 
   return `
     <article class="shop-item-card ${cls}" data-item-id="${escapeHtml(item.id)}">
@@ -2229,7 +2230,6 @@ function renderItemCardHtml(item, itemPriceHints = {}) {
           ${norm ? `<span class="shop-tag norm">${escapeHtml(norm.formattedTag)}</span>` : ''}
           ${hint ? `<span class="shop-hint-tag ${hint.isHigherThanHistory ? 'high' : hint.isLowerThanHistory ? 'low' : ''}">${escapeHtml(hint.text)}</span>` : ''}
           ${item.checked && item.checked_by_name ? `<span class="shop-tag">✓ ${escapeHtml(item.checked_by_name)}</span>` : ''}
-          ${claimed ? `<span class="shop-tag claim ${claimedByMe ? '' : 'partner'}">🔒 ${claimedByMe ? 'Você pegando' : `${escapeHtml(item.claiming_by_name || 'Parceiro')} pegando`}</span>` : ''}
         </div>
         ${item.notes ? `<div class="shop-item-note">${escapeHtml(item.notes)}</div>` : ''}
       </div>
@@ -2240,7 +2240,7 @@ function renderItemCardHtml(item, itemPriceHints = {}) {
             ? `<div class="shop-price-sub">${escapeHtml(formatCurrency(item.unit_price))}/${escapeHtml(pricingUnitLabel(item.unit))}</div>`
             : ''}
         </button>
-        ${!item.checked ? `<button type="button" class="shop-claim-btn ${claimedByMe ? 'mine' : claimed ? 'partner' : ''}" data-action="toggle-claim" data-id="${escapeHtml(item.id)}">${escapeHtml(claimLabel)}</button>` : ''}
+        ${claimHtml}
       </div>
     </article>
   `;
@@ -2249,14 +2249,14 @@ function renderItemCardHtml(item, itemPriceHints = {}) {
 function renderHudCardHtml(activeList, summary) {
   const budget = summary.budgetLimit;
   const pct = Math.min(100, summary.budgetUsagePercent);
-  const fillColor = summary.budgetStatus === 'over'
-    ? 'var(--shop-danger)'
+  const fillStyle = summary.budgetStatus === 'over'
+    ? `width: ${pct}%; background: var(--shop-danger);`
     : summary.budgetStatus === 'warning'
-      ? 'var(--shop-accent)'
-      : 'var(--shop-green)';
+      ? `width: ${pct}%; background: #fbbf24;`
+      : `width: ${pct}%;`;
 
   return `
-    <div class="shop-card accent-border">
+    <div class="shop-card shop-hud-hero">
       <div class="shop-hud-top">
         <button type="button" class="shop-hud-list-btn" data-action="go-lists">
           <div class="shop-hud-title">${escapeHtml(activeList ? activeList.title : 'Nenhuma lista ativa')}</div>
@@ -2276,15 +2276,16 @@ function renderHudCardHtml(activeList, summary) {
           <div class="shop-hud-total">${escapeHtml(formatCurrency(summary.cartTotal))}</div>
         </div>
         <div class="shop-hud-right">
+          ${summary.checkedCount > 0 && activeList?.status === 'active'
+            ? `<button type="button" class="shop-finish-pill" data-action="open-finish">Encerrar ✓</button>`
+            : ''}
           ${budget !== null
-            ? `<div style="color: var(--shop-muted); font-size: 0.68rem;">${summary.budgetRemaining < 0 ? 'Acima da meta' : 'Sobra da meta'}</div>
-               <div style="font-weight: 800; color: ${summary.budgetRemaining < 0 ? 'var(--shop-danger)' : 'var(--shop-green)'};">${escapeHtml(formatCurrency(Math.abs(summary.budgetRemaining)))}</div>`
-            : `<div style="color: var(--shop-muted);">Faltam ${summary.pendingCount}</div>
-               ${summary.remainingEstimatedTotal > 0 ? `<div style="font-weight: 700;">Projeção: ${escapeHtml(formatCurrency(summary.projectedTotal))}</div>` : ''}`}
+            ? `<div style="font-weight: 800; color: ${summary.budgetRemaining < 0 ? 'var(--shop-danger)' : 'var(--shop-green)'};">${summary.budgetRemaining < 0 ? 'Acima: ' : 'Sobra: '}${escapeHtml(formatCurrency(Math.abs(summary.budgetRemaining)))}</div>`
+            : `<div style="color: var(--shop-muted);">${summary.remainingEstimatedTotal > 0 ? `Faltam ${summary.pendingCount} • Proj. ${escapeHtml(formatCurrency(summary.projectedTotal))}` : `Faltam ${summary.pendingCount}`}</div>`}
         </div>
       </div>
       ${budget !== null ? `
-        <div class="shop-progress-track"><div class="shop-progress-fill" style="width: ${pct}%; background: ${fillColor};"></div></div>
+        <div class="shop-progress-track"><div class="shop-progress-fill" style="${fillStyle}"></div></div>
         <div style="display:flex; justify-content:space-between; margin-top:4px; font-size:0.68rem; color:var(--shop-muted);">
           <span>${summary.budgetUsagePercent}% da meta (${escapeHtml(formatCurrency(budget))})</span>
           <span>Faltam ${summary.pendingCount}</span>
@@ -2351,10 +2352,6 @@ function renderSummaryCardsHtml(activeList, summary) {
   const chosenReplenishCount = replenish.filter((s) => repSet.has(s.productKey)).length;
 
   return `
-    <div class="shop-card" style="background:var(--shop-green-soft); border-color:color-mix(in srgb, var(--shop-green) 42%, transparent); color:var(--shop-green); font-size:0.76rem; font-weight:700;">
-      Contabilidade interna do supermercado — separada do Gestor Financeiro.
-    </div>
-
     ${state.needsReceiptsSqlSetup ? `
       <div class="shop-card accent-border">
         <div style="font-weight:800; color:var(--shop-accent); margin-bottom:4px;">Ativar Notas Fiscais no Supabase</div>
@@ -2365,13 +2362,13 @@ function renderSummaryCardsHtml(activeList, summary) {
       </div>
     ` : ''}
 
-    <div class="shop-card" style="border-color:color-mix(in srgb, var(--shop-green) 45%, var(--shop-border));">
+    <div class="shop-card accent-border">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
         <div>
           <div style="font-weight:800; font-size:0.9rem;">Notas Fiscais (NFC-e RJ)</div>
           <div style="font-size:0.72rem; color:var(--shop-muted);">Foto IA ou QR Code SEFAZ-RJ</div>
         </div>
-        <button type="button" class="shop-btn green" data-action="open-receipt-scan">📷 Ler Nota</button>
+        <button type="button" class="shop-btn primary" data-action="open-receipt-scan">📷 Ler Nota</button>
       </div>
       ${state.receipts.length === 0 ? `
         <div style="font-size:0.75rem; color:var(--shop-muted);">Nenhum cupom importado ainda. Envie uma foto/print ou leia o QR no caixa.</div>
@@ -2516,6 +2513,9 @@ function renderSummaryCardsHtml(activeList, summary) {
         `).join('')}
       </div>
     ` : ''}
+    <div style="text-align:center; font-size:0.7rem; color:var(--shop-muted); padding:2px 8px;">
+      Contabilidade interna do supermercado — separada do Gestor Financeiro.
+    </div>
   `;
 }
 
@@ -2553,9 +2553,6 @@ function renderShoppingApp() {
         <button type="button" class="shop-chip ${state.filter === 'pending' ? 'active' : ''}" data-action="set-filter" data-filter="pending">Faltam (${summary.pendingCount})</button>
         <button type="button" class="shop-chip ${state.filter === 'checked' ? 'active' : ''}" data-action="set-filter" data-filter="checked">No Carrinho (${summary.checkedCount})</button>
       </div>
-      ${summary.checkedCount > 0 && activeList?.status === 'active'
-        ? `<button type="button" class="shop-chip finish" data-action="open-finish">Encerrar ✓</button>`
-        : ''}
     </div>
   `;
 
@@ -2593,6 +2590,8 @@ function renderShoppingApp() {
   `;
   };
 
+  const hasActiveUtil = state.keepScreenOn || state.onlinePartnerNames.length > 0 || state.isLoading;
+
   root.innerHTML = `
     <div id="shop-toast-host"></div>
     <header class="shop-header">
@@ -2613,17 +2612,25 @@ function renderShoppingApp() {
         <div class="shop-header-actions">
           <button type="button" class="shop-nota-btn" data-action="open-receipt-scan" title="Ler Nota Fiscal">📷 Nota</button>
           <button type="button" class="shop-kgl-trigger" data-action="open-comparator">⚖ Kg/L</button>
-          <button type="button" class="shop-icon-btn ${state.keepScreenOn ? 'active' : ''}" data-action="toggle-wake" title="Manter tela acesa"><i class="ri-lightbulb-line"></i></button>
-          <button type="button" class="shop-icon-btn" data-action="toggle-theme" title="Alternar tema"><i class="${isDark ? 'ri-sun-line' : 'ri-moon-line'}"></i></button>
+          <button type="button" class="shop-icon-btn ${state.utilityDrawerOpen ? 'active' : ''}" data-action="toggle-util-drawer" title="Mais opções" aria-label="Mais opções">
+            <i class="ri-more-fill"></i>
+            ${hasActiveUtil && !state.utilityDrawerOpen ? '<span class="shop-more-dot"></span>' : ''}
+          </button>
         </div>
       </div>
+      ${state.utilityDrawerOpen ? `
+        <div class="shop-util-drawer">
+          <button type="button" class="shop-util-btn ${state.keepScreenOn ? 'active' : ''}" data-action="toggle-wake"><i class="ri-lightbulb-line"></i><span>Tela</span></button>
+          <button type="button" class="shop-util-btn" data-action="toggle-theme"><i class="${isDark ? 'ri-sun-line' : 'ri-moon-line'}"></i><span>Tema</span></button>
+          <button type="button" class="shop-util-btn ${state.onlinePartnerNames.length ? 'active' : ''}" data-action="open-share"><i class="ri-group-line"></i><span>Casal</span></button>
+          <button type="button" class="shop-util-btn ${state.isLoading ? 'active' : ''}" data-action="refresh"><i class="ri-refresh-line ${state.isLoading ? 'ri-spin' : ''}"></i><span>Sync</span></button>
+        </div>
+      ` : ''}
       <div class="shop-switcher-row">
         <div class="fs-app-switcher" role="tablist" aria-label="Alternar aplicativo">
           <button type="button" class="fs-switcher-pill" data-fs-app="finance"><i class="ri-wallet-3-line"></i><span>Finanças</span></button>
           <button type="button" class="fs-switcher-pill active" data-fs-app="shopping"><i class="ri-shopping-cart-2-line"></i><span>Compras</span>${summary.pendingCount > 0 ? `<span class="shop-switcher-badge">${summary.pendingCount}</span>` : ''}</button>
         </div>
-        <button type="button" class="shop-icon-btn" data-action="open-share" title="Casal sincronizado"><i class="ri-group-line"></i></button>
-        <button type="button" class="shop-icon-btn" data-action="refresh" title="Atualizar"><i class="ri-refresh-line ${state.isLoading ? 'ri-spin' : ''}"></i></button>
       </div>
     </header>
 
@@ -3483,6 +3490,9 @@ document.addEventListener('DOMContentLoaded', async () => {
       renderShoppingApp();
     } else if (action === 'refresh') {
       loadShoppingAll();
+    } else if (action === 'toggle-util-drawer') {
+      state.utilityDrawerOpen = !state.utilityDrawerOpen;
+      renderShoppingApp();
     } else if (action === 'dismiss-banner') {
       state.liveBanner = null;
       renderShoppingApp();

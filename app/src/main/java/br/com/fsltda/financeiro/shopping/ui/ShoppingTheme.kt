@@ -47,39 +47,39 @@ data class ShoppingColors(
 
 val DarkShoppingColors = ShoppingColors(
     isDark = true,
-    bgApp = Color(0xFF05080C),
-    bgCard = Color(0xFF0C1219),
-    bgElevated = Color(0xFF121C26),
-    bgInput = Color(0xFF0F1821),
-    border = Color(0xFF1B2B3A),
-    accent = Color(0xFFFBBF24),
-    accentSecondary = Color(0xFFFB923C),
-    accentSoft = Color(0xFF292110),
-    onAccent = Color(0xFF1A1103),
+    bgApp = Color(0xFF060913),
+    bgCard = Color(0xFF0E1526),
+    bgElevated = Color(0xFF162038),
+    bgInput = Color(0xFF0B1120),
+    border = Color(0xFF233354),
+    accent = Color(0xFF60A5FA),
+    accentSecondary = Color(0xFF818CF8),
+    accentSoft = Color(0xFF17274A),
+    onAccent = Color(0xFF051024),
     financeGreen = Color(0xFF2EE6A6),
-    financeGreenSoft = Color(0xFF0D2B24),
-    success = Color(0xFF34F5A8),
-    successSoft = Color(0xFF0C2A22),
+    financeGreenSoft = Color(0xFF0C2923),
+    success = Color(0xFF2EE6A6),
+    successSoft = Color(0xFF0C2923),
     onSuccess = Color(0xFF031F16),
     danger = Color(0xFFFF5C7C),
-    dangerSoft = Color(0xFF2D1320),
-    partnerCyan = Color(0xFF22D3EE),
-    partnerCoral = Color(0xFFFB7185),
-    textMain = Color(0xFFF1F7FA),
-    textMuted = Color(0xFF7F97AC)
+    dangerSoft = Color(0xFF2D1322),
+    partnerCyan = Color(0xFF38BDF8),
+    partnerCoral = Color(0xFFC084FC),
+    textMain = Color(0xFFF0F6FF),
+    textMuted = Color(0xFF8DA2C4)
 )
 
-/** Variante clara Warm Sand para leitura confortável sob luz forte de supermercado. */
+/** Variante clara Aurora Blue para leitura nítida e conforto visual no supermercado. */
 val LightShoppingColors = ShoppingColors(
     isDark = false,
-    bgApp = Color(0xFFFFFBF5),
+    bgApp = Color(0xFFEDF3FF),
     bgCard = Color(0xFFFFFFFF),
-    bgElevated = Color(0xFFFFF4E3),
-    bgInput = Color(0xFFF7EFE2),
-    border = Color(0xFFE7D6BE),
-    accent = Color(0xFFD97706),
-    accentSecondary = Color(0xFFEA580C),
-    accentSoft = Color(0xFFFEF3C7),
+    bgElevated = Color(0xFFE4EDFF),
+    bgInput = Color(0xFFF3F7FF),
+    border = Color(0xFFCBD9F5),
+    accent = Color(0xFF2563EB),
+    accentSecondary = Color(0xFF4F46E5),
+    accentSoft = Color(0xFFDBEAFE),
     onAccent = Color(0xFFFFFFFF),
     financeGreen = Color(0xFF059669),
     financeGreenSoft = Color(0xFFD1FAE5),
@@ -88,10 +88,10 @@ val LightShoppingColors = ShoppingColors(
     onSuccess = Color(0xFFFFFFFF),
     danger = Color(0xFFE11D48),
     dangerSoft = Color(0xFFFFE4E6),
-    partnerCyan = Color(0xFF0891B2),
-    partnerCoral = Color(0xFFE11D48),
-    textMain = Color(0xFF1C140A),
-    textMuted = Color(0xFF6E5D48)
+    partnerCyan = Color(0xFF0284C7),
+    partnerCoral = Color(0xFF7C3AED),
+    textMain = Color(0xFF0B1426),
+    textMuted = Color(0xFF4B5D7C)
 )
 
 private val DarkShoppingMaterialScheme = darkColorScheme(
@@ -202,53 +202,42 @@ fun ShoppingTechBackdrop(modifier: Modifier = Modifier) {
     Canvas(modifier = modifier.fillMaxSize()) {
         drawRect(color = c.bgApp)
         if (c.isDark) {
-            val topGlowHeight = size.height * 0.38f
+            val topGlowHeight = size.height * 0.44f
             drawRect(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        c.accent.copy(alpha = 0.20f),
-                        c.accentSecondary.copy(alpha = 0.08f),
+                        c.partnerCyan.copy(alpha = 0.18f),
+                        c.accent.copy(alpha = 0.08f),
                         Color.Transparent
                     ),
-                    center = Offset(size.width * 0.5f, 0f),
-                    radius = size.width * 0.92f
+                    center = Offset(size.width * 0.80f, 0f),
+                    radius = size.width * 0.85f
                 ),
                 size = Size(size.width, topGlowHeight)
             )
-            val step = 22.dp.toPx()
-            val meshH = (size.height * 0.24f).coerceAtMost(210.dp.toPx())
-            var y = step
-            while (y < meshH) {
-                val alpha = ((1f - y / meshH) * 0.085f).coerceAtLeast(0f)
-                drawLine(
-                    color = c.accent.copy(alpha = alpha),
-                    start = Offset(0f, y),
-                    end = Offset(size.width, y),
-                    strokeWidth = 0.8.dp.toPx()
-                )
-                y += step
-            }
-            var x = step
-            while (x < size.width) {
-                drawLine(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(c.accent.copy(alpha = 0.07f), Color.Transparent),
-                        startY = 0f,
-                        endY = meshH
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        c.accentSecondary.copy(alpha = 0.16f),
+                        Color.Transparent
                     ),
-                    start = Offset(x, 0f),
-                    end = Offset(x, meshH),
-                    strokeWidth = 0.8.dp.toPx()
-                )
-                x += step
-            }
+                    center = Offset(size.width * 0.15f, size.height * 0.08f),
+                    radius = size.width * 0.72f
+                ),
+                size = Size(size.width, topGlowHeight)
+            )
         } else {
             drawRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(c.accent.copy(alpha = 0.11f), Color.Transparent),
-                    startY = 0f,
-                    endY = size.height * 0.28f
-                )
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        c.accent.copy(alpha = 0.15f),
+                        c.accentSecondary.copy(alpha = 0.05f),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width * 0.80f, 0f),
+                    radius = size.width * 0.90f
+                ),
+                size = Size(size.width, size.height * 0.36f)
             )
         }
     }
