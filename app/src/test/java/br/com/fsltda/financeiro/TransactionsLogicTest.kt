@@ -5,6 +5,9 @@ import br.com.fsltda.financeiro.model.Transaction
 import br.com.fsltda.financeiro.ui.MainUiState
 import br.com.fsltda.financeiro.ui.MainViewModel
 import br.com.fsltda.financeiro.ui.screens.ListEntry
+import br.com.fsltda.financeiro.ui.screens.SwipeAction
+import br.com.fsltda.financeiro.ui.screens.SwipeGesturePolicy
+import br.com.fsltda.financeiro.ui.screens.SwipeLockDecision
 import br.com.fsltda.financeiro.ui.screens.buildTransactionListEntries
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -161,5 +164,77 @@ class TransactionsLogicTest {
         // Mesma garantia no filtro "paid": pendente sai após expirar o selo
         val paidFilterExpired = afterFeedbackState.copy(statusFilter = "paid")
         assertEquals(listOf("tx-1"), MainViewModel.filterMonthTransactions(paidFilterExpired).map { it.id })
+    }
+
+    @Test
+    fun swipeLock_cancelsDiagonalAndVerticalScrollsWithoutTriggeringHorizontal() {
+        val verticalScroll = SwipeGesturePolicy.evaluateSwipeLock(
+            totalDx = 5f,
+            totalDy = 35f,
+            horizontalSlopPx = 60f,
+            verticalCancelSlopPx = 28f
+        )
+        assertEquals(SwipeLockDecision.CANCEL_FOR_VERTICAL, verticalScroll)
+
+        // Gesto diagonal típico de polegar rolando a tela (dx=45, dy=35 -> razão 1.28 < 1.8)
+        val diagonalThumbScroll = SwipeGesturePolicy.evaluateSwipeLock(
+            totalDx = 45f,
+            totalDy = 35f,
+            horizontalSlopPx = 60f,
+            verticalCancelSlopPx = 28f
+        )
+        assertEquals(SwipeLockDecision.CANCEL_FOR_VERTICAL, diagonalThumbScroll)
+    }
+
+    @Test
+    fun swipeLock_engagesOnlyForDeliberateHorizontalIntent() {
+        val smallJitter = SwipeGesturePolicy.evaluateSwipeLock(
+            totalDx = 30f,
+            totalDy = 2f,
+            horizontalSlopPx = 60f,
+            verticalCancelSlopPx = 28f
+        )
+        assertEquals(SwipeLockDecision.UNDECIDED, smallJitter)
+
+        val deliberateHorizontal = SwipeGesturePolicy.evaluateSwipeLock(
+            totalDx = 65f,
+            totalDy = 15f,
+            horizontalSlopPx = 60f,
+            verticalCancelSlopPx = 28f
+        )
+        assertEquals(SwipeLockDecision.LOCK_HORIZONTAL, deliberateHorizontal)
+    }
+
+    @Test
+    fun swipeThresholds_requireFullDistanceAndIgnoreShortFlicks() {
+        val payThreshold = SwipeGesturePolicy.payThresholdPx(cardWidthPx = 1000f, minPx = 300f, maxPx = 560f)
+        val deleteThreshold = SwipeGesturePolicy.deleteThresholdPx(cardWidthPx = 1000f, minPx = 350f, maxPx = 650f)
+        assertEquals(420f, payThreshold, 0.01f)
+        assertEquals(500f, deleteThreshold, 0.01f)
+
+        // Soltar antes da distância real (mesmo após passar 35% ou -45%) NÃO dispara ação
+        assertEquals(SwipeAction.NONE, SwipeGesturePolicy.resolveArmedAction(350f, payThreshold, deleteThreshold))
+        assertEquals(SwipeAction.NONE, SwipeGesturePolicy.resolveArmedAction(-450f, payThreshold, deleteThreshold))
+
+        assertEquals(SwipeAction.TOGGLE_PAID, SwipeGesturePolicy.resolveArmedAction(420f, payThreshold, deleteThreshold))
+        assertEquals(SwipeAction.QUICK_DELETE, SwipeGesturePolicy.resolveArmedAction(-500f, payThreshold, deleteThreshold))
+    }
+
+    @Test
+    fun swipeResistance_tracks1to1BeforeThresholdAndDampsBeyondIt() {
+        val payT = 420f
+        val delT = 500f
+        val maxDrag = 620f
+
+        assertEquals(0f, SwipeGesturePolicy.applyDragResistance(0f, payT, delT, maxDrag), 0.01f)
+        assertEquals(200f, SwipeGesturePolicy.applyDragResistance(200f, payT, delT, maxDrag), 0.01f)
+        assertEquals(420f, SwipeGesturePolicy.applyDragResistance(420f, payT, delT, maxDrag), 0.01f)
+
+        // Além de 420f (ex: +100 -> 520f), aplica amortecimento 0.35 => 420 + 35 = 455f
+        assertEquals(455f, SwipeGesturePolicy.applyDragResistance(520f, payT, delT, maxDrag), 0.01f)
+
+        // Teto máximo rígido
+        assertEquals(620f, SwipeGesturePolicy.applyDragResistance(2000f, payT, delT, maxDrag), 0.01f)
+        assertEquals(-620f, SwipeGesturePolicy.applyDragResistance(-2000f, payT, delT, maxDrag), 0.01f)
     }
 }

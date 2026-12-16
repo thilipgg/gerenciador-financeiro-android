@@ -7,6 +7,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -17,6 +21,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -37,14 +43,21 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -61,6 +74,11 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.TextStyle as DateTextStyle
 import java.util.Locale
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 @Composable
 fun TransactionsScreen(
@@ -791,7 +809,66 @@ private fun GroupHeader(header: ListEntry.Header, hideValues: Boolean) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+internal enum class SwipeLockDecision { UNDECIDED, LOCK_HORIZONTAL, CANCEL_FOR_VERTICAL }
+
+internal enum class SwipeAction { NONE, TOGGLE_PAID, QUICK_DELETE }
+
+internal object SwipeGesturePolicy {
+    const val HORIZONTAL_ANGLE_RATIO = 1.8f
+    const val PAY_THRESHOLD_FRACTION = 0.42f
+    const val DELETE_THRESHOLD_FRACTION = 0.50f
+    const val OVERDRAG_DAMPING = 0.35f
+
+    fun evaluateSwipeLock(
+        totalDx: Float,
+        totalDy: Float,
+        horizontalSlopPx: Float,
+        verticalCancelSlopPx: Float,
+        angleRatio: Float = HORIZONTAL_ANGLE_RATIO
+    ): SwipeLockDecision {
+        val absX = abs(totalDx)
+        val absY = abs(totalDy)
+        return when {
+            absY >= verticalCancelSlopPx && absX < absY * angleRatio -> SwipeLockDecision.CANCEL_FOR_VERTICAL
+            absX >= horizontalSlopPx && absX >= absY * angleRatio -> SwipeLockDecision.LOCK_HORIZONTAL
+            else -> SwipeLockDecision.UNDECIDED
+        }
+    }
+
+    fun payThresholdPx(cardWidthPx: Float, minPx: Float, maxPx: Float): Float =
+        (cardWidthPx * PAY_THRESHOLD_FRACTION).coerceIn(minPx, maxPx)
+
+    fun deleteThresholdPx(cardWidthPx: Float, minPx: Float, maxPx: Float): Float =
+        (cardWidthPx * DELETE_THRESHOLD_FRACTION).coerceIn(minPx, maxPx)
+
+    fun applyDragResistance(
+        rawOffsetX: Float,
+        payThresholdPx: Float,
+        deleteThresholdPx: Float,
+        maxDragPx: Float
+    ): Float {
+        if (rawOffsetX == 0f) return 0f
+        val activeThreshold = if (rawOffsetX > 0f) payThresholdPx else deleteThresholdPx
+        val absRaw = abs(rawOffsetX)
+        val magnitude = if (absRaw <= activeThreshold) {
+            absRaw
+        } else {
+            (activeThreshold + (absRaw - activeThreshold) * OVERDRAG_DAMPING).coerceAtMost(maxDragPx)
+        }
+        return if (rawOffsetX > 0f) magnitude else -magnitude
+    }
+
+    fun resolveArmedAction(
+        offsetX: Float,
+        payThresholdPx: Float,
+        deleteThresholdPx: Float
+    ): SwipeAction = when {
+        offsetX >= payThresholdPx -> SwipeAction.TOGGLE_PAID
+        offsetX <= -deleteThresholdPx -> SwipeAction.QUICK_DELETE
+        else -> SwipeAction.NONE
+    }
+}
+
 @Composable
 private fun SwipeableTransactionCard(
     tx: Transaction,
@@ -801,44 +878,86 @@ private fun SwipeableTransactionCard(
 ) {
     val c = FsTheme.colors
     val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
     val isPaid = FinanceEngine.normalizeStatus(tx.paidStatus) == "paid"
-    // rememberUpdatedState evita closure obsoleto em rememberSwipeToDismissBoxState,
+
+    // rememberUpdatedState evita closure obsoleto em pointerInput,
     // permitindo deslizar várias vezes seguidas para marcar e desmarcar como pago.
     val currentOnTogglePaid by rememberUpdatedState(onTogglePaid)
     val currentOnQuickDelete by rememberUpdatedState(onQuickDelete)
-    val dismissState = rememberSwipeToDismissBoxState(
-        confirmValueChange = { value ->
-            when (value) {
-                SwipeToDismissBoxValue.EndToStart -> {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    currentOnQuickDelete()
-                    true
-                }
-                SwipeToDismissBoxValue.StartToEnd -> {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    currentOnTogglePaid()
-                    false
-                }
-                else -> false
+
+    val offsetX = remember(tx.id) { Animatable(0f) }
+    var cardWidthPx by remember { mutableFloatStateOf(0f) }
+
+    val fallbackWidthPx = with(density) { 360.dp.toPx() }
+    val minPayPx = with(density) { 110.dp.toPx() }
+    val maxPayPx = with(density) { 185.dp.toPx() }
+    val minDelPx = with(density) { 130.dp.toPx() }
+    val maxDelPx = with(density) { 215.dp.toPx() }
+    val overDragPadPx = with(density) { 24.dp.toPx() }
+    val minHSlopPx = with(density) { 20.dp.toPx() }
+    val minVSlopPx = with(density) { 10.dp.toPx() }
+
+    val effectiveWidth = if (cardWidthPx > 0f) cardWidthPx else fallbackWidthPx
+    val payThreshold = SwipeGesturePolicy.payThresholdPx(effectiveWidth, minPayPx, maxPayPx)
+    val deleteThreshold = SwipeGesturePolicy.deleteThresholdPx(effectiveWidth, minDelPx, maxDelPx)
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .onSizeChanged { cardWidthPx = it.width.toFloat() }
+            .clip(RoundedCornerShape(18.dp))
+    ) {
+        if (abs(offsetX.value) > 1f) {
+            val currentOffset = offsetX.value
+            val toRight = currentOffset > 0f
+            val toLeft = currentOffset < 0f
+            val armedAction = SwipeGesturePolicy.resolveArmedAction(
+                offsetX = currentOffset,
+                payThresholdPx = payThreshold,
+                deleteThresholdPx = deleteThreshold
+            )
+            val isArmed = armedAction != SwipeAction.NONE
+            val bgColor by animateColorAsState(
+                targetValue = when {
+                    toRight && isArmed -> if (isPaid) c.warning else c.success
+                    toRight -> if (isPaid) c.warningSoft else c.successSoft
+                    toLeft && isArmed -> c.danger
+                    toLeft -> c.dangerSoft
+                    else -> Color.Transparent
+                },
+                label = "swipe_bg_color"
+            )
+            val fgColor = when {
+                toRight && isArmed -> if (isPaid) Color(0xFF1F1600) else c.onSuccess
+                toRight -> if (isPaid) c.warning else c.success
+                toLeft && isArmed -> c.onDanger
+                toLeft -> c.danger
+                else -> Color.Transparent
             }
-        }
-    )
-    SwipeToDismissBox(
-        state = dismissState,
-        backgroundContent = {
-            val dir = dismissState.dismissDirection
-            val toRight = dir == SwipeToDismissBoxValue.StartToEnd
-            val toLeft = dir == SwipeToDismissBoxValue.EndToStart
-            val rightContentColor = if (isPaid) Color(0xFF1F1600) else c.onSuccess
+            val iconScale by animateFloatAsState(
+                targetValue = if (isArmed) 1.22f else 0.92f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMedium
+                ),
+                label = "swipe_icon_scale"
+            )
+
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .matchParentSize()
                     .clip(RoundedCornerShape(18.dp))
-                    .background(
-                        when {
-                            toLeft -> c.danger
-                            toRight -> if (isPaid) c.warning else c.success
-                            else -> Color.Transparent
+                    .background(bgColor)
+                    .then(
+                        if (!isArmed && fgColor != Color.Transparent) {
+                            Modifier.border(
+                                BorderStroke(1.dp, fgColor.copy(alpha = 0.35f)),
+                                RoundedCornerShape(18.dp)
+                            )
+                        } else {
+                            Modifier
                         }
                     )
                     .padding(horizontal = 20.dp),
@@ -847,38 +966,153 @@ private fun SwipeableTransactionCard(
                 if (toLeft) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "Excluir",
-                            color = c.onDanger,
+                            text = if (isArmed) "Solte p/ excluir" else "Arraste p/ excluir",
+                            color = fgColor,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 13.sp
                         )
-                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Excluir", tint = c.onDanger)
+                        Icon(
+                            Icons.Rounded.DeleteOutline,
+                            contentDescription = "Excluir",
+                            tint = fgColor,
+                            modifier = Modifier.scale(iconScale)
+                        )
                     }
                 } else if (toRight) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(
                             if (isPaid) Icons.Rounded.Schedule else Icons.Rounded.CheckCircle,
                             contentDescription = if (isPaid) "Marcar como pendente" else "Marcar como pago",
-                            tint = rightContentColor
+                            tint = fgColor,
+                            modifier = Modifier.scale(iconScale)
                         )
                         Text(
-                            text = if (isPaid) "Pendente" else "Pagar",
-                            color = rightContentColor,
+                            text = when {
+                                isArmed && isPaid -> "Solte p/ pendente"
+                                isArmed -> "Solte p/ pagar ✓"
+                                isPaid -> "Arraste p/ pendente"
+                                else -> "Arraste p/ pagar"
+                            },
+                            color = fgColor,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 13.sp
                         )
                     }
                 }
             }
-        },
-        content = { content() }
-    )
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .offset { IntOffset(offsetX.value.roundToInt(), 0) }
+                .pointerInput(tx.id) {
+                    val hSlop = max(viewConfiguration.touchSlop * 2f, minHSlopPx)
+                    val vSlop = max(viewConfiguration.touchSlop, minVSlopPx)
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val pointerId = down.id
+                        var totalDx = 0f
+                        var totalDy = 0f
+                        var rawDragX = 0f
+                        var lock = SwipeLockDecision.UNDECIDED
+                        var lastArmed = SwipeAction.NONE
+                        var cancelled = false
+
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Main)
+                            val change = event.changes.firstOrNull { it.id == pointerId }
+                            if (change == null) {
+                                cancelled = true
+                                break
+                            }
+                            if (!change.pressed) {
+                                if (lock == SwipeLockDecision.LOCK_HORIZONTAL) {
+                                    change.consume()
+                                }
+                                break
+                            }
+                            if (lock == SwipeLockDecision.UNDECIDED && change.isConsumed) {
+                                cancelled = true
+                                break
+                            }
+                            val delta = change.positionChange()
+                            totalDx += delta.x
+                            totalDy += delta.y
+
+                            if (lock == SwipeLockDecision.UNDECIDED) {
+                                lock = SwipeGesturePolicy.evaluateSwipeLock(
+                                    totalDx = totalDx,
+                                    totalDy = totalDy,
+                                    horizontalSlopPx = hSlop,
+                                    verticalCancelSlopPx = vSlop
+                                )
+                                if (lock == SwipeLockDecision.CANCEL_FOR_VERTICAL) {
+                                    cancelled = true
+                                    break
+                                }
+                                if (lock == SwipeLockDecision.LOCK_HORIZONTAL) {
+                                    scope.launch(start = CoroutineStart.UNDISPATCHED) { offsetX.stop() }
+                                    rawDragX = 0f
+                                    change.consume()
+                                }
+                            } else if (lock == SwipeLockDecision.LOCK_HORIZONTAL) {
+                                change.consume()
+                                rawDragX += delta.x
+                                val w = if (cardWidthPx > 0f) cardWidthPx else fallbackWidthPx
+                                val payT = SwipeGesturePolicy.payThresholdPx(w, minPayPx, maxPayPx)
+                                val delT = SwipeGesturePolicy.deleteThresholdPx(w, minDelPx, maxDelPx)
+                                val maxD = max(w * 0.62f, delT + overDragPadPx)
+                                val damped = SwipeGesturePolicy.applyDragResistance(rawDragX, payT, delT, maxD)
+                                scope.launch(start = CoroutineStart.UNDISPATCHED) { offsetX.snapTo(damped) }
+
+                                val armed = SwipeGesturePolicy.resolveArmedAction(damped, payT, delT)
+                                if (armed != SwipeAction.NONE && lastArmed == SwipeAction.NONE) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                lastArmed = armed
+                            }
+                        }
+
+                        if (lock == SwipeLockDecision.LOCK_HORIZONTAL) {
+                            val finalAction = if (!cancelled) lastArmed else SwipeAction.NONE
+                            when (finalAction) {
+                                SwipeAction.TOGGLE_PAID -> {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    currentOnTogglePaid()
+                                }
+                                SwipeAction.QUICK_DELETE -> {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    currentOnQuickDelete()
+                                }
+                                SwipeAction.NONE -> Unit
+                            }
+                            scope.launch {
+                                offsetX.animateTo(
+                                    targetValue = 0f,
+                                    animationSpec = spring(
+                                        dampingRatio = if (finalAction == SwipeAction.NONE) {
+                                            Spring.DampingRatioMediumBouncy
+                                        } else {
+                                            Spring.DampingRatioNoBouncy
+                                        },
+                                        stiffness = Spring.StiffnessMediumLow
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+        ) {
+            content()
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

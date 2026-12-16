@@ -1,6 +1,6 @@
 {
-  "versionCode": 19,
-  "versionName": "2.8.0",
+  "versionCode": 20,
+  "versionName": "2.8.1",
   "apkUrl": "https://github.com/thilipgg/gerenciador-financeiro-android/raw/main/apk/FS-LTDA-Gestor-Financeiro.apk",
-  "notes": "• Correção do filtro de Pendentes: contas marcadas como pagas saem imediatamente da lista assim que o selo de confirmação termina\n• Nova aba Controle (CFO Modular): Hero fixo com Saldo Livre + Limite/Dia e 3 sub-abas (Ritmo, Contas com distribuição de liquidez e edição ao toque, e Saúde com fôlego de reserva, corte até o pagamento e quitação em 1 toque)\n• Versão Web / Computador / iPhone PWA atualizada com o mesmo painel modular (cache v12)"
+  "notes": "• Gesto de arraste calibrado (Opção 1) nos lançamentos: trava de ângulo anti-rolagem impede confirmações acidentais ao rolar na vertical ou diagonal\n• Distância real obrigatória (42% para Pagar/Pendente e 50% para Excluir, sem disparo por movimento rápido) com resistência elástica, vibração háptica e selo 'Solte p/ pagar ✓' ao atingir o ponto armado"
 }
