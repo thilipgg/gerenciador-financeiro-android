@@ -735,6 +735,114 @@ object FinanceEngine {
         )
     }
 
+    val ESSENTIAL_EXPENSE_CATEGORIES = setOf("Moradia", "Alimentação", "Transporte")
+
+    fun calculateMonthlyControlHealth(
+        transactions: List<Transaction>,
+        accounts: List<BankAccount>,
+        year: Int,
+        monthZeroBased: Int,
+        payday: Int = 5,
+        referenceDate: LocalDate = LocalDate.now()
+    ): MonthlyControlHealth {
+        val totalBankBalance = accounts.sumOf { it.balance }
+        val safePayday = payday.coerceIn(1, 28)
+        val nextPayday = if (referenceDate.dayOfMonth < safePayday) {
+            LocalDate.of(referenceDate.year, referenceDate.monthValue, safePayday)
+        } else {
+            val nextMonth = referenceDate.plusMonths(1)
+            LocalDate.of(nextMonth.year, nextMonth.monthValue, safePayday)
+        }
+
+        val pendingBills = transactions.asSequence()
+            .filter {
+                isTransactionInMonth(it, year, monthZeroBased) &&
+                    normalizeTransactionType(it.type) == "expense" &&
+                    normalizeStatus(it.paidStatus) == "pending"
+            }
+            .map { tx ->
+                val due = parseIsoDate(tx.dueDate) ?: parseIsoDate(tx.date) ?: referenceDate
+                due to ControlPendingBill(
+                    transaction = tx,
+                    dueDateIso = formatDateISO(due),
+                    dueDateShort = formatShortDayMonth(due),
+                    isOverdue = due.isBefore(referenceDate),
+                    isBeforeNextPayday = !due.isAfter(nextPayday)
+                )
+            }
+            .sortedWith(
+                compareBy<Pair<LocalDate, ControlPendingBill>> { it.first }
+                    .thenByDescending { it.second.transaction.amount }
+            )
+            .map { it.second }
+            .toList()
+
+        val pendingExpensesTotal = pendingBills.sumOf { it.transaction.amount }
+        val pendingBeforePaydayTotal = pendingBills
+            .filter { it.isBeforeNextPayday }
+            .sumOf { it.transaction.amount }
+        val freeBalance = totalBankBalance - pendingExpensesTotal
+        val commitmentPercent = when {
+            pendingExpensesTotal <= 0.0 -> 0
+            totalBankBalance <= 0.0 -> 100
+            else -> ((pendingExpensesTotal / totalBankBalance) * 100.0).roundToInt().coerceAtLeast(0)
+        }
+
+        val refYm = YearMonth.of(year, monthZeroBased + 1)
+        val totalMonthlyExpenses = mutableListOf<Double>()
+        val essentialMonthlyTotals = mutableListOf<Double>()
+        for (offset in 0..2) {
+            val ym = refYm.minusMonths(offset.toLong())
+            val monthExpenses = transactions.filter {
+                normalizeTransactionType(it.type) == "expense" &&
+                    isTransactionInMonth(it, ym.year, ym.monthValue - 1)
+            }
+            val totalExp = monthExpenses.sumOf { it.amount }
+            if (totalExp > 0.0) {
+                totalMonthlyExpenses.add(totalExp)
+                val essExp = monthExpenses
+                    .filter { it.category.trim() in ESSENTIAL_EXPENSE_CATEGORIES }
+                    .sumOf { it.amount }
+                essentialMonthlyTotals.add(essExp)
+            }
+        }
+
+        val hasEssential = essentialMonthlyTotals.any { it > 0.0 }
+        val (avgMonthlyEssentialExpense, usedEssentialCategoriesOnly) = when {
+            hasEssential -> essentialMonthlyTotals.average() to true
+            totalMonthlyExpenses.isNotEmpty() -> totalMonthlyExpenses.average() to false
+            else -> 0.0 to true
+        }
+        val runwayMonths = if (avgMonthlyEssentialExpense > 0.0) {
+            max(0.0, totalBankBalance) / avgMonthlyEssentialExpense
+        } else {
+            null
+        }
+
+        val positiveTotal = accounts.sumOf { max(0.0, it.balance) }
+        val accountShares = accounts.map { acc ->
+            val pct = if (positiveTotal > 0.0) {
+                ((max(0.0, acc.balance) / positiveTotal) * 100.0).roundToInt()
+            } else {
+                0
+            }
+            AccountLiquidityShare(account = acc, sharePercent = pct)
+        }
+
+        return MonthlyControlHealth(
+            totalBankBalance = totalBankBalance,
+            pendingExpensesTotal = pendingExpensesTotal,
+            pendingBeforePaydayTotal = pendingBeforePaydayTotal,
+            freeBalance = freeBalance,
+            commitmentPercent = commitmentPercent,
+            avgMonthlyEssentialExpense = avgMonthlyEssentialExpense,
+            runwayMonths = runwayMonths,
+            usedEssentialCategoriesOnly = usedEssentialCategoriesOnly,
+            accountShares = accountShares,
+            pendingBills = pendingBills
+        )
+    }
+
     // =========================================================
     // EXPORTAÇÃO CSV (Idêntico a export.js com proteção anti-formula)
     // =========================================================

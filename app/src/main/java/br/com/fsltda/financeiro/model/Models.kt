@@ -340,6 +340,32 @@ data class PaydayAllowanceInfo(
     val weeklySlices: List<WeeklySlice>
 )
 
+data class AccountLiquidityShare(
+    val account: BankAccount,
+    val sharePercent: Int
+)
+
+data class ControlPendingBill(
+    val transaction: Transaction,
+    val dueDateIso: String,
+    val dueDateShort: String,
+    val isOverdue: Boolean,
+    val isBeforeNextPayday: Boolean
+)
+
+data class MonthlyControlHealth(
+    val totalBankBalance: Double,
+    val pendingExpensesTotal: Double,
+    val pendingBeforePaydayTotal: Double,
+    val freeBalance: Double,
+    val commitmentPercent: Int,
+    val avgMonthlyEssentialExpense: Double,
+    val runwayMonths: Double?,
+    val usedEssentialCategoriesOnly: Boolean,
+    val accountShares: List<AccountLiquidityShare>,
+    val pendingBills: List<ControlPendingBill>
+)
+
 enum class DashboardTab(val label: String) {
     OVERVIEW("Visão Geral"),
     TRANSACTIONS("Lançamentos"),

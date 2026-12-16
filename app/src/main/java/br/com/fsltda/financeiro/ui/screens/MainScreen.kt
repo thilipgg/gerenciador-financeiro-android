@@ -350,7 +350,8 @@ private fun AuthenticatedDashboardShell(
         state.typeFilter,
         state.statusFilter,
         state.sortField,
-        state.sortAscending
+        state.sortAscending,
+        state.recentlyToggledFeedback
     ) {
         viewModel.filteredMonthTransactions(state)
     }
@@ -574,7 +575,8 @@ private fun AuthenticatedDashboardShell(
                     onAddAccount = viewModel::addAccount,
                     onRemoveAccount = viewModel::removeAccount,
                     onPaydayDayChange = viewModel::updatePaydayDay,
-                    onPaydayModeChange = viewModel::updatePaydayMode
+                    onPaydayModeChange = viewModel::updatePaydayMode,
+                    onTogglePaid = viewModel::togglePaidStatus
                 )
                 DashboardTab.NOTES -> NotesScreen(
                     state = state,

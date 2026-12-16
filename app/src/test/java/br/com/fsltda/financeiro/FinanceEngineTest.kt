@@ -327,5 +327,110 @@ class FinanceEngineTest {
         assertFalse(snap.upcomingDueItems[2].isOverdue)
         assertFalse(snap.upcomingDueItems[2].isUrgent)
     }
+
+    @Test
+    fun `calculateMonthlyControlHealth splits overdue before-payday and next-cycle bills accurately`() {
+        val today = LocalDate.of(2026, 12, 15)
+        val txs = listOf(
+            Transaction(id = "1", description = "Água atrasada", amount = 120.0, type = "expense", category = "Moradia", date = "2026-12-01", dueDate = "2026-12-10", paidStatus = "pending"),
+            Transaction(id = "2", description = "Internet Fibra", amount = 150.0, type = "expense", category = "Moradia", date = "2026-12-05", dueDate = "2026-12-22", paidStatus = "pending"),
+            Transaction(id = "3", description = "Fatura Cartão", amount = 450.0, type = "expense", category = "Lazer", date = "2026-12-08", dueDate = "2027-01-05", paidStatus = "pending"),
+            Transaction(id = "4", description = "Seguro Auto", amount = 300.0, type = "expense", category = "Transporte", date = "2026-12-10", dueDate = "2027-01-08", paidStatus = "pending"),
+            Transaction(id = "5", description = "Mercado Pago", amount = 200.0, type = "expense", category = "Alimentação", date = "2026-12-05", dueDate = "2026-12-05", paidStatus = "paid")
+        )
+        val accounts = listOf(BankAccount(id = "nu", name = "NUBANK", balance = 2000.0))
+
+        val health = FinanceEngine.calculateMonthlyControlHealth(
+            transactions = txs,
+            accounts = accounts,
+            year = 2026,
+            monthZeroBased = 11,
+            payday = 5,
+            referenceDate = today
+        )
+
+        assertEquals(2000.0, health.totalBankBalance, 0.01)
+        assertEquals(1020.0, health.pendingExpensesTotal, 0.01)
+        assertEquals(720.0, health.pendingBeforePaydayTotal, 0.01)
+        assertEquals(980.0, health.freeBalance, 0.01)
+        assertEquals(51, health.commitmentPercent)
+        assertEquals(4, health.pendingBills.size)
+        assertEquals("1", health.pendingBills[0].transaction.id)
+        assertTrue(health.pendingBills[0].isOverdue)
+        assertTrue(health.pendingBills[0].isBeforeNextPayday)
+        assertTrue(health.pendingBills[2].isBeforeNextPayday)
+        assertFalse(health.pendingBills[3].isBeforeNextPayday)
+    }
+
+    @Test
+    fun `calculateMonthlyControlHealth computes essential runway and account shares safely`() {
+        val today = LocalDate.of(2026, 12, 15)
+        val txs = listOf(
+            Transaction(id = "1", description = "Aluguel Dez", amount = 1500.0, type = "expense", category = "Moradia", date = "2026-12-05", paidStatus = "paid"),
+            Transaction(id = "2", description = "Mercado Dez", amount = 500.0, type = "expense", category = "Alimentação", date = "2026-12-10", paidStatus = "paid"),
+            Transaction(id = "3", description = "Cinema Dez", amount = 300.0, type = "expense", category = "Lazer", date = "2026-12-12", paidStatus = "paid"),
+            Transaction(id = "4", description = "Aluguel Nov", amount = 1400.0, type = "expense", category = "Moradia", date = "2026-11-05", paidStatus = "paid"),
+            Transaction(id = "5", description = "Gasolina Nov", amount = 200.0, type = "expense", category = "Transporte", date = "2026-11-10", paidStatus = "paid")
+        )
+        val accounts = listOf(
+            BankAccount(id = "nu", name = "NUBANK", balance = 3600.0),
+            BankAccount(id = "itau", name = "ITAU", balance = 1800.0),
+            BankAccount(id = "carteira", name = "CARTEIRA", balance = -200.0)
+        )
+
+        val health = FinanceEngine.calculateMonthlyControlHealth(
+            transactions = txs,
+            accounts = accounts,
+            year = 2026,
+            monthZeroBased = 11,
+            payday = 5,
+            referenceDate = today
+        )
+
+        // Essenciais: Dez = 2000, Nov = 1600 -> média = 1800
+        assertTrue(health.usedEssentialCategoriesOnly)
+        assertEquals(1800.0, health.avgMonthlyEssentialExpense, 0.01)
+        // totalBankBalance = 3600 + 1800 - 200 = 5200 -> 5200 / 1800 = 2.888...
+        assertEquals(5200.0 / 1800.0, health.runwayMonths ?: 0.0, 0.01)
+        // positiveTotal = 5400 -> Nu = 67%, Itau = 33%, Carteira = 0%
+        assertEquals(67, health.accountShares[0].sharePercent)
+        assertEquals(33, health.accountShares[1].sharePercent)
+        assertEquals(0, health.accountShares[2].sharePercent)
+    }
+
+    @Test
+    fun `calculateMonthlyControlHealth falls back to total expenses and handles zero balances safely`() {
+        val today = LocalDate.of(2026, 12, 15)
+        val nonEssentialOnly = listOf(
+            Transaction(id = "1", description = "Show", amount = 400.0, type = "expense", category = "Lazer", date = "2026-12-03", dueDate = "2026-12-20", paidStatus = "pending")
+        )
+        val accounts = listOf(BankAccount(id = "nu", name = "NUBANK", balance = 0.0))
+
+        val healthFallback = FinanceEngine.calculateMonthlyControlHealth(
+            transactions = nonEssentialOnly,
+            accounts = accounts,
+            year = 2026,
+            monthZeroBased = 11,
+            payday = 5,
+            referenceDate = today
+        )
+        assertFalse(healthFallback.usedEssentialCategoriesOnly)
+        assertEquals(400.0, healthFallback.avgMonthlyEssentialExpense, 0.01)
+        assertEquals(0.0, healthFallback.runwayMonths ?: -1.0, 0.01)
+        assertEquals(100, healthFallback.commitmentPercent)
+        assertEquals(0, healthFallback.accountShares.first().sharePercent)
+
+        val emptyHealth = FinanceEngine.calculateMonthlyControlHealth(
+            transactions = emptyList(),
+            accounts = accounts,
+            year = 2026,
+            monthZeroBased = 11,
+            payday = 5,
+            referenceDate = today
+        )
+        assertNull(emptyHealth.runwayMonths)
+        assertEquals(0, emptyHealth.commitmentPercent)
+        assertTrue(emptyHealth.pendingBills.isEmpty())
+    }
 }
 

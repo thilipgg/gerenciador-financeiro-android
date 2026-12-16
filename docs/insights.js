@@ -1,5 +1,5 @@
 // insights.js — motor de insights, orçamentos, metas e projeção (100% client-side)
-import { isTransactionInMonth, normalizeTransactionType } from './utils.js';
+import { isTransactionInMonth, normalizeStatus, normalizeTransactionType } from './utils.js';
 import { generateOccurrencesForMonth } from './recurrence.js';
 
 function normalizeRefDate(ref) {
@@ -446,5 +446,125 @@ export function calculatePaydayAllowance({
         weeklyAllowance,
         weeksRemaining,
         weeklySlices,
+    };
+}
+
+const ESSENTIAL_EXPENSE_CATEGORIES = new Set(['Moradia', 'Alimentação', 'Transporte']);
+
+function parseIsoDateSafe(raw) {
+    if (!raw) return null;
+    const m = String(raw).slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return null;
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    return Number.isNaN(d.getTime()) ? null : d;
+}
+
+export function calculateMonthlyControlHealth({
+    transactions = [],
+    accounts = [],
+    year,
+    month,
+    payday = 5,
+    referenceDate = new Date(),
+} = {}) {
+    const safeRef = referenceDate instanceof Date ? referenceDate : new Date();
+    const today = new Date(safeRef.getFullYear(), safeRef.getMonth(), safeRef.getDate());
+    const targetYear = Number.isFinite(year) ? year : today.getFullYear();
+    const targetMonth = Number.isFinite(month) ? month : today.getMonth();
+
+    const safePayday = Math.min(28, Math.max(1, parseInt(payday, 10) || 5));
+    const nextPayday = today.getDate() < safePayday
+        ? new Date(today.getFullYear(), today.getMonth(), safePayday)
+        : new Date(today.getFullYear(), today.getMonth() + 1, safePayday);
+
+    const accList = Array.isArray(accounts) ? accounts : [];
+    const txList = Array.isArray(transactions) ? transactions : [];
+
+    const totalBankBalance = accList.reduce((s, a) => s + (Number(a?.balance) || 0), 0);
+
+    const pendingBills = txList
+        .filter((tx) =>
+            isTransactionInMonth(tx, targetYear, targetMonth) &&
+            normalizeTransactionType(tx?.type) === 'expense' &&
+            normalizeStatus(tx?.paid_status) === 'pending'
+        )
+        .map((tx) => {
+            const due = parseIsoDateSafe(tx?.due_date) || parseIsoDateSafe(tx?.date) || today;
+            const dueY = due.getFullYear();
+            const dueM = String(due.getMonth() + 1).padStart(2, '0');
+            const dueD = String(due.getDate()).padStart(2, '0');
+            return {
+                transaction: tx,
+                dueTime: due.getTime(),
+                dueDateIso: `${dueY}-${dueM}-${dueD}`,
+                dueDateShort: formatShortDayMonth(due),
+                isOverdue: due.getTime() < today.getTime(),
+                isBeforeNextPayday: due.getTime() <= nextPayday.getTime(),
+            };
+        })
+        .sort((a, b) => (a.dueTime - b.dueTime) || ((Number(b.transaction?.amount) || 0) - (Number(a.transaction?.amount) || 0)))
+        .map(({ dueTime, ...rest }) => rest);
+
+    const pendingExpensesTotal = pendingBills.reduce((s, b) => s + (Number(b.transaction?.amount) || 0), 0);
+    const pendingBeforePaydayTotal = pendingBills
+        .filter((b) => b.isBeforeNextPayday)
+        .reduce((s, b) => s + (Number(b.transaction?.amount) || 0), 0);
+    const freeBalance = totalBankBalance - pendingExpensesTotal;
+    const commitmentPercent = pendingExpensesTotal <= 0
+        ? 0
+        : totalBankBalance <= 0
+            ? 100
+            : Math.max(0, Math.round((pendingExpensesTotal / totalBankBalance) * 100));
+
+    const totalMonthlyExpenses = [];
+    const essentialMonthlyTotals = [];
+    for (let offset = 0; offset <= 2; offset++) {
+        const refYm = new Date(targetYear, targetMonth - offset, 1);
+        const y = refYm.getFullYear();
+        const m = refYm.getMonth();
+        const monthExpenses = txList.filter((t) =>
+            normalizeTransactionType(t?.type) === 'expense' && isTransactionInMonth(t, y, m)
+        );
+        const totalExp = monthExpenses.reduce((s, t) => s + (Number(t?.amount) || 0), 0);
+        if (totalExp > 0) {
+            totalMonthlyExpenses.push(totalExp);
+            const essExp = monthExpenses
+                .filter((t) => ESSENTIAL_EXPENSE_CATEGORIES.has(String(t?.category || '').trim()))
+                .reduce((s, t) => s + (Number(t?.amount) || 0), 0);
+            essentialMonthlyTotals.push(essExp);
+        }
+    }
+
+    const hasEssential = essentialMonthlyTotals.some((v) => v > 0);
+    const avgMonthlyEssentialExpense = hasEssential
+        ? essentialMonthlyTotals.reduce((a, b) => a + b, 0) / essentialMonthlyTotals.length
+        : totalMonthlyExpenses.length > 0
+            ? totalMonthlyExpenses.reduce((a, b) => a + b, 0) / totalMonthlyExpenses.length
+            : 0;
+    const usedEssentialCategoriesOnly = hasEssential || totalMonthlyExpenses.length === 0;
+    const runwayMonths = avgMonthlyEssentialExpense > 0
+        ? Math.max(0, totalBankBalance) / avgMonthlyEssentialExpense
+        : null;
+
+    const positiveTotal = accList.reduce((s, a) => s + Math.max(0, Number(a?.balance) || 0), 0);
+    const accountShares = accList.map((account) => {
+        const bal = Math.max(0, Number(account?.balance) || 0);
+        return {
+            account,
+            sharePercent: positiveTotal > 0 ? Math.round((bal / positiveTotal) * 100) : 0,
+        };
+    });
+
+    return {
+        totalBankBalance,
+        pendingExpensesTotal,
+        pendingBeforePaydayTotal,
+        freeBalance,
+        commitmentPercent,
+        avgMonthlyEssentialExpense,
+        runwayMonths,
+        usedEssentialCategoriesOnly,
+        accountShares,
+        pendingBills,
     };
 }

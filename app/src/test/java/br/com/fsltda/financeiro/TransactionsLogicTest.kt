@@ -2,6 +2,8 @@ package br.com.fsltda.financeiro
 
 import br.com.fsltda.financeiro.domain.FinanceEngine
 import br.com.fsltda.financeiro.model.Transaction
+import br.com.fsltda.financeiro.ui.MainUiState
+import br.com.fsltda.financeiro.ui.MainViewModel
 import br.com.fsltda.financeiro.ui.screens.ListEntry
 import br.com.fsltda.financeiro.ui.screens.buildTransactionListEntries
 import org.junit.Assert.assertEquals
@@ -115,5 +117,49 @@ class TransactionsLogicTest {
         val entries = buildTransactionListEntries(txs, grouped = false)
         assertTrue(entries.filterIsInstance<ListEntry.Header>().isEmpty())
         assertEquals(2, entries.filterIsInstance<ListEntry.Item>().size)
+    }
+
+    @Test
+    fun pendingFilter_removesPaidItemOnceFeedbackStampExpires() {
+        val paidItem = Transaction(
+            id = "tx-1",
+            description = "Energia",
+            amount = 245.0,
+            type = "expense",
+            category = "Moradia",
+            date = "2026-12-10",
+            dueDate = "2026-12-18",
+            paidStatus = "paid"
+        )
+        val pendingItem = Transaction(
+            id = "tx-2",
+            description = "Internet",
+            amount = 120.0,
+            type = "expense",
+            category = "Moradia",
+            date = "2026-12-10",
+            dueDate = "2026-12-22",
+            paidStatus = "pending"
+        )
+
+        val duringFeedbackState = MainUiState(
+            selectedYear = 2026,
+            selectedMonth = 11,
+            statusFilter = "pending",
+            transactions = listOf(paidItem, pendingItem),
+            recentlyToggledFeedback = mapOf("tx-1" to "paid")
+        )
+        val duringFeedbackIds = MainViewModel.filterMonthTransactions(duringFeedbackState).map { it.id }
+        assertEquals(listOf("tx-1", "tx-2"), duringFeedbackIds)
+
+        // Quando o selo de 480ms expira, transactions não muda, apenas recentlyToggledFeedback é limpo:
+        // tx-1 deve sair imediatamente da lista filtrada para pendentes.
+        val afterFeedbackState = duringFeedbackState.copy(recentlyToggledFeedback = emptyMap())
+        val afterFeedbackIds = MainViewModel.filterMonthTransactions(afterFeedbackState).map { it.id }
+        assertEquals(listOf("tx-2"), afterFeedbackIds)
+
+        // Mesma garantia no filtro "paid": pendente sai após expirar o selo
+        val paidFilterExpired = afterFeedbackState.copy(statusFilter = "paid")
+        assertEquals(listOf("tx-1"), MainViewModel.filterMonthTransactions(paidFilterExpired).map { it.id })
     }
 }

@@ -30,7 +30,7 @@
 
     <link rel="stylesheet" href="style.css?v=3" />
     <link rel="stylesheet" href="phone-style.css?v=3" />
-    <link rel="stylesheet" href="obsidian-theme.css?v=8" />
+    <link rel="stylesheet" href="obsidian-theme.css?v=9" />
     <link rel="stylesheet" href="shopping.css?v=6" />
 
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
@@ -809,149 +809,238 @@
                   </div>
                 </div>
               </div>
-              <div class="monthly-dashboard">
-                <div id="card-calculo" class="card-calculo glass">
-                  <div
-                    id="card-pendencias"
-                    class="card-valores monthly-summary-card"
-                  >
-                    <div class="monthly-summary-icon">
-                      <i class="ri-time-line"></i>
-                    </div>
-                    <div>
-                      <span class="monthly-summary-label"
-                        >Despesas pendentes</span
-                      >
-                      <strong class="span-valor valor-negativo">R$ 0,00</strong>
-                    </div>
-                  </div>
-                  <div
-                    id="card-total-bancos"
-                    class="card-valores monthly-summary-card"
-                  >
-                    <div class="monthly-summary-icon">
-                      <i class="ri-wallet-3-line"></i>
-                    </div>
-                    <div>
-                      <span class="monthly-summary-label">Total em contas</span>
-                      <strong class="span-valor valor-positivo">R$ 0,00</strong>
+              <div class="monthly-dashboard cfo-dashboard">
+                <!-- Hero Fixo Compacto — Saldo Livre + Limite/Dia -->
+                <div class="cfo-hero glass">
+                  <div class="cfo-hero-left">
+                    <span class="cfo-hero-eyebrow">SALDO LIVRE</span>
+                    <strong id="card-resultado" class="cfo-hero-value">
+                      <span class="span-valor">R$ 0,00</span>
+                    </strong>
+                    <div class="cfo-hero-breakdown">
+                      <span id="card-total-bancos" class="cfo-hero-chip">
+                        Contas <strong class="span-valor">R$ 0,00</strong>
+                      </span>
+                      <span class="cfo-hero-dot" aria-hidden="true">·</span>
+                      <span id="card-pendencias" class="cfo-hero-chip">
+                        Pend. <strong class="span-valor">R$ 0,00</strong>
+                      </span>
                     </div>
                   </div>
-                  <div
-                    id="card-resultado"
-                    class="card-valores monthly-summary-card"
+                  <div class="cfo-hero-right">
+                    <span class="cfo-hero-eyebrow">
+                      LIMITE/DIA <span id="cfo-hero-days" class="cfo-tnum">(--d)</span>
+                    </span>
+                    <strong id="cfo-hero-daily" class="cfo-hero-daily cfo-money-val">R$ 0,00</strong>
+                    <span id="cfo-hero-next-payday" class="cfo-hero-pill">Próx. --/--</span>
+                  </div>
+                </div>
+
+                <!-- 3 Sub-abas Modulares (Ritmo · Contas · Saúde) -->
+                <div class="cfo-subtabs glass" role="tablist" aria-label="Seções do Controle Mensal">
+                  <button
+                    type="button"
+                    role="tab"
+                    id="cfo-tab-ritmo"
+                    class="cfo-subtab-btn active"
+                    data-cfo-tab="ritmo"
+                    aria-selected="true"
+                    aria-controls="cfo-panel-ritmo"
+                    tabindex="0"
                   >
-                    <div class="monthly-summary-icon">
-                      <i class="ri-line-chart-line"></i>
+                    <i class="ri-calendar-todo-line" aria-hidden="true"></i>
+                    <span>Ritmo</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    id="cfo-tab-contas"
+                    class="cfo-subtab-btn"
+                    data-cfo-tab="contas"
+                    aria-selected="false"
+                    aria-controls="cfo-panel-contas"
+                    tabindex="-1"
+                  >
+                    <i class="ri-bank-line" aria-hidden="true"></i>
+                    <span>Contas</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    id="cfo-tab-saude"
+                    class="cfo-subtab-btn"
+                    data-cfo-tab="saude"
+                    aria-selected="false"
+                    aria-controls="cfo-panel-saude"
+                    tabindex="-1"
+                  >
+                    <i class="ri-shield-check-line" aria-hidden="true"></i>
+                    <span>Saúde</span>
+                    <span id="cfo-saude-badge" class="cfo-tab-badge" hidden>0</span>
+                  </button>
+                </div>
+
+                <!-- Painel 1: Ritmo até o Pagamento -->
+                <div id="cfo-panel-ritmo" class="cfo-tabpanel" role="tabpanel" aria-labelledby="cfo-tab-ritmo">
+                  <div id="payday-allowance-panel" class="payday-panel cfo-card glass">
+                    <div class="payday-header">
+                      <div class="payday-title-group">
+                        <div class="payday-title-row">
+                          <h4>
+                            <i class="ri-calendar-todo-line" aria-hidden="true"></i>
+                            Controle até Dia <span id="payday-day-heading" class="cfo-tnum">05</span>
+                          </h4>
+                          <span id="payday-countdown-badge" class="payday-countdown-badge">Faltam -- dias</span>
+                        </div>
+                        <p id="payday-base-caption" class="text-muted">
+                          Cálculo automático com base no saldo somado das suas contas.
+                        </p>
+                      </div>
+
+                      <div class="payday-controls">
+                        <div class="cfo-payday-stepper" role="group" aria-label="Dia do pagamento">
+                          <button type="button" id="payday-day-minus" class="cfo-step-btn" aria-label="Diminuir dia do pagamento">−</button>
+                          <label class="payday-day-picker" for="payday-day-input" title="Dia do próximo pagamento">
+                            <span>Dia</span>
+                            <input
+                              id="payday-day-input"
+                              type="number"
+                              inputmode="numeric"
+                              min="1"
+                              max="28"
+                              value="5"
+                              aria-label="Dia do pagamento"
+                            />
+                          </label>
+                          <button type="button" id="payday-day-plus" class="cfo-step-btn" aria-label="Aumentar dia do pagamento">+</button>
+                        </div>
+
+                        <div class="payday-mode-switch" role="group" aria-label="Base de cálculo do limite">
+                          <button
+                            type="button"
+                            class="payday-mode-btn active"
+                            data-mode="accounts"
+                          >
+                            Saldo em contas
+                          </button>
+                          <button
+                            type="button"
+                            class="payday-mode-btn"
+                            data-mode="after-pending"
+                          >
+                            Após pendências
+                          </button>
+                        </div>
+                      </div>
                     </div>
-                    <div>
-                      <span class="monthly-summary-label"
-                        >Saldo após pendências</span
+
+                    <div class="payday-metrics-grid">
+                      <div class="payday-metric-card payday-metric-daily">
+                        <div class="payday-metric-icon">
+                          <i class="ri-sun-line" aria-hidden="true"></i>
+                        </div>
+                        <div class="payday-metric-body">
+                          <span class="payday-metric-label">Limite por dia</span>
+                          <strong id="val-daily-allowance" class="payday-metric-value">R$ 0,00</strong>
+                          <span id="hint-daily-allowance" class="payday-metric-hint">por dia até o dia 05</span>
+                        </div>
+                      </div>
+
+                      <div class="payday-metric-card payday-metric-weekly">
+                        <div class="payday-metric-icon">
+                          <i class="ri-calendar-2-line" aria-hidden="true"></i>
+                        </div>
+                        <div class="payday-metric-body">
+                          <span class="payday-metric-label">Limite por semana</span>
+                          <strong id="val-weekly-allowance" class="payday-metric-value">R$ 0,00</strong>
+                          <span id="hint-weekly-allowance" class="payday-metric-hint">média para 7 dias</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="payday-cycle-wrap">
+                      <div class="payday-cycle-meta">
+                        <span id="payday-cycle-range">Ciclo: -- → --</span>
+                        <span id="payday-cycle-pct">0% do ciclo</span>
+                      </div>
+                      <div class="payday-cycle-bar">
+                        <div id="payday-cycle-fill" class="payday-cycle-fill" style="width: 0%"></div>
+                      </div>
+                    </div>
+
+                    <div id="payday-weeks-breakdown" class="payday-weeks-grid"></div>
+                  </div>
+                </div>
+
+                <!-- Painel 2: Contas & Distribuição de Liquidez -->
+                <div id="cfo-panel-contas" class="cfo-tabpanel" role="tabpanel" aria-labelledby="cfo-tab-contas" hidden>
+                  <div class="cfo-card glass">
+                    <div class="cfo-card-head">
+                      <h4>Distribuição de Liquidez</h4>
+                      <strong id="cfo-liquidity-total" class="cfo-money-val">R$ 0,00</strong>
+                    </div>
+                    <div id="cfo-liquidity-bar" class="cfo-liquidity-bar" aria-hidden="true"></div>
+                    <div id="cfo-liquidity-legend" class="cfo-liquidity-legend"></div>
+                  </div>
+
+                  <div class="monthly-accounts-panel cfo-card glass">
+                    <div class="monthly-panel-heading">
+                      <div>
+                        <h4>Saldos das contas <span id="cfo-accounts-count" class="cfo-count-pill">0</span></h4>
+                        <p>Toque em uma conta para ajustar o saldo ou remover.</p>
+                      </div>
+                      <button
+                        type="button"
+                        id="open-account-modal-btn"
+                        class="btn-primary btn-compact"
                       >
-                      <strong class="span-valor">R$ 0,00</strong>
+                        <i class="ri-add-line" aria-hidden="true"></i> Nova conta
+                      </button>
+                    </div>
+                    <div id="div-saldo" class="div-saldo cfo-accounts-grid">
+                      <!-- Contas renderizadas dinamicamente via JS -->
                     </div>
                   </div>
                 </div>
 
-                <!-- ========== CONTROLE DIÁRIO E SEMANAL ATÉ O PAGAMENTO ========== -->
-                <div id="payday-allowance-panel" class="payday-panel glass">
-                  <div class="payday-header">
-                    <div class="payday-title-group">
-                      <div class="payday-title-row">
-                        <h4><i class="ri-calendar-todo-line"></i> Quanto posso gastar até o pagamento</h4>
-                        <span id="payday-countdown-badge" class="payday-countdown-badge">Faltam -- dias</span>
-                      </div>
-                      <p id="payday-base-caption" class="text-muted">
-                        Cálculo automático com base no saldo somado das suas contas.
-                      </p>
+                <!-- Painel 3: Saúde Financeira & Obrigações -->
+                <div id="cfo-panel-saude" class="cfo-tabpanel" role="tabpanel" aria-labelledby="cfo-tab-saude" hidden>
+                  <div class="cfo-card glass">
+                    <div class="cfo-card-head">
+                      <h4>Diagnóstico de Saúde</h4>
+                      <span id="cfo-health-badge" class="cfo-health-badge ok">Saudável</span>
                     </div>
 
-                    <div class="payday-controls">
-                      <label class="payday-day-picker" for="payday-day-input" title="Dia do próximo pagamento">
-                        <span>Dia pagto</span>
-                        <input
-                          id="payday-day-input"
-                          type="number"
-              inputmode="decimal"
-                          min="1"
-                          max="28"
-                          value="5"
-                          inputmode="numeric"
-                        />
-                      </label>
+                    <div class="cfo-health-grid">
+                      <div class="cfo-kpi-tile">
+                        <span class="cfo-kpi-label">Fôlego Reserva</span>
+                        <strong id="cfo-health-runway" class="cfo-kpi-val cfo-tnum">—</strong>
+                        <span id="cfo-health-runway-hint" class="cfo-kpi-hint">gastos essenciais/mês</span>
+                      </div>
+                      <div class="cfo-kpi-tile">
+                        <span class="cfo-kpi-label">Comprometido</span>
+                        <strong id="cfo-health-committed" class="cfo-kpi-val cfo-tnum">0%</strong>
+                        <span id="cfo-health-committed-hint" class="cfo-kpi-hint cfo-money-val">R$ 0,00 / R$ 0,00</span>
+                      </div>
+                    </div>
 
-                      <div class="payday-mode-switch" role="group" aria-label="Base de cálculo do limite">
-                        <button
-                          type="button"
-                          class="payday-mode-btn active"
-                          data-mode="accounts"
-                        >
-                          Saldo em contas
-                        </button>
-                        <button
-                          type="button"
-                          class="payday-mode-btn"
-                          data-mode="after-pending"
-                        >
-                          Após pendências
-                        </button>
+                    <div class="cfo-cutoff-bar">
+                      <div class="cfo-cutoff-col">
+                        <span id="cfo-cutoff-before-label">Vence até dia 05</span>
+                        <strong id="cfo-cutoff-before-val" class="cfo-money-val">R$ 0,00</strong>
+                      </div>
+                      <div class="cfo-cutoff-col right">
+                        <span>Restante do mês</span>
+                        <strong id="cfo-cutoff-after-val" class="cfo-money-val">R$ 0,00</strong>
                       </div>
                     </div>
                   </div>
 
-                  <div class="payday-metrics-grid">
-                    <div class="payday-metric-card payday-metric-daily">
-                      <div class="payday-metric-icon">
-                        <i class="ri-sun-line"></i>
-                      </div>
-                      <div class="payday-metric-body">
-                        <span class="payday-metric-label">Limite por dia</span>
-                        <strong id="val-daily-allowance" class="payday-metric-value">R$ 0,00</strong>
-                        <span id="hint-daily-allowance" class="payday-metric-hint">por dia até o dia 05</span>
-                      </div>
+                  <div class="cfo-card glass">
+                    <div class="cfo-card-head">
+                      <h4 id="cfo-pending-bills-title">Próximas Obrigações (0)</h4>
                     </div>
-
-                    <div class="payday-metric-card payday-metric-weekly">
-                      <div class="payday-metric-icon">
-                        <i class="ri-calendar-2-line"></i>
-                      </div>
-                      <div class="payday-metric-body">
-                        <span class="payday-metric-label">Limite por semana</span>
-                        <strong id="val-weekly-allowance" class="payday-metric-value">R$ 0,00</strong>
-                        <span id="hint-weekly-allowance" class="payday-metric-hint">média para 7 dias</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div class="payday-cycle-wrap">
-                    <div class="payday-cycle-meta">
-                      <span id="payday-cycle-range">Ciclo: -- → --</span>
-                      <span id="payday-cycle-pct">0% do ciclo</span>
-                    </div>
-                    <div class="payday-cycle-bar">
-                      <div id="payday-cycle-fill" class="payday-cycle-fill" style="width: 0%"></div>
-                    </div>
-                  </div>
-
-                  <div id="payday-weeks-breakdown" class="payday-weeks-grid"></div>
-                </div>
-
-                <div class="monthly-accounts-panel glass">
-                  <div class="monthly-panel-heading">
-                    <div>
-                      <h4>Saldos das contas</h4>
-                      <p>Atualize os valores ou adicione suas contas para sincronizar o cálculo.</p>
-                    </div>
-                    <button
-                      type="button"
-                      id="open-account-modal-btn"
-                      class="btn-primary btn-compact"
-                    >
-                      <i class="ri-add-line"></i> Nova conta
-                    </button>
-                  </div>
-                  <div id="div-saldo" class="div-saldo">
-                    <!-- Contas renderizadas dinamicamente via JS -->
+                    <div id="cfo-pending-bills-list" class="cfo-bills-list"></div>
                   </div>
                 </div>
               </div>
@@ -1768,7 +1857,7 @@
     <div id="toast-container" class="toast-container"></div>
 
     <!-- Script Principal -->
-    <script type="module" src="app.js?v=6"></script>
+    <script type="module" src="app.js?v=7"></script>
     <script type="module" src="shopping.js?v=6"></script>
     <script>
       (function () {

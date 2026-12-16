@@ -1,6 +1,6 @@
 /* ==========================================================================
    F.S. LTDA — AURORA GLASS UNIFICADO (HARMONIA 1) + OTIMIZAÇÕES iOS PWA
-   Estilo idêntico ao aplicativo Android v2.7.0
+   Estilo idêntico ao aplicativo Android v2.8.0
    ========================================================================== */
 
 :root {
@@ -528,10 +528,17 @@ body {
 body.fs-privacy-mode .widget-value,
 body.fs-privacy-mode .span-valor,
 body.fs-privacy-mode .payday-metric-value,
+body.fs-privacy-mode .payday-week-amount,
 body.fs-privacy-mode .cockpit-hero-value,
 body.fs-privacy-mode .cockpit-pill strong,
 body.fs-privacy-mode .tx-amount,
-body.fs-privacy-mode .mobile-tx-amount {
+body.fs-privacy-mode .mobile-tx-amount,
+body.fs-privacy-mode .cfo-hero-value,
+body.fs-privacy-mode .cfo-hero-daily,
+body.fs-privacy-mode .cfo-acc-balance,
+body.fs-privacy-mode .cfo-money-val,
+body.fs-privacy-mode .cfo-kpi-val,
+body.fs-privacy-mode .monthly-account-input {
   filter: blur(7px);
   user-select: none;
 }
@@ -1404,6 +1411,746 @@ button.tx-status.tx-stamp-pending {
   color: var(--warning) !important;
   border: 1px solid rgba(251, 191, 36, 0.5) !important;
   font-weight: 800 !important;
+}
+
+/* =========================================================
+   ABA CONTROLE — OPÇÃO 3 CFO MODULAR (RITMO / CONTAS / SAÚDE)
+   ========================================================= */
+.cfo-tnum,
+.cfo-money-val {
+  font-variant-numeric: tabular-nums;
+}
+
+#tab-monthly .cfo-dashboard {
+  max-width: 960px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+#tab-monthly .cfo-tabpanel[hidden] {
+  display: none !important;
+}
+
+#tab-monthly .cfo-tabpanel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Hero Fixo Compacto Aurora Glass */
+.cfo-hero {
+  border-radius: 22px;
+  padding: 16px 18px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 14px;
+}
+
+:root.dark .cfo-hero {
+  background: linear-gradient(135deg, rgba(6, 78, 59, 0.56), rgba(14, 116, 144, 0.40)) !important;
+  border: 1px solid rgba(46, 230, 166, 0.34) !important;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.40), 0 0 24px rgba(46, 230, 166, 0.10) !important;
+}
+
+:root:not(.dark) .cfo-hero {
+  background: linear-gradient(135deg, #d1fae5, #cffafe) !important;
+  border: 1px solid #a7f3d0 !important;
+  box-shadow: 0 8px 24px rgba(5, 40, 32, 0.08) !important;
+}
+
+.cfo-hero-left,
+.cfo-hero-right {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.cfo-hero-right {
+  align-items: flex-end;
+  text-align: right;
+}
+
+.cfo-hero-eyebrow {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.7px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.cfo-hero-value {
+  display: block;
+  margin-top: 2px;
+  font-size: clamp(22px, 4.2vw, 27px);
+  font-weight: 900;
+  line-height: 1.15;
+}
+
+.cfo-hero-value .span-valor.valor-positivo {
+  color: var(--success);
+}
+
+.cfo-hero-value .span-valor.valor-negativo {
+  color: var(--danger);
+}
+
+.cfo-hero-breakdown {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.cfo-hero-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cfo-hero-chip strong {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.cfo-hero-chip .valor-positivo { color: var(--text-main); }
+.cfo-hero-chip .valor-negativo { color: var(--danger); }
+
+.cfo-hero-daily {
+  margin-top: 2px;
+  font-size: clamp(18px, 3.6vw, 22px);
+  font-weight: 900;
+  color: var(--info);
+  line-height: 1.15;
+}
+
+.cfo-hero-daily.is-deficit {
+  color: var(--danger);
+}
+
+.cfo-hero-pill {
+  margin-top: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(14, 21, 38, 0.72);
+  border: 1px solid var(--border);
+  color: var(--text-main);
+  font-variant-numeric: tabular-nums;
+}
+
+:root:not(.dark) .cfo-hero-pill {
+  background: rgba(255, 255, 255, 0.88);
+}
+
+/* Barra de 3 Sub-abas */
+.cfo-subtabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 5px;
+  border-radius: 18px;
+}
+
+.cfo-subtab-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 8px 10px;
+  border-radius: 13px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+.cfo-subtab-btn:hover {
+  color: var(--text-main);
+}
+
+.cfo-subtab-btn.active {
+  background: var(--primary-light);
+  color: var(--primary);
+  border-color: color-mix(in srgb, var(--primary) 38%, transparent);
+  font-weight: 800;
+}
+
+.cfo-subtab-btn:focus-visible,
+.cfo-step-btn:focus-visible,
+.cfo-account-header:focus-visible,
+.cfo-delta-btn:focus-visible,
+.cfo-pay-bill-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.cfo-tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  background: var(--warning-light);
+  color: var(--warning);
+}
+
+.cfo-tab-badge.is-urgent {
+  background: var(--danger-light);
+  color: var(--danger);
+}
+
+/* Cards modulares */
+.cfo-card {
+  border-radius: 20px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cfo-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.cfo-card-head h4 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text-main);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cfo-count-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  background: var(--primary-light);
+  color: var(--primary);
+}
+
+/* Stepper Dia Pagto */
+.cfo-payday-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cfo-step-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--text-main);
+  font-size: 16px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.cfo-step-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+#tab-monthly .cfo-dashboard .payday-day-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 34px;
+  padding: 0 9px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+#tab-monthly .cfo-dashboard #payday-day-input {
+  width: 38px !important;
+  min-height: 28px !important;
+  height: 28px !important;
+  padding: 0 !important;
+  font-size: 14px !important;
+  font-weight: 800 !important;
+  text-align: center;
+  border: none !important;
+  background: transparent !important;
+  color: var(--text-main) !important;
+}
+
+#tab-monthly .cfo-dashboard .payday-week-pill.is-current {
+  background: var(--primary-light);
+  border-color: color-mix(in srgb, var(--primary) 40%, transparent);
+}
+
+#tab-monthly .cfo-dashboard .payday-week-pill.is-current .payday-week-title {
+  color: var(--primary);
+}
+
+/* Distribuição de Liquidez */
+.cfo-liquidity-bar {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  display: flex;
+}
+
+.cfo-liquidity-seg {
+  height: 100%;
+  display: block;
+}
+
+.cfo-liquidity-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+
+.cfo-legend-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.cfo-legend-chip strong {
+  color: var(--text-main);
+  font-weight: 800;
+}
+
+.cfo-legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+/* Cartões Tap-to-Edit das Contas */
+#tab-monthly .cfo-dashboard #div-saldo.cfo-accounts-grid {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 10px !important;
+}
+
+.cfo-account-card {
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--cfo-stripe, var(--primary)) !important;
+  border-radius: 16px;
+  overflow: hidden;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.cfo-account-card.is-expanded {
+  border-color: color-mix(in srgb, var(--cfo-stripe, var(--primary)) 55%, var(--border));
+}
+
+.cfo-account-header {
+  width: 100%;
+  min-height: 56px;
+  padding: 11px 12px;
+  background: transparent;
+  border: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  text-align: left;
+  color: var(--text-main);
+}
+
+.cfo-acc-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.cfo-acc-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  color: var(--cfo-stripe, var(--primary));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 17px;
+  flex-shrink: 0;
+}
+
+.cfo-acc-titles {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.cfo-acc-name {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text-main);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cfo-acc-share {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.cfo-acc-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.cfo-acc-balance {
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.cfo-acc-balance.valor-positivo { color: var(--success); }
+.cfo-acc-balance.valor-negativo { color: var(--danger); }
+
+.cfo-acc-chevron {
+  font-size: 16px;
+  color: var(--text-muted);
+}
+
+.cfo-account-editor {
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.cfo-account-editor[hidden] {
+  display: none !important;
+}
+
+.cfo-acc-input-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+#tab-monthly .cfo-dashboard .monthly-account-input {
+  width: 100% !important;
+  min-height: 44px !important;
+  height: auto !important;
+  padding: 9px 12px !important;
+  font-size: 16px !important;
+  font-weight: 700 !important;
+  border-radius: 11px !important;
+  font-variant-numeric: tabular-nums;
+}
+
+.cfo-acc-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cfo-acc-deltas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cfo-delta-btn {
+  min-height: 32px;
+  padding: 5px 10px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.cfo-delta-btn.neg {
+  background: var(--danger-light);
+  color: var(--danger);
+}
+
+.cfo-delta-btn.pos {
+  background: var(--success-light);
+  color: var(--success);
+}
+
+.cfo-acc-remove-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: auto !important;
+  height: auto !important;
+  padding: 6px 10px !important;
+  border-radius: 9px !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  color: var(--danger) !important;
+  background: transparent !important;
+  border: 1px solid rgba(255, 92, 124, 0.32) !important;
+}
+
+/* Painel Saúde */
+.cfo-health-badge {
+  font-size: 11.5px;
+  font-weight: 800;
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+
+.cfo-health-badge.ok { background: var(--success-light); color: var(--success); }
+.cfo-health-badge.warn { background: var(--warning-light); color: var(--warning); }
+.cfo-health-badge.danger { background: var(--danger-light); color: var(--danger); }
+
+.cfo-health-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.cfo-kpi-tile {
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.cfo-kpi-label {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.cfo-kpi-val {
+  font-size: 19px;
+  font-weight: 900;
+  color: var(--text-main);
+}
+
+.cfo-kpi-val.is-ok { color: var(--success); }
+.cfo-kpi-val.is-warn { color: var(--warning); }
+.cfo-kpi-val.is-danger { color: var(--danger); }
+
+.cfo-kpi-hint {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cfo-cutoff-bar {
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 11px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.cfo-cutoff-col {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cfo-cutoff-col.right {
+  text-align: right;
+  align-items: flex-end;
+}
+
+.cfo-cutoff-col span {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.cfo-cutoff-col strong {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text-main);
+}
+
+.cfo-cutoff-col strong.is-danger { color: var(--danger); }
+.cfo-cutoff-col strong.is-ok { color: var(--success); }
+
+.cfo-bills-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cfo-bills-empty {
+  background: var(--success-light);
+  color: var(--success);
+  border-radius: 14px;
+  padding: 13px 14px;
+  font-size: 13px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cfo-bill-row {
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--warning) !important;
+  border-radius: 14px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.cfo-bill-row.is-urgent {
+  border-left-color: var(--danger) !important;
+}
+
+.cfo-bill-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.cfo-bill-desc {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-main);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cfo-bill-meta {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.cfo-bill-meta.is-urgent {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.cfo-bill-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  flex-shrink: 0;
+}
+
+.cfo-bill-amount {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--danger);
+}
+
+.cfo-pay-bill-btn {
+  min-height: 34px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--primary-light);
+  color: var(--primary);
+  border: 1px solid color-mix(in srgb, var(--primary) 38%, transparent);
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+@media (max-width: 900px) {
+  .cfo-hero {
+    padding: 14px;
+    border-radius: 18px;
+    gap: 10px;
+  }
+
+  .cfo-card {
+    padding: 13px !important;
+    border-radius: 18px !important;
+  }
+
+  #tab-monthly .cfo-dashboard #div-saldo.cfo-accounts-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  #tab-monthly .cfo-dashboard #payday-base-caption {
+    display: block !important;
+    font-size: 12px !important;
+  }
+
+  #tab-monthly .cfo-dashboard .payday-metric-hint,
+  #tab-monthly .cfo-dashboard .payday-week-range {
+    display: block !important;
+    font-size: 11.5px !important;
+  }
+
+  #tab-monthly .cfo-dashboard .payday-week-pill {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    padding: 9px 10px !important;
+  }
+
+  #tab-monthly .cfo-dashboard .payday-controls {
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cfo-subtab-btn,
+  .cfo-account-card {
+    transition: none !important;
+  }
 }
 
 

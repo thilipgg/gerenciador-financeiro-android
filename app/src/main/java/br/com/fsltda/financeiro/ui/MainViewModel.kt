@@ -574,50 +574,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun filteredMonthTransactions(state: MainUiState = _uiState.value): List<Transaction> {
-        val monthTx = state.transactions.filter {
-            FinanceEngine.isTransactionInMonth(it, state.selectedYear, state.selectedMonth)
-        }
-        val q = state.searchQuery.trim().lowercase(FinanceEngine.LOCALE_PT_BR)
-        val filtered = monthTx.filter { tx ->
-            val matchQuery = q.isEmpty() ||
-                tx.description.lowercase(FinanceEngine.LOCALE_PT_BR).contains(q) ||
-                tx.category.lowercase(FinanceEngine.LOCALE_PT_BR).contains(q)
-
-            val normType = FinanceEngine.normalizeTransactionType(tx.type)
-            val matchType = state.typeFilter == "all" || normType == state.typeFilter
-
-            val normStatus = FinanceEngine.normalizeStatus(tx.paidStatus)
-            val isOverdue = FinanceEngine.isOverdueTransaction(tx)
-            val inStampFeedback = tx.id in state.recentlyToggledFeedback
-            val matchStatus = inStampFeedback || when (state.statusFilter) {
-                "paid" -> normStatus == "paid"
-                "pending" -> normStatus == "pending"
-                "overdue" -> isOverdue
-                else -> true
-            }
-
-            matchQuery && matchType && matchStatus
-        }
-
-        val comparator = Comparator<Transaction> { a, b ->
-            val cmp = when (state.sortField) {
-                SortField.AMOUNT -> a.amount.compareTo(b.amount)
-                SortField.DATE -> a.date.compareTo(b.date)
-                SortField.DUE_DATE -> {
-                    val da = a.dueDate?.takeIf { it.isNotBlank() } ?: "9999-12-31"
-                    val db = b.dueDate?.takeIf { it.isNotBlank() } ?: "9999-12-31"
-                    val primary = da.compareTo(db)
-                    if (primary != 0) primary else a.date.compareTo(b.date)
-                }
-                SortField.DESCRIPTION -> a.description.lowercase(FinanceEngine.LOCALE_PT_BR)
-                    .compareTo(b.description.lowercase(FinanceEngine.LOCALE_PT_BR))
-            }
-            if (state.sortAscending) cmp else -cmp
-        }
-
-        return filtered.sortedWith(comparator)
-    }
+    fun filteredMonthTransactions(state: MainUiState = _uiState.value): List<Transaction> =
+        filterMonthTransactions(state)
 
     // =========================================================
     // CRUD DE LANÇAMENTOS (+ PARCELAMENTO 2x..24x + COMPROVANTE)
@@ -1611,5 +1569,52 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         super.onCleared()
         soundManager.release()
+    }
+
+    companion object {
+        internal fun filterMonthTransactions(state: MainUiState): List<Transaction> {
+            val monthTx = state.transactions.filter {
+                FinanceEngine.isTransactionInMonth(it, state.selectedYear, state.selectedMonth)
+            }
+            val q = state.searchQuery.trim().lowercase(FinanceEngine.LOCALE_PT_BR)
+            val filtered = monthTx.filter { tx ->
+                val matchQuery = q.isEmpty() ||
+                    tx.description.lowercase(FinanceEngine.LOCALE_PT_BR).contains(q) ||
+                    tx.category.lowercase(FinanceEngine.LOCALE_PT_BR).contains(q)
+
+                val normType = FinanceEngine.normalizeTransactionType(tx.type)
+                val matchType = state.typeFilter == "all" || normType == state.typeFilter
+
+                val normStatus = FinanceEngine.normalizeStatus(tx.paidStatus)
+                val isOverdue = FinanceEngine.isOverdueTransaction(tx)
+                val inStampFeedback = tx.id in state.recentlyToggledFeedback
+                val matchStatus = inStampFeedback || when (state.statusFilter) {
+                    "paid" -> normStatus == "paid"
+                    "pending" -> normStatus == "pending"
+                    "overdue" -> isOverdue
+                    else -> true
+                }
+
+                matchQuery && matchType && matchStatus
+            }
+
+            val comparator = Comparator<Transaction> { a, b ->
+                val cmp = when (state.sortField) {
+                    SortField.AMOUNT -> a.amount.compareTo(b.amount)
+                    SortField.DATE -> a.date.compareTo(b.date)
+                    SortField.DUE_DATE -> {
+                        val da = a.dueDate?.takeIf { it.isNotBlank() } ?: "9999-12-31"
+                        val db = b.dueDate?.takeIf { it.isNotBlank() } ?: "9999-12-31"
+                        val primary = da.compareTo(db)
+                        if (primary != 0) primary else a.date.compareTo(b.date)
+                    }
+                    SortField.DESCRIPTION -> a.description.lowercase(FinanceEngine.LOCALE_PT_BR)
+                        .compareTo(b.description.lowercase(FinanceEngine.LOCALE_PT_BR))
+                }
+                if (state.sortAscending) cmp else -cmp
+            }
+
+            return filtered.sortedWith(comparator)
+        }
     }
 }

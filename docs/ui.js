@@ -6,6 +6,7 @@ import {
 } from './db.js';
 import { renderCharts, renderProjectionChart } from './chart-manager.js';
 import {
+    calculateMonthlyControlHealth,
     calculatePaydayAllowance,
     compareTransactionsMonthOverMonth,
     generateBudgetStatus,
@@ -59,6 +60,17 @@ let currentSort = { key: 'due_date', dir: 'asc' };
 let currentDateSelection = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
 let lastRenderedKey = '';
 let onAccountsChangedCallback = null;
+let activeControlSubTab = 'ritmo';
+let expandedAccountId = null;
+
+const CFO_LIQUIDITY_PALETTE = [
+    'var(--primary)',
+    'var(--info)',
+    'var(--warning)',
+    '#60A5FA',
+    '#A78BFA',
+    '#FB7185',
+];
 
 export function getAllTransactions() {
     return allTransactions;
@@ -249,6 +261,9 @@ const debouncedNotifyAccountsSave = debounce(() => {
 
 export function setMonthlyAccounts(accounts, onChanged = null) {
     currentAccounts = Array.isArray(accounts) ? accounts.map((a) => ({ ...a })) : [];
+    if (expandedAccountId && !currentAccounts.some((a) => String(a.id) === expandedAccountId)) {
+        expandedAccountId = null;
+    }
     if (onChanged) onAccountsChangedCallback = onChanged;
     renderMonthlyAccountsDOM();
     refreshMonthlyBudgetDashboard();
@@ -258,44 +273,138 @@ export function getMonthlyAccounts() {
     return currentAccounts.map((a) => ({ ...a }));
 }
 
+function getAccountShareMap() {
+    const positiveTotal = currentAccounts.reduce((s, a) => s + Math.max(0, Number(a?.balance) || 0), 0);
+    const map = new Map();
+    currentAccounts.forEach((acc, idx) => {
+        const bal = Math.max(0, Number(acc?.balance) || 0);
+        const pct = positiveTotal > 0 ? Math.round((bal / positiveTotal) * 100) : 0;
+        map.set(String(acc.id), {
+            pct,
+            color: CFO_LIQUIDITY_PALETTE[idx % CFO_LIQUIDITY_PALETTE.length],
+        });
+    });
+    return map;
+}
+
 export function renderMonthlyAccountsDOM() {
     const container = document.getElementById('div-saldo');
     if (!container) return;
 
     const canRemove = currentAccounts.length > 1;
+    const shareMap = getAccountShareMap();
 
     container.innerHTML = currentAccounts
         .map((acc) => {
             const safeId = escapeHTML(acc.id);
             const safeName = escapeHTML(acc.name);
             const safeIcon = escapeHTML(acc.icon || 'ri-bank-line');
-            const valStr = Number(acc.balance) > 0 ? String(acc.balance) : '';
+            const numericBal = Number(acc.balance) || 0;
+            const valStr = numericBal !== 0 ? String(numericBal) : '';
+            const isExpanded = expandedAccountId === String(acc.id);
+            const meta = shareMap.get(String(acc.id)) || { pct: 0, color: CFO_LIQUIDITY_PALETTE[0] };
+            const balClass = numericBal >= 0 ? 'valor-positivo' : 'valor-negativo';
 
             return `
-                <div class="monthly-account-card" data-account-id="${safeId}">
-                    <div class="monthly-account-top">
-                        <label class="monthly-account-name" for="acc-input-${safeId}">
-                            <i class="${safeIcon}"></i>${safeName}
-                        </label>
-                        ${canRemove ? `
-                            <button type="button" class="account-remove-btn" data-account-id="${safeId}" title="Remover conta" aria-label="Remover conta ${safeName}">
-                                <i class="ri-close-line"></i>
-                            </button>
-                        ` : ''}
+                <div class="cfo-account-card ${isExpanded ? 'is-expanded' : ''}" data-account-id="${safeId}" style="--cfo-stripe: ${meta.color};">
+                    <button
+                        type="button"
+                        class="cfo-account-header"
+                        aria-expanded="${isExpanded ? 'true' : 'false'}"
+                        aria-controls="acc-editor-${safeId}"
+                    >
+                        <div class="cfo-acc-left">
+                            <span class="cfo-acc-icon" aria-hidden="true">
+                                <i class="${safeIcon}"></i>
+                            </span>
+                            <div class="cfo-acc-titles">
+                                <span class="cfo-acc-name">${safeName}</span>
+                                <span class="cfo-acc-share cfo-tnum">${meta.pct}% do total</span>
+                            </div>
+                        </div>
+                        <div class="cfo-acc-right">
+                            <strong class="cfo-acc-balance cfo-money-val ${balClass}">${formatSignedCurrency(numericBal)}</strong>
+                            <i class="${isExpanded ? 'ri-arrow-up-s-line' : 'ri-pencil-line'} cfo-acc-chevron" aria-hidden="true"></i>
+                        </div>
+                    </button>
+
+                    <div id="acc-editor-${safeId}" class="cfo-account-editor" ${isExpanded ? '' : 'hidden'}>
+                        <label class="cfo-acc-input-label" for="acc-input-${safeId}">Saldo atual (R$)</label>
+                        <input
+                            class="monthly-account-input form-input"
+                            id="acc-input-${safeId}"
+                            data-account-id="${safeId}"
+                            type="text"
+                            inputmode="decimal"
+                            placeholder="R$ 0,00"
+                            value="${escapeHTML(valStr)}"
+                        />
+                        <div class="cfo-acc-editor-actions">
+                            <div class="cfo-acc-deltas">
+                                <button type="button" class="cfo-delta-btn neg" data-account-id="${safeId}" data-delta="-100">−R$ 100</button>
+                                <button type="button" class="cfo-delta-btn pos" data-account-id="${safeId}" data-delta="100">+R$ 100</button>
+                                <button type="button" class="cfo-delta-btn pos" data-account-id="${safeId}" data-delta="500">+R$ 500</button>
+                            </div>
+                            ${canRemove ? `
+                                <button type="button" class="account-remove-btn cfo-acc-remove-btn" data-account-id="${safeId}" title="Remover conta" aria-label="Remover conta ${safeName}">
+                                    <i class="ri-delete-bin-line" aria-hidden="true"></i>
+                                    <span>Remover</span>
+                                </button>
+                            ` : ''}
+                        </div>
                     </div>
-                    <input
-                        class="monthly-account-input form-input"
-                        id="acc-input-${safeId}"
-                        data-account-id="${safeId}"
-                        type="text"
-                        inputmode="decimal"
-                        placeholder="R$ 0,00"
-                        value="${escapeHTML(valStr)}"
-                    />
                 </div>
             `;
         })
         .join('');
+}
+
+let controlSubTabsBound = false;
+function bindControlSubTabs() {
+    if (controlSubTabsBound) return;
+    const tablist = document.querySelector('#tab-monthly .cfo-subtabs');
+    if (!tablist) return;
+    controlSubTabsBound = true;
+
+    const tabs = Array.from(tablist.querySelectorAll('.cfo-subtab-btn'));
+
+    function activateSubTab(nextTabKey, moveFocus = false) {
+        if (!nextTabKey) return;
+        activeControlSubTab = nextTabKey;
+        tabs.forEach((btn) => {
+            const isActive = btn.dataset.cfoTab === nextTabKey;
+            btn.classList.toggle('active', isActive);
+            btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+            btn.setAttribute('tabindex', isActive ? '0' : '-1');
+            const panelId = btn.getAttribute('aria-controls');
+            const panel = panelId ? document.getElementById(panelId) : null;
+            if (panel) panel.hidden = !isActive;
+            if (isActive && moveFocus) btn.focus();
+        });
+    }
+
+    tablist.addEventListener('click', (e) => {
+        const btn = e.target.closest('.cfo-subtab-btn');
+        if (!btn) return;
+        playUiSelectionSound();
+        activateSubTab(btn.dataset.cfoTab, false);
+    });
+
+    tablist.addEventListener('keydown', (e) => {
+        const idx = tabs.findIndex((b) => b === document.activeElement);
+        if (idx < 0) return;
+        let nextIdx = -1;
+        if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabs.length;
+        else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + tabs.length) % tabs.length;
+        else if (e.key === 'Home') nextIdx = 0;
+        else if (e.key === 'End') nextIdx = tabs.length - 1;
+        if (nextIdx < 0) return;
+        e.preventDefault();
+        playUiSelectionSound();
+        activateSubTab(tabs[nextIdx].dataset.cfoTab, true);
+    });
+
+    activateSubTab(activeControlSubTab, false);
 }
 
 let accountsDelegationBound = false;
@@ -303,45 +412,139 @@ export function bindMonthlyAccountsDelegation(onRemoveAccount) {
     if (accountsDelegationBound) return;
     accountsDelegationBound = true;
 
-    const container = document.getElementById('div-saldo');
-    if (!container) return;
-
-    container.addEventListener('focusin', (e) => {
-        const input = e.target.closest('.monthly-account-input');
-        if (!input) return;
-        const val = String(input.value).trim().replace(',', '.');
-        if (val !== '' && Number.parseFloat(val) === 0) {
-            input.value = '';
-        }
-    });
-
-    container.addEventListener('input', (e) => {
-        const input = e.target.closest('.monthly-account-input');
-        if (!input) return;
-
-        const raw = String(input.value || '');
-        const sanitized = raw.trim() === '' ? '' : raw.replace(/[^\d,.-]/g, '').replace(',', '.');
-        if (sanitized !== raw) input.value = sanitized;
-
-        const id = input.dataset.accountId;
-        const account = currentAccounts.find((a) => String(a.id) === String(id));
-        if (account) {
-            account.balance = parseAmount(sanitized);
-        }
-
-        refreshMonthlyBudgetDashboard();
-        debouncedNotifyAccountsSave();
-    });
-
-    container.addEventListener('click', async (e) => {
-        const btn = e.target.closest('.account-remove-btn');
-        if (!btn) return;
-        const id = btn.dataset.accountId;
-        if (!id || typeof onRemoveAccount !== 'function') return;
-        await onRemoveAccount(id);
-    });
-
+    bindControlSubTabs();
     bindPaydayAllowanceControls();
+
+    const container = document.getElementById('div-saldo');
+    if (container) {
+        container.addEventListener('focusin', (e) => {
+            const input = e.target.closest('.monthly-account-input');
+            if (!input) return;
+            const val = String(input.value).trim().replace(',', '.');
+            if (val !== '' && Number.parseFloat(val) === 0) {
+                input.value = '';
+            }
+        });
+
+        container.addEventListener('input', (e) => {
+            const input = e.target.closest('.monthly-account-input');
+            if (!input) return;
+
+            const raw = String(input.value || '');
+            const sanitized = raw.trim() === '' ? '' : raw.replace(/[^\d,.-]/g, '').replace(',', '.');
+            if (sanitized !== raw) input.value = sanitized;
+
+            const id = input.dataset.accountId;
+            const account = currentAccounts.find((a) => String(a.id) === String(id));
+            if (account) {
+                account.balance = parseAmount(sanitized);
+                const card = input.closest('.cfo-account-card');
+                const balEl = card?.querySelector('.cfo-acc-balance');
+                if (balEl) {
+                    balEl.textContent = formatSignedCurrency(account.balance);
+                    balEl.classList.toggle('valor-positivo', account.balance >= 0);
+                    balEl.classList.toggle('valor-negativo', account.balance < 0);
+                }
+            }
+
+            refreshMonthlyBudgetDashboard();
+            debouncedNotifyAccountsSave();
+        });
+
+        container.addEventListener('click', async (e) => {
+            const removeBtn = e.target.closest('.account-remove-btn');
+            if (removeBtn) {
+                const id = removeBtn.dataset.accountId;
+                if (!id || typeof onRemoveAccount !== 'function') return;
+                await onRemoveAccount(id);
+                return;
+            }
+
+            const deltaBtn = e.target.closest('.cfo-delta-btn');
+            if (deltaBtn) {
+                const id = deltaBtn.dataset.accountId;
+                const delta = Number(deltaBtn.dataset.delta) || 0;
+                const account = currentAccounts.find((a) => String(a.id) === String(id));
+                if (!account) return;
+                account.balance = Math.max(0, Math.round(((Number(account.balance) || 0) + delta) * 100) / 100);
+                expandedAccountId = String(account.id);
+                playUiSelectionSound();
+                renderMonthlyAccountsDOM();
+                refreshMonthlyBudgetDashboard();
+                debouncedNotifyAccountsSave();
+                return;
+            }
+
+            const headerBtn = e.target.closest('.cfo-account-header');
+            if (headerBtn) {
+                const card = headerBtn.closest('.cfo-account-card');
+                const id = card?.dataset.accountId;
+                if (!id) return;
+                const willExpand = expandedAccountId !== String(id);
+                expandedAccountId = willExpand ? String(id) : null;
+                playUiSelectionSound();
+                renderMonthlyAccountsDOM();
+                if (willExpand) {
+                    const escId = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(expandedAccountId) : expandedAccountId;
+                    const nextInput = container.querySelector(`#acc-input-${escId}`);
+                    nextInput?.focus({ preventScroll: true });
+                }
+            }
+        });
+    }
+
+    const billsList = document.getElementById('cfo-pending-bills-list');
+    if (billsList) {
+        billsList.addEventListener('click', async (e) => {
+            const payBtn = e.target.closest('.cfo-pay-bill-btn');
+            if (!payBtn || payBtn.disabled) return;
+            const id = payBtn.dataset.id;
+            const tx = allTransactions.find((t) => String(t.id) === String(id));
+            if (!tx) return;
+
+            payBtn.disabled = true;
+            const previousStatus = normalizeStatus(tx.paid_status);
+            tx.paid_status = 'paid';
+            playSuccessSound();
+            updateDashboardUI(allTransactions);
+            refreshMonthlyBudgetDashboard();
+
+            let undoUsed = false;
+            showToast(
+                `"${tx.description}" marcado como Pago`,
+                'success',
+                {
+                    duration: 3500,
+                    onUndo: async () => {
+                        if (undoUsed) return;
+                        undoUsed = true;
+                        tx.paid_status = previousStatus;
+                        updateDashboardUI(allTransactions);
+                        refreshMonthlyBudgetDashboard();
+                        playUiSelectionSound();
+                        try {
+                            await updateTransaction(id, { paid_status: previousStatus });
+                            window.dispatchEvent(new Event('transactions-updated'));
+                        } catch (err) {
+                            console.error('Erro ao desfazer pagamento:', err);
+                            showToast('Não foi possível desfazer a alteração.', 'error');
+                        }
+                    },
+                }
+            );
+
+            try {
+                await updateTransaction(id, { paid_status: 'paid' });
+                window.dispatchEvent(new Event('transactions-updated'));
+            } catch (err) {
+                console.error('Erro ao quitar pendência:', err);
+                tx.paid_status = previousStatus;
+                updateDashboardUI(allTransactions);
+                refreshMonthlyBudgetDashboard();
+                showToast('Não foi possível confirmar o pagamento.', 'error');
+            }
+        });
+    }
 }
 
 const PAYDAY_DAY_KEY = 'vaulta-payday-day';
@@ -360,18 +563,33 @@ function bindPaydayAllowanceControls() {
     paydayControlsBound = true;
 
     const dayInput = document.getElementById('payday-day-input');
+    const minusBtn = document.getElementById('payday-day-minus');
+    const plusBtn = document.getElementById('payday-day-plus');
     const modeSwitch = document.querySelector('.payday-mode-switch');
     const { payday, mode } = getPaydayPreferences();
 
+    function applyPayday(nextDay, playSound = false) {
+        const clamped = Math.min(28, Math.max(1, parseInt(nextDay, 10) || 5));
+        if (dayInput) dayInput.value = String(clamped);
+        localStorage.setItem(PAYDAY_DAY_KEY, String(clamped));
+        if (playSound) playUiSelectionSound();
+        refreshMonthlyBudgetDashboard();
+    }
+
     if (dayInput) {
         dayInput.value = String(payday);
-        dayInput.addEventListener('change', () => {
-            const parsed = Math.min(28, Math.max(1, parseInt(dayInput.value, 10) || 5));
-            dayInput.value = String(parsed);
-            localStorage.setItem(PAYDAY_DAY_KEY, String(parsed));
-            refreshMonthlyBudgetDashboard();
-        });
+        dayInput.addEventListener('change', () => applyPayday(dayInput.value, false));
     }
+
+    minusBtn?.addEventListener('click', () => {
+        const current = parseInt(dayInput?.value || '', 10) || getPaydayPreferences().payday;
+        applyPayday(current - 1, true);
+    });
+
+    plusBtn?.addEventListener('click', () => {
+        const current = parseInt(dayInput?.value || '', 10) || getPaydayPreferences().payday;
+        applyPayday(current + 1, true);
+    });
 
     if (modeSwitch) {
         modeSwitch.querySelectorAll('.payday-mode-btn').forEach((btn) => {
@@ -406,6 +624,12 @@ function renderPaydayAllowance(bankTotal, pendingThisMonth) {
         useAfterPending,
     });
 
+    const headingEl = document.getElementById('payday-day-heading');
+    const heroDaysEl = document.getElementById('cfo-hero-days');
+    const heroDailyEl = document.getElementById('cfo-hero-daily');
+    const heroNextEl = document.getElementById('cfo-hero-next-payday');
+    const minusBtn = document.getElementById('payday-day-minus');
+    const plusBtn = document.getElementById('payday-day-plus');
     const badgeEl = document.getElementById('payday-countdown-badge');
     const captionEl = document.getElementById('payday-base-caption');
     const dailyEl = document.getElementById('val-daily-allowance');
@@ -417,16 +641,26 @@ function renderPaydayAllowance(bankTotal, pendingThisMonth) {
     const cycleFillEl = document.getElementById('payday-cycle-fill');
     const weeksGridEl = document.getElementById('payday-weeks-breakdown');
 
+    if (headingEl) headingEl.textContent = String(info.payday).padStart(2, '0');
+    if (minusBtn) minusBtn.disabled = info.payday <= 1;
+    if (plusBtn) plusBtn.disabled = info.payday >= 28;
+    if (heroDaysEl) heroDaysEl.textContent = `(${info.daysUntilPayday}d)`;
+    if (heroDailyEl) {
+        heroDailyEl.textContent = formatCurrency(info.dailyAllowance);
+        heroDailyEl.classList.toggle('is-deficit', info.isDeficit || info.safeBase === 0);
+    }
+    if (heroNextEl) heroNextEl.textContent = `Até ${info.nextPaydayShort}`;
+
     const daysLabel = info.daysUntilPayday === 1 ? 'Falta 1 dia' : `Faltam ${info.daysUntilPayday} dias`;
     if (badgeEl) badgeEl.textContent = `${daysLabel} • ${info.nextPaydayShort}`;
 
     if (captionEl) {
         if (info.isDeficit) {
-            captionEl.innerHTML = `<span class="payday-alert-text">Saldo insuficiente (${formatSignedCurrency(info.baseAmount)}). Evite novos gastos até o próximo pagamento.</span>`;
+            captionEl.innerHTML = `<span class="payday-alert-text">Saldo insuficiente (${formatSignedCurrency(info.baseAmount)}). Evite novos gastos até ${escapeHTML(info.nextPaydayFull)}.</span>`;
         } else if (useAfterPending) {
-            captionEl.textContent = `Base: ${formatSignedCurrency(info.baseAmount)} (total em contas menos ${formatCurrency(pendingThisMonth)} pendentes).`;
+            captionEl.textContent = `Base: ${formatSignedCurrency(info.baseAmount)} (contas menos ${formatCurrency(pendingThisMonth)} pendentes).`;
         } else {
-            captionEl.textContent = `Base: ${formatSignedCurrency(info.baseAmount)} somados nas suas contas até ${info.nextPaydayFull}.`;
+            captionEl.textContent = `Base: ${formatSignedCurrency(info.baseAmount)} somados nas contas até ${info.nextPaydayFull}.`;
         }
     }
 
@@ -449,7 +683,7 @@ function renderPaydayAllowance(bankTotal, pendingThisMonth) {
     }
 
     if (cycleRangeEl) {
-        cycleRangeEl.textContent = `Ciclo do pagamento: ${info.prevPaydayShort} → ${info.nextPaydayShort}`;
+        cycleRangeEl.textContent = `Ciclo: ${info.prevPaydayShort} → ${info.nextPaydayShort}`;
     }
     if (cyclePctEl) {
         cyclePctEl.textContent = `${info.cycleElapsedPct}% percorrido`;
@@ -461,18 +695,203 @@ function renderPaydayAllowance(bankTotal, pendingThisMonth) {
     if (weeksGridEl) {
         weeksGridEl.innerHTML = info.weeklySlices
             .map(
-                (s) => `
-                    <div class="payday-week-pill">
+                (s, idx) => `
+                    <div class="payday-week-pill ${idx === 0 ? 'is-current' : ''}">
                         <div class="payday-week-top">
                             <span class="payday-week-title">${escapeHTML(s.label)}</span>
                             <span class="payday-week-days">${s.days} ${s.days === 1 ? 'dia' : 'dias'}</span>
                         </div>
                         <span class="payday-week-range">${escapeHTML(s.rangeLabel)}</span>
-                        <strong class="payday-week-amount">${formatCurrency(s.amount)}</strong>
+                        <strong class="payday-week-amount cfo-money-val">${formatCurrency(s.amount)}</strong>
                     </div>
                 `
             )
             .join('');
+    }
+}
+
+function renderControlAccountsOverview(health) {
+    const totalEl = document.getElementById('cfo-liquidity-total');
+    const barEl = document.getElementById('cfo-liquidity-bar');
+    const legendEl = document.getElementById('cfo-liquidity-legend');
+    const countEl = document.getElementById('cfo-accounts-count');
+
+    if (countEl) countEl.textContent = String(health.accountShares.length);
+    if (totalEl) {
+        totalEl.textContent = formatSignedCurrency(health.totalBankBalance);
+        totalEl.classList.toggle('valor-positivo', health.totalBankBalance >= 0);
+        totalEl.classList.toggle('valor-negativo', health.totalBankBalance < 0);
+    }
+
+    const positiveSum = health.accountShares.reduce((s, item) => s + Math.max(0, Number(item.account?.balance) || 0), 0);
+
+    if (barEl) {
+        if (positiveSum > 0) {
+            barEl.innerHTML = health.accountShares
+                .map((item, idx) => {
+                    const bal = Math.max(0, Number(item.account?.balance) || 0);
+                    if (bal <= 0) return '';
+                    const pct = Math.max(2, (bal / positiveSum) * 100);
+                    const color = CFO_LIQUIDITY_PALETTE[idx % CFO_LIQUIDITY_PALETTE.length];
+                    return `<span class="cfo-liquidity-seg" style="width:${pct.toFixed(2)}%; background:${color};"></span>`;
+                })
+                .join('');
+        } else {
+            barEl.innerHTML = '';
+        }
+    }
+
+    if (legendEl) {
+        const shares = health.accountShares;
+        const legendItems = shares.length <= 6
+            ? shares.map((s, idx) => ({
+                name: s.account?.name || 'Conta',
+                pct: s.sharePercent,
+                color: CFO_LIQUIDITY_PALETTE[idx % CFO_LIQUIDITY_PALETTE.length],
+            }))
+            : [
+                ...shares.slice(0, 5).map((s, idx) => ({
+                    name: s.account?.name || 'Conta',
+                    pct: s.sharePercent,
+                    color: CFO_LIQUIDITY_PALETTE[idx % CFO_LIQUIDITY_PALETTE.length],
+                })),
+                {
+                    name: 'Outros',
+                    pct: Math.max(0, 100 - shares.slice(0, 5).reduce((acc, s) => acc + s.sharePercent, 0)),
+                    color: 'var(--text-muted)',
+                },
+            ];
+
+        legendEl.innerHTML = legendItems
+            .map((it) => `
+                <span class="cfo-legend-chip cfo-tnum">
+                    <span class="cfo-legend-dot" style="background:${it.color};"></span>
+                    ${escapeHTML(it.name)} <strong>${it.pct}%</strong>
+                </span>
+            `)
+            .join('');
+    }
+
+    // Atualiza percentuais de participação nos cartões sem destruir o DOM em edição
+    const cardsContainer = document.getElementById('div-saldo');
+    if (cardsContainer) {
+        health.accountShares.forEach((share) => {
+            const escId = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(String(share.account?.id)) : String(share.account?.id);
+            const shareEl = cardsContainer.querySelector(`.cfo-account-card[data-account-id="${escId}"] .cfo-acc-share`);
+            if (shareEl) shareEl.textContent = `${share.sharePercent}% do total`;
+        });
+    }
+}
+
+function renderControlHealthPanel(health, payday) {
+    const badgeEl = document.getElementById('cfo-health-badge');
+    const runwayEl = document.getElementById('cfo-health-runway');
+    const runwayHintEl = document.getElementById('cfo-health-runway-hint');
+    const committedEl = document.getElementById('cfo-health-committed');
+    const committedHintEl = document.getElementById('cfo-health-committed-hint');
+    const beforeLabelEl = document.getElementById('cfo-cutoff-before-label');
+    const beforeValEl = document.getElementById('cfo-cutoff-before-val');
+    const afterValEl = document.getElementById('cfo-cutoff-after-val');
+    const saudeBadgeEl = document.getElementById('cfo-saude-badge');
+    const billsTitleEl = document.getElementById('cfo-pending-bills-title');
+    const billsListEl = document.getElementById('cfo-pending-bills-list');
+
+    if (badgeEl) {
+        let state = 'ok';
+        let label = 'Saudável';
+        if (health.freeBalance < 0 || health.commitmentPercent > 75) {
+            state = 'danger';
+            label = 'Alerta';
+        } else if (health.commitmentPercent > 45 || (health.runwayMonths !== null && health.runwayMonths < 2.0)) {
+            state = 'warn';
+            label = 'Atenção';
+        }
+        badgeEl.className = `cfo-health-badge ${state}`;
+        badgeEl.textContent = label;
+    }
+
+    if (runwayEl) {
+        runwayEl.textContent = health.runwayMonths !== null
+            ? `${health.runwayMonths.toFixed(1).replace('.', ',')} meses`
+            : '—';
+        runwayEl.className = 'cfo-kpi-val cfo-tnum ' + (
+            health.runwayMonths === null
+                ? ''
+                : health.runwayMonths >= 3
+                    ? 'is-ok'
+                    : health.runwayMonths >= 1.5
+                        ? 'is-warn'
+                        : 'is-danger'
+        );
+    }
+    if (runwayHintEl) {
+        runwayHintEl.textContent = health.usedEssentialCategoriesOnly
+            ? 'gastos essenciais/mês'
+            : 'média mensal de gastos';
+    }
+
+    if (committedEl) {
+        committedEl.textContent = `${health.commitmentPercent}%`;
+        committedEl.className = 'cfo-kpi-val cfo-tnum ' + (
+            health.commitmentPercent > 75
+                ? 'is-danger'
+                : health.commitmentPercent > 45
+                    ? 'is-warn'
+                    : 'is-ok'
+        );
+    }
+    if (committedHintEl) {
+        committedHintEl.textContent = `${formatCurrency(health.pendingExpensesTotal)} / ${formatCurrency(Math.max(0, health.totalBankBalance))}`;
+    }
+
+    const restOfMonth = Math.max(0, health.pendingExpensesTotal - health.pendingBeforePaydayTotal);
+    if (beforeLabelEl) beforeLabelEl.textContent = `Vence até dia ${String(payday).padStart(2, '0')}`;
+    if (beforeValEl) {
+        beforeValEl.textContent = formatCurrency(health.pendingBeforePaydayTotal);
+        beforeValEl.classList.toggle('is-danger', health.pendingBeforePaydayTotal > 0);
+        beforeValEl.classList.toggle('is-ok', health.pendingBeforePaydayTotal === 0);
+    }
+    if (afterValEl) afterValEl.textContent = formatCurrency(restOfMonth);
+
+    const bills = health.pendingBills || [];
+    if (saudeBadgeEl) {
+        saudeBadgeEl.hidden = bills.length === 0;
+        saudeBadgeEl.textContent = String(bills.length);
+        saudeBadgeEl.classList.toggle('is-urgent', bills.some((b) => b.isOverdue || b.isBeforeNextPayday));
+    }
+
+    if (billsTitleEl) billsTitleEl.textContent = `Próximas Obrigações (${bills.length})`;
+
+    if (billsListEl) {
+        if (bills.length === 0) {
+            billsListEl.innerHTML = `<div class="cfo-bills-empty"><i class="ri-checkbox-circle-line" aria-hidden="true"></i> Nenhuma conta pendente neste mês.</div>`;
+        } else {
+            billsListEl.innerHTML = bills
+                .map((b) => {
+                    const tx = b.transaction;
+                    const safeId = escapeHTML(tx.id);
+                    const isUrgent = b.isOverdue || b.isBeforeNextPayday;
+                    const dueTxt = b.isOverdue
+                        ? `Vencida (${b.dueDateShort})`
+                        : b.isBeforeNextPayday
+                            ? `Dia ${b.dueDateShort} · Antes pagto`
+                            : `Dia ${b.dueDateShort} · Próx. ciclo`;
+
+                    return `
+                        <div class="cfo-bill-row ${isUrgent ? 'is-urgent' : 'is-later'}">
+                            <div class="cfo-bill-info">
+                                <strong class="cfo-bill-desc">${escapeHTML(tx.description)}</strong>
+                                <span class="cfo-bill-meta ${isUrgent ? 'is-urgent' : ''}">${escapeHTML(tx.category || 'Outros')} • ${escapeHTML(dueTxt)}</span>
+                            </div>
+                            <div class="cfo-bill-right">
+                                <strong class="cfo-bill-amount cfo-money-val">${formatCurrency(tx.amount)}</strong>
+                                <button type="button" class="cfo-pay-bill-btn" data-id="${safeId}">Pagar</button>
+                            </div>
+                        </div>
+                    `;
+                })
+                .join('');
+        }
     }
 }
 
@@ -481,34 +900,42 @@ export function refreshMonthlyBudgetDashboard() {
     const banksValueEl = document.querySelector('#card-total-bancos .span-valor');
     const finalValueEl = document.querySelector('#card-resultado .span-valor');
 
-    if (!pendingValueEl || !banksValueEl || !finalValueEl) return;
-
     const { year, month } = getCurrentSelection();
-    const monthTransactions = allTransactions.filter((t) => isTransactionInMonth(t, year, month));
+    const { payday } = getPaydayPreferences();
 
-    const pendingThisMonth = monthTransactions.reduce((sum, t) => {
-        const amount = Number(t.amount) || 0;
-        const isExpense = normalizeTransactionType(t.type) === 'expense';
-        const status = normalizeStatus(t.paid_status);
-        return isExpense && status === 'pending' ? sum + amount : sum;
-    }, 0);
+    const health = calculateMonthlyControlHealth({
+        transactions: allTransactions,
+        accounts: currentAccounts,
+        year,
+        month,
+        payday,
+    });
 
-    const bankTotal = getTotalBankBalance();
-    const finalBalance = bankTotal - pendingThisMonth;
+    const pendingThisMonth = health.pendingExpensesTotal;
+    const bankTotal = health.totalBankBalance;
+    const finalBalance = health.freeBalance;
 
-    pendingValueEl.textContent = formatCurrency(pendingThisMonth);
-    pendingValueEl.classList.toggle('valor-negativo', pendingThisMonth > 0);
-    pendingValueEl.classList.toggle('valor-positivo', pendingThisMonth === 0);
+    if (pendingValueEl) {
+        pendingValueEl.textContent = pendingThisMonth > 0 ? `−${formatCurrency(pendingThisMonth)}` : formatCurrency(0);
+        pendingValueEl.classList.toggle('valor-negativo', pendingThisMonth > 0);
+        pendingValueEl.classList.toggle('valor-positivo', pendingThisMonth === 0);
+    }
 
-    banksValueEl.textContent = formatSignedCurrency(bankTotal);
-    banksValueEl.classList.toggle('valor-positivo', bankTotal >= 0);
-    banksValueEl.classList.toggle('valor-negativo', bankTotal < 0);
+    if (banksValueEl) {
+        banksValueEl.textContent = formatSignedCurrency(bankTotal);
+        banksValueEl.classList.toggle('valor-positivo', bankTotal >= 0);
+        banksValueEl.classList.toggle('valor-negativo', bankTotal < 0);
+    }
 
-    finalValueEl.textContent = formatSignedCurrency(finalBalance);
-    finalValueEl.classList.toggle('valor-negativo', finalBalance < 0);
-    finalValueEl.classList.toggle('valor-positivo', finalBalance >= 0);
+    if (finalValueEl) {
+        finalValueEl.textContent = formatSignedCurrency(finalBalance);
+        finalValueEl.classList.toggle('valor-negativo', finalBalance < 0);
+        finalValueEl.classList.toggle('valor-positivo', finalBalance >= 0);
+    }
 
     renderPaydayAllowance(bankTotal, pendingThisMonth);
+    renderControlAccountsOverview(health);
+    renderControlHealthPanel(health, payday);
 }
 
 // =====================================================================
