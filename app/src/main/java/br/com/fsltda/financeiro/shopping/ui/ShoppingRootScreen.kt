@@ -70,6 +70,7 @@ import br.com.fsltda.financeiro.shopping.model.ShoppingTab
 import br.com.fsltda.financeiro.ui.components.AppModeSwitcher
 import br.com.fsltda.financeiro.ui.components.AppModule
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 @Composable
@@ -83,6 +84,7 @@ fun ShoppingRootScreen(
     val aiBatchState by viewModel.aiBatchState.collectAsState()
     val c = ShopTheme.colors
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     var quickInput by remember { mutableStateOf("") }
     var editingItemId by remember { mutableStateOf<String?>(null) }
@@ -554,7 +556,10 @@ fun ShoppingRootScreen(
             onDismiss = { showScanReceiptSheet = false },
             onQrOrKeySubmit = { raw ->
                 showScanReceiptSheet = false
-                viewModel.startSefazQrOrKeyFlow(raw)
+                scope.launch {
+                    delay(180)
+                    viewModel.startSefazQrOrKeyFlow(raw)
+                }
             },
             onImageBytesReady = { bytes, mime ->
                 viewModel.parseReceiptImageBytes(bytes, mime) {
@@ -577,6 +582,10 @@ fun ShoppingRootScreen(
             onDismiss = viewModel::dismissSefazWebView,
             onExtracted = { payloadJson ->
                 viewModel.onSefazDomExtracted(payloadJson)
+            },
+            onSwitchToPhotoAi = {
+                viewModel.dismissSefazWebView()
+                showScanReceiptSheet = true
             }
         )
     }

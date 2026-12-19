@@ -1,12 +1,26 @@
 package br.com.fsltda.financeiro.shopping.ui
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Color as AndroidColor
 import android.net.Uri
+import android.net.http.SslError
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.SslErrorHandler
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -141,11 +155,12 @@ fun ScanReceiptEntrySheet(
 
     val startQrScanner = {
         runCatching {
+            val scannerHost = context.findActivity() ?: context
             val options = GmsBarcodeScannerOptions.Builder()
                 .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
                 .enableAutoZoom()
                 .build()
-            GmsBarcodeScanning.getClient(context, options)
+            GmsBarcodeScanning.getClient(scannerHost, options)
                 .startScan()
                 .addOnSuccessListener { barcode ->
                     val raw = barcode.rawValue.orEmpty().trim()
@@ -440,52 +455,119 @@ fun ScanReceiptEntrySheet(
     }
 }
 
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun SefazRjWebViewDialog(
     url: String,
     accessKey: String?,
     onDismiss: () -> Unit,
-    onExtracted: (String) -> Unit
+    onExtracted: (String) -> Unit,
+    onSwitchToPhotoAi: (() -> Unit)? = null
 ) {
     val c = ShopTheme.colors
     val context = LocalContext.current
+    val initialUrl = remember(url) { ReceiptEngine.resolveSefazUrl(url) ?: url }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var isLoaded by remember { mutableStateOf(false) }
+    var loadProgress by remember { mutableIntStateOf(0) }
     var captchaVisible by remember { mutableStateOf(false) }
+    var sefazBlocked by remember { mutableStateOf(false) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+    var manualStatusHint by remember { mutableStateOf<String?>(null) }
     var hasExtracted by remember { mutableStateOf(false) }
 
-    fun handleEvalResult(rawResult: String?) {
-        if (rawResult.isNullOrBlank() || rawResult == "null" || hasExtracted) return
+    val openInExternalBrowser = {
+        runCatching {
+            val targetUrl = webViewRef?.url?.takeIf { it.startsWith("http", ignoreCase = true) } ?: initialUrl
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
+        }.onFailure {
+            manualStatusHint = "Não foi possível abrir o navegador externo."
+        }
+    }
+
+    val reloadPortal = {
+        loadError = null
+        sefazBlocked = false
+        captchaVisible = false
+        manualStatusHint = null
+        isLoaded = false
+        loadProgress = 10
+        val wv = webViewRef
+        if (wv != null) {
+            wv.loadUrl(initialUrl)
+        } else {
+            loadError = "Toque em \"Abrir no Chrome\" ou feche e tente novamente."
+            isLoaded = true
+        }
+    }
+
+    fun handleEvalResult(rawResult: String?, isManual: Boolean = false) {
+        if (hasExtracted) return
+        if (rawResult.isNullOrBlank() || rawResult == "null") {
+            if (isManual) {
+                manualStatusHint = "A página ainda está carregando ou não exibiu os itens. Aguarde ou use Foto com IA / Abrir no Chrome."
+            }
+            return
+        }
         val payloadJson = runCatching { Json.decodeFromString<String>(rawResult) }.getOrNull() ?: return
         val status = runCatching {
             Json.parseToJsonElement(payloadJson).jsonObject["status"]?.jsonPrimitive?.contentOrNull
         }.getOrNull().orEmpty()
         when (status) {
-            "captcha" -> captchaVisible = true
+            "captcha" -> {
+                captchaVisible = true
+                sefazBlocked = false
+                if (isManual) {
+                    manualStatusHint = "Resolva o captcha abaixo antes de extrair."
+                }
+            }
+            "blocked" -> {
+                sefazBlocked = true
+                captchaVisible = false
+                isLoaded = true
+                manualStatusHint = null
+            }
             "ready" -> {
                 captchaVisible = false
-                val draft = ReceiptEngine.parseSefazDomPayload(payloadJson, url)
+                sefazBlocked = false
+                manualStatusHint = null
+                val draft = ReceiptEngine.parseSefazDomPayload(payloadJson, initialUrl)
                 if (draft != null && draft.items.isNotEmpty()) {
                     hasExtracted = true
                     onExtracted(payloadJson)
+                } else if (isManual) {
+                    onExtracted(payloadJson)
+                }
+            }
+            else -> {
+                if (isManual) {
+                    manualStatusHint = "A página ainda está carregando ou não exibiu os itens. Aguarde ou use Foto com IA / Abrir no Chrome."
                 }
             }
         }
     }
 
-    LaunchedEffect(url, isLoaded, hasExtracted) {
-        while (!hasExtracted) {
+    LaunchedEffect(initialUrl, isLoaded, hasExtracted, sefazBlocked, loadError) {
+        while (!hasExtracted && !sefazBlocked && loadError == null) {
             delay(1500)
             webViewRef?.evaluateJavascript(ReceiptEngine.SEFAZ_RJ_DOM_EXTRACTOR_JS) { raw ->
-                handleEvalResult(raw)
+                handleEvalResult(raw, isManual = false)
             }
         }
     }
 
     DisposableEffect(Unit) {
         onDispose {
-            webViewRef?.destroy()
+            webViewRef?.let { wv ->
+                wv.stopLoading()
+                wv.destroy()
+            }
             webViewRef = null
         }
     }
@@ -505,41 +587,58 @@ fun SefazRjWebViewDialog(
                         .fillMaxWidth()
                         .background(c.bgCard)
                         .border(0.5.dp, c.border)
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(horizontal = 8.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp)) {
                         Icon(Icons.Rounded.Close, "Fechar", tint = c.textMuted)
                     }
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 4.dp)) {
                         Text("Consulta SEFAZ-RJ", color = c.textMain, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        val statusText = when {
+                            sefazBlocked -> "IP bloqueado pela SEFAZ-RJ"
+                            loadError != null -> "Erro ao abrir portal"
+                            captchaVisible -> "Confirme o captcha abaixo"
+                            !isLoaded -> "Carregando nota (${loadProgress}%)..."
+                            else -> "Lendo itens automaticamente..."
+                        }
+                        val statusColor = when {
+                            sefazBlocked || loadError != null -> c.danger
+                            captchaVisible -> c.accent
+                            else -> c.financeGreen
+                        }
                         Text(
-                            text = if (captchaVisible) "Confirme o captcha abaixo" else "Lendo itens automaticamente...",
-                            color = if (captchaVisible) c.accent else c.financeGreen,
+                            text = statusText,
+                            color = statusColor,
                             fontSize = 11.sp,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     if (!accessKey.isNullOrBlank()) {
-                        TextButton(
+                        IconButton(
                             onClick = {
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                 cm.setPrimaryClip(ClipData.newPlainText("Chave NFC-e", accessKey))
-                            }
+                                manualStatusHint = "Chave de 44 dígitos copiada!"
+                            },
+                            modifier = Modifier.size(34.dp)
                         ) {
-                            Text("Copiar Chave", color = c.accent, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                            Icon(Icons.Rounded.ContentCopy, "Copiar Chave", tint = c.accent, modifier = Modifier.size(18.dp))
                         }
+                    }
+                    IconButton(
+                        onClick = { openInExternalBrowser() },
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(Icons.Rounded.OpenInBrowser, "Abrir no Chrome", tint = c.textMain, modifier = Modifier.size(19.dp))
                     }
                     FilledTonalButton(
                         onClick = {
+                            manualStatusHint = null
                             webViewRef?.evaluateJavascript(ReceiptEngine.SEFAZ_RJ_DOM_EXTRACTOR_JS) { raw ->
-                                if (raw != null && raw != "null") {
-                                    val unescaped = runCatching { Json.decodeFromString<String>(raw) }.getOrNull()
-                                    if (unescaped != null) {
-                                        onExtracted(unescaped)
-                                    }
-                                }
+                                handleEvalResult(raw, isManual = true)
                             }
                         },
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
@@ -563,29 +662,206 @@ fun SefazRjWebViewDialog(
                     }
                 }
 
-                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                if (loadError != null || sefazBlocked) {
+                    Surface(
+                        color = c.dangerSoft,
+                        border = BorderStroke(0.5.dp, c.danger.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = if (sefazBlocked) {
+                                    "A SEFAZ-RJ bloqueou o IP desta rede temporariamente. Tente usar os dados móveis (4G/5G), abrir no Chrome ou usar Foto com IA."
+                                } else {
+                                    loadError.orEmpty()
+                                },
+                                color = c.danger,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.horizontalScroll(rememberScrollState())
+                            ) {
+                                OutlinedButton(
+                                    onClick = { reloadPortal() },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Recarregar", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                }
+                                FilledTonalButton(
+                                    onClick = { openInExternalBrowser() },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Icon(Icons.Rounded.OpenInBrowser, null, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Abrir no Chrome", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                }
+                                if (onSwitchToPhotoAi != null) {
+                                    Button(
+                                        onClick = { onSwitchToPhotoAi() },
+                                        colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                        shape = RoundedCornerShape(10.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.AutoAwesome, null, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Foto com IA", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else if (!manualStatusHint.isNullOrBlank()) {
+                    Surface(
+                        color = c.bgElevated,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = manualStatusHint.orEmpty(),
+                            color = c.textMain,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .background(Color.White)
+                ) {
                     AndroidView(
                         factory = { ctx ->
                             WebView(ctx).apply {
-                                settings.javaScriptEnabled = true
-                                settings.domStorageEnabled = true
-                                settings.loadWithOverviewMode = true
-                                settings.useWideViewPort = true
-                                settings.builtInZoomControls = true
-                                settings.displayZoomControls = false
-                                webViewClient = object : WebViewClient() {
-                                    override fun onPageFinished(view: WebView?, loadedUrl: String?) {
-                                        isLoaded = true
+                                val wv = this
+                                layoutParams = ViewGroup.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT
+                                )
+                                setBackgroundColor(AndroidColor.WHITE)
+                                CookieManager.getInstance().apply {
+                                    setAcceptCookie(true)
+                                    setAcceptThirdPartyCookies(wv, true)
+                                }
+                                settings.apply {
+                                    javaScriptEnabled = true
+                                    domStorageEnabled = true
+                                    @Suppress("DEPRECATION")
+                                    databaseEnabled = true
+                                    loadsImagesAutomatically = true
+                                    loadWithOverviewMode = true
+                                    useWideViewPort = true
+                                    builtInZoomControls = true
+                                    displayZoomControls = false
+                                    mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                                    userAgentString = userAgentString
+                                        .replace("; wv)", ")")
+                                        .replace(" wv)", ")")
+                                        .replace("; wv;", ";")
+                                }
+                                webChromeClient = object : WebChromeClient() {
+                                    override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                        loadProgress = newProgress
                                     }
                                 }
-                                loadUrl(url)
+                                webViewClient = object : WebViewClient() {
+                                    override fun shouldOverrideUrlLoading(
+                                        view: WebView?,
+                                        request: WebResourceRequest?
+                                    ): Boolean {
+                                        val reqUrl = request?.url?.toString().orEmpty()
+                                        if (reqUrl.startsWith("http://", ignoreCase = true) || reqUrl.startsWith("https://", ignoreCase = true)) {
+                                            val rewritten = ReceiptEngine.resolveSefazUrl(reqUrl)
+                                            if (rewritten != null && rewritten != reqUrl &&
+                                                (reqUrl.contains("www4.fazenda.rj.gov.br", ignoreCase = true) ||
+                                                    reqUrl.contains("nfce.fazenda.rj.gov.br", ignoreCase = true) ||
+                                                    reqUrl.startsWith("http://", ignoreCase = true))
+                                            ) {
+                                                view?.loadUrl(rewritten)
+                                                return true
+                                            }
+                                            return false
+                                        }
+                                        return true
+                                    }
+
+                                    override fun onPageStarted(view: WebView?, startedUrl: String?, favicon: Bitmap?) {
+                                        isLoaded = false
+                                        loadError = null
+                                        sefazBlocked = false
+                                        loadProgress = 15
+                                    }
+
+                                    override fun onPageFinished(view: WebView?, loadedUrl: String?) {
+                                        isLoaded = true
+                                        loadProgress = 100
+                                        view?.evaluateJavascript(ReceiptEngine.SEFAZ_RJ_DOM_EXTRACTOR_JS) { raw ->
+                                            handleEvalResult(raw, isManual = false)
+                                        }
+                                    }
+
+                                    override fun onReceivedError(
+                                        view: WebView?,
+                                        request: WebResourceRequest?,
+                                        error: WebResourceError?
+                                    ) {
+                                        if (request?.isForMainFrame == true) {
+                                            loadError = "Falha de conexão com a SEFAZ-RJ (${error?.description ?: "sem rede"})."
+                                            isLoaded = true
+                                        }
+                                    }
+
+                                    override fun onReceivedHttpError(
+                                        view: WebView?,
+                                        request: WebResourceRequest?,
+                                        errorResponse: WebResourceResponse?
+                                    ) {
+                                        val code = errorResponse?.statusCode ?: 0
+                                        if (request?.isForMainFrame == true && code >= 400) {
+                                            loadError = "Portal SEFAZ-RJ indisponível (HTTP $code)."
+                                            isLoaded = true
+                                        }
+                                    }
+
+                                    override fun onReceivedSslError(
+                                        view: WebView?,
+                                        handler: SslErrorHandler?,
+                                        error: SslError?
+                                    ) {
+                                        handler?.cancel()
+                                        loadError = "Erro de certificado SSL ao acessar o portal da SEFAZ. Tente abrir no Chrome ou usar Foto com IA."
+                                        isLoaded = true
+                                    }
+
+                                    override fun onRenderProcessGone(
+                                        view: WebView?,
+                                        detail: RenderProcessGoneDetail?
+                                    ): Boolean {
+                                        loadError = "O navegador interno precisou reiniciar. Toque em Recarregar ou Abrir no Chrome."
+                                        isLoaded = true
+                                        webViewRef = null
+                                        return true
+                                    }
+                                }
+                                loadUrl(initialUrl)
                                 webViewRef = this
                             }
                         },
                         modifier = Modifier.fillMaxSize()
                     )
-                    if (!isLoaded) {
+                    if (!isLoaded && loadError == null) {
                         LinearProgressIndicator(
+                            progress = { (loadProgress / 100f).coerceIn(0.05f, 1f) },
                             color = c.accent,
                             trackColor = c.bgElevated,
                             modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter)

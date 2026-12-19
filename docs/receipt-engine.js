@@ -195,12 +195,21 @@ export function extractStateUfFromAccessKey(accessKey) {
 }
 
 export function resolveSefazUrl(rawInput) {
-  const trimmed = String(rawInput || '').trim();
-  if (!trimmed) return null;
-  if (/^https?:\/\//i.test(trimmed)) {
-    return trimmed.replace(/^http:\/\//i, 'https://');
+  const cleaned = String(rawInput || '').trim().replace(/[\r\n]+/g, '');
+  if (!cleaned) return null;
+  let withScheme = null;
+  if (/^https?:\/\//i.test(cleaned)) {
+    withScheme = cleaned.replace(/^http:\/\//i, 'https://');
+  } else if (/^(?:www4|nfce|consultadfe)\.fazenda\.rj\.gov\.br/i.test(cleaned)) {
+    withScheme = `https://${cleaned}`;
   }
-  const key = extractAccessKey(trimmed);
+  if (withScheme) {
+    return withScheme.replace(
+      /^https:\/\/(?:www4|nfce)\.fazenda\.rj\.gov\.br/i,
+      'https://consultadfe.fazenda.rj.gov.br',
+    );
+  }
+  const key = extractAccessKey(cleaned);
   if (!key) return null;
   return 'https://consultadfe.fazenda.rj.gov.br/consultaDFe/paginas/consultaChaveAcesso.faces';
 }

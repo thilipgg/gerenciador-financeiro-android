@@ -10,7 +10,7 @@ import {
   computeItemPriceHints,
   computeCorridorXRay,
   computeReplenishmentSuggestions,
-} from './receipt-engine.js?v=1';
+} from './receipt-engine.js?v=2';
 import {
   shouldRouteShoppingInputToAi,
   fallbackSplitShoppingText,

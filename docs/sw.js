@@ -1,7 +1,7 @@
 // Service Worker PWA (iOS + Android + Desktop)
 // Faz cache apenas do app shell da mesma origem; nunca intercepta chamadas ao Supabase/CDNs.
 
-const CACHE_NAME = 'fs-ltda-obsidian-v12';
+const CACHE_NAME = 'fs-ltda-obsidian-v13';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -10,8 +10,8 @@ const SHELL_ASSETS = [
   './obsidian-theme.css?v=9',
   './shopping.css?v=6',
   './app.js?v=7',
-  './shopping.js?v=6',
-  './receipt-engine.js?v=1',
+  './shopping.js?v=7',
+  './receipt-engine.js?v=2',
   './ai-engine.js?v=1',
   './ai-finance.js?v=1',
   './db.js',

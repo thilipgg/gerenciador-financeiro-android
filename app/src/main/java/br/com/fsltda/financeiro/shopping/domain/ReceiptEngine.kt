@@ -55,11 +55,62 @@ object ReceiptEngine {
     val SEFAZ_RJ_DOM_EXTRACTOR_JS: String = """
         (function() {
           try {
-            var bodyText = (document.body && document.body.innerText) ? document.body.innerText : '';
-            var rows = Array.prototype.slice.call(document.querySelectorAll('#tabResult tr, table#tabResult tr'));
-            var hasCaptcha = Boolean(
-              document.querySelector('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="turnstile"], .g-recaptcha, .h-captcha, #captcha, [id*="captcha" i], [name*="captcha" i]')
-            ) || /não\s+sou\s+um\s+rob[oô]|digite\s+os\s+caracteres|texto\s+da\s+imagem/i.test(bodyText);
+            var docs = [document];
+            try {
+              var iframes = document.querySelectorAll('iframe');
+              for (var i = 0; i < iframes.length; i++) {
+                try {
+                  if (iframes[i].contentDocument && iframes[i].contentDocument.body) {
+                    docs.push(iframes[i].contentDocument);
+                  }
+                } catch (_err) {}
+              }
+            } catch (_err) {}
+
+            var bodyParts = [];
+            var rows = [];
+            var storeEl = null;
+            var infoTexts = [];
+            var keyEl = null;
+            var lineTotals = [];
+
+            for (var dIdx = 0; dIdx < docs.length; dIdx++) {
+              var d = docs[dIdx];
+              if (d.body && d.body.innerText) {
+                bodyParts.push(d.body.innerText);
+              }
+              var foundRows = Array.prototype.slice.call(d.querySelectorAll('#tabResult tr, table#tabResult tr, tr[id^="Item"]'));
+              for (var r = 0; r < foundRows.length; r++) {
+                rows.push(foundRows[r]);
+              }
+              if (!storeEl) storeEl = d.querySelector('#u20, .txtTopo');
+              var infos = Array.prototype.slice.call(d.querySelectorAll('.text, .txtCenter')).map(function(el) {
+                return el.innerText.trim();
+              }).filter(Boolean);
+              for (var j = 0; j < infos.length; j++) infoTexts.push(infos[j]);
+              if (!keyEl) keyEl = d.querySelector('.chave');
+              var totals = Array.prototype.slice.call(d.querySelectorAll('#linhaTotal')).map(function(el) {
+                return el.innerText.replace(/\s+/g, ' ').trim();
+              });
+              for (var t = 0; t < totals.length; t++) lineTotals.push(totals[t]);
+            }
+
+            var bodyText = bodyParts.join('\n');
+            var hasBlocked = /(?:bloqueia\s+acessos|endere[çc]o\s+IP\s+atual\s+esteja\s+listado|cat[aá]logos\s+internacionais|OuvERJ)/i.test(bodyText);
+            if (hasBlocked && rows.length === 0) {
+              return JSON.stringify({ status: 'blocked', message: 'SEFAZ-RJ bloqueou o IP desta rede.', items: [], bodyText: bodyText.slice(0, 1500) });
+            }
+
+            var hasCaptcha = false;
+            for (var cIdx = 0; cIdx < docs.length; cIdx++) {
+              if (docs[cIdx].querySelector('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="turnstile"], .g-recaptcha, .h-captcha, #captcha, [id*="captcha" i], [name*="captcha" i]')) {
+                hasCaptcha = true;
+                break;
+              }
+            }
+            if (!hasCaptcha) {
+              hasCaptcha = /não\s+sou\s+um\s+rob[oô]|digite\s+os\s+caracteres|texto\s+da\s+imagem/i.test(bodyText);
+            }
 
             if (hasCaptcha && rows.length === 0) {
               return JSON.stringify({ status: 'captcha', items: [], bodyText: bodyText.slice(0, 2000) });
@@ -81,16 +132,7 @@ object ReceiptEngine {
               };
             }).filter(Boolean);
 
-            var storeEl = document.querySelector('#u20, .txtTopo');
-            var infoTexts = Array.prototype.slice.call(document.querySelectorAll('.text, .txtCenter')).map(function(el) {
-              return el.innerText.trim();
-            }).filter(Boolean);
-            var keyEl = document.querySelector('.chave');
-            var lineTotals = Array.prototype.slice.call(document.querySelectorAll('#linhaTotal')).map(function(el) {
-              return el.innerText.replace(/\s+/g, ' ').trim();
-            });
-
-            if (items.length === 0 && !/CNPJ|Chave de acesso|Valor total|Valor a pagar/i.test(bodyText)) {
+            if (items.length === 0 && !/Qtde\.?\s*:|Vl\.?\s*Unit\.?|CNPJ|Chave de acesso|Valor total|Valor a pagar/i.test(bodyText)) {
               return JSON.stringify({ status: 'loading', items: [], bodyText: '' });
             }
 
@@ -134,16 +176,24 @@ object ReceiptEngine {
     }
 
     fun resolveSefazUrl(rawInput: String): String? {
-        val trimmed = rawInput.trim()
-        if (trimmed.isBlank()) return null
-        if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
-            return if (trimmed.startsWith("http://", ignoreCase = true)) {
-                "https://" + trimmed.substring(7)
-            } else {
-                trimmed
-            }
+        val cleaned = rawInput.trim().replace(Regex("""[\r\n]+"""), "")
+        if (cleaned.isBlank()) return null
+
+        val withScheme = when {
+            cleaned.startsWith("http://", ignoreCase = true) -> "https://" + cleaned.substring(7)
+            cleaned.startsWith("https://", ignoreCase = true) -> cleaned
+            Regex("""^(?:www4|nfce|consultadfe)\.fazenda\.rj\.gov\.br""", RegexOption.IGNORE_CASE).containsMatchIn(cleaned) ->
+                "https://$cleaned"
+            else -> null
         }
-        val key = extractAccessKey(trimmed) ?: return null
+        if (withScheme != null) {
+            return withScheme.replace(
+                Regex("""^https://(?:www4|nfce)\.fazenda\.rj\.gov\.br""", RegexOption.IGNORE_CASE),
+                "https://consultadfe.fazenda.rj.gov.br"
+            )
+        }
+
+        val key = extractAccessKey(cleaned) ?: return null
         val uf = extractStateUfFromAccessKey(key)
         return when (uf) {
             "RJ" -> "https://consultadfe.fazenda.rj.gov.br/consultaDFe/paginas/consultaChaveAcesso.faces"
@@ -245,7 +295,7 @@ object ReceiptEngine {
         val root = runCatching { jsonParser.parseToJsonElement(payloadJson) as? JsonObject }.getOrNull()
             ?: return null
         val status = root["status"]?.jsonPrimitive?.contentOrNull ?: ""
-        if (status == "captcha" || status == "loading" || status == "error") return null
+        if (status == "captcha" || status == "loading" || status == "error" || status == "blocked") return null
 
         val storeNameRaw = root["storeName"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
         val infoBlock = root["infoBlock"]?.jsonPrimitive?.contentOrNull.orEmpty()

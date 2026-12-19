@@ -1,6 +1,6 @@
 {
-  "versionCode": 20,
-  "versionName": "2.8.1",
+  "versionCode": 21,
+  "versionName": "2.8.2",
   "apkUrl": "https://github.com/thilipgg/gerenciador-financeiro-android/raw/main/apk/FS-LTDA-Gestor-Financeiro.apk",
-  "notes": "• Gesto de arraste calibrado (Opção 1) nos lançamentos: trava de ângulo anti-rolagem impede confirmações acidentais ao rolar na vertical ou diagonal\n• Distância real obrigatória (42% para Pagar/Pendente e 50% para Excluir, sem disparo por movimento rápido) com resistência elástica, vibração háptica e selo 'Solte p/ pagar ✓' ao atingir o ponto armado"
+  "notes": "• Correção do QR Code NFC-e RJ (tela preta): redireciona automaticamente links legados www4/nfce.fazenda.rj.gov.br para consultadfe.fazenda.rj.gov.br (certificado SSL completo válido)\n• WebView da SEFAZ-RJ blindado com fundo branco, cookies de sessão, barra de progresso real, detecção de bloqueio de IP/WAF e botões rápidos para Recarregar, Abrir no Chrome ou usar Foto com IA\n• Metadado ML Kit barcode_ui no manifesto e transição segura ao fechar o seletor e abrir o portal (cache Web v13)"
 }

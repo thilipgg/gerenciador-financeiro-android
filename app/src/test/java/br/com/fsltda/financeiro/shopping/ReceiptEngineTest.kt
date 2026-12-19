@@ -212,4 +212,35 @@ class ReceiptEngineTest {
         assertEquals("Patinho Bovino", suggestions[0].name)
         assertEquals(30, suggestions[0].avgCycleDays)
     }
+
+    @Test
+    fun `resolveSefazUrl canonicalizes legacy www4 and nfce RJ hosts to consultadfe HTTPS`() {
+        val tail = "/consultaNFCe/QRCode?p=33261209123456000178650010004829131234567890|2|1|1|ABC123"
+        val expected = "https://consultadfe.fazenda.rj.gov.br$tail"
+
+        assertEquals(expected, ReceiptEngine.resolveSefazUrl("http://www4.fazenda.rj.gov.br$tail"))
+        assertEquals(expected, ReceiptEngine.resolveSefazUrl("https://www4.fazenda.rj.gov.br$tail"))
+        assertEquals(expected, ReceiptEngine.resolveSefazUrl("http://nfce.fazenda.rj.gov.br$tail"))
+        assertEquals(expected, ReceiptEngine.resolveSefazUrl("www4.fazenda.rj.gov.br$tail"))
+
+        val withNewline = "http://www4.fazenda.rj.gov.br/consultaNFCe/QRCode?p=33261209123456000178650010004829131234567890\n|2|1|1|ABC123"
+        assertEquals(expected, ReceiptEngine.resolveSefazUrl(withNewline))
+
+        // URLs de outras UFs permanecem intactas (apenas upgrade para HTTPS)
+        val spUrl = "http://www.nfce.fazenda.sp.gov.br/qrcode?p=35261200000000000000650010000000011000000010|2|1|1|ZZZ"
+        assertEquals(spUrl.replace("http://", "https://"), ReceiptEngine.resolveSefazUrl(spUrl))
+    }
+
+    @Test
+    fun `parseSefazDomPayload rejects blocked WAF status cleanly`() {
+        val blockedJson = """
+            {
+              "status": "blocked",
+              "message": "SEFAZ-RJ bloqueou o IP desta rede.",
+              "items": [],
+              "bodyText": "Nosso serviço de segurança da informação bloqueia acessos provenientes desses endereços IP."
+            }
+        """.trimIndent()
+        assertNull(ReceiptEngine.parseSefazDomPayload(blockedJson, "https://consultadfe.fazenda.rj.gov.br/consultaNFCe/QRCode?p=123"))
+    }
 }
