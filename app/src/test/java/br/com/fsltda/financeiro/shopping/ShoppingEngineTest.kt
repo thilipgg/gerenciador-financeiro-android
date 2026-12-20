@@ -454,4 +454,28 @@ class ShoppingEngineTest {
         )
         assertNull(mixed)
     }
+
+    @Test
+    fun `filterItemsByQuery supports accent-insensitive multi-word search across name category and notes`() {
+        val items = listOf(
+            ShoppingItem(id = "1", name = "Açúcar Refinado", category = "Mercearia", notes = "União 1kg"),
+            ShoppingItem(id = "2", name = "Queijo Prato Fatiado", category = "Laticínios", notes = "Polenghi"),
+            ShoppingItem(id = "3", name = "Feijão Preto", category = "Mercearia", notes = null),
+            ShoppingItem(id = "4", name = "Detergente Neutro", category = "Limpeza", notes = "Ypê")
+        )
+
+        assertEquals(4, ShoppingEngine.filterItemsByQuery(items, "   ").size)
+
+        val acucar = ShoppingEngine.filterItemsByQuery(items, "acucar")
+        assertEquals(listOf("1"), acucar.map { it.id })
+
+        val multi = ShoppingEngine.filterItemsByQuery(items, "queijo polenghi")
+        assertEquals(listOf("2"), multi.map { it.id })
+
+        val byCat = ShoppingEngine.filterItemsByQuery(items, "laticinios")
+        assertEquals(listOf("2"), byCat.map { it.id })
+
+        val none = ShoppingEngine.filterItemsByQuery(items, "manteiga")
+        assertTrue(none.isEmpty())
+    }
 }

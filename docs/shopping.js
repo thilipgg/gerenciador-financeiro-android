@@ -658,6 +658,7 @@ const state = {
   utilityDrawerOpen: false,
   wakeLockSentinel: null,
   quickDraft: '',
+  searchQuery: '',
   aiLoadingLabel: '',
   editingItemId: null,
   modal: null, // { type, ... }
@@ -2168,6 +2169,20 @@ async function deleteItem(itemId) {
 // RENDERIZAÇÃO DA INTERFACE (iPhone 16 1-Mão + Tablet Master-Detail)
 // =====================================================================
 
+function filterItemsByQuery(items, rawQuery) {
+  const tokens = stripAccents(String(rawQuery || '').trim())
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (!tokens.length) return items;
+  return items.filter((item) => {
+    const haystack = stripAccents(
+      `${item.name || ''} ${item.category || ''} ${item.notes || ''}`
+    ).toLowerCase();
+    return tokens.every((tok) => haystack.includes(tok));
+  });
+}
+
 function buildCorridorSections(items, filter) {
   const pending = items.filter((i) => !i.checked);
   const checked = items.filter((i) => i.checked);
@@ -2520,6 +2535,73 @@ function renderSummaryCardsHtml(activeList, summary) {
   `;
 }
 
+function renderCorridorsContentHtml(activeList, itemPriceHints) {
+  const filteredItems = filterItemsByQuery(state.items, state.searchQuery);
+  const sections = buildCorridorSections(filteredItems, state.filter);
+  const trimmedQuery = String(state.searchQuery || '').trim();
+  const isSearching = Boolean(activeList && trimmedQuery);
+
+  if (sections.length) {
+    return `<div class="shop-corridor-grid">
+      ${sections.map((sec) => `
+        <div class="shop-section-header ${sec.isCheckedBucket ? 'checked' : ''}">
+          <span>${escapeHtml(sec.title)}</span>
+          <span>${sec.items.length} ${sec.items.length === 1 ? 'item' : 'itens'}</span>
+        </div>
+        ${sec.items.map((it) => renderItemCardHtml(it, itemPriceHints)).join('')}
+      `).join('')}
+    </div>`;
+  }
+
+  if (isSearching) {
+    return `<div class="shop-card" style="text-align:center; padding:24px 16px;">
+      <div style="font-size:1.7rem; margin-bottom:6px;">🔎</div>
+      <div style="font-weight:800; margin-bottom:4px;">Nenhum item encontrado para "${escapeHtml(trimmedQuery)}"</div>
+      <div style="font-size:0.78rem; color:var(--shop-muted); margin-bottom:12px;">Tente outro termo, limpe a busca ou adicione direto na lista.</div>
+      <div style="display:flex; justify-content:center; gap:8px; flex-wrap:wrap;">
+        <button type="button" class="shop-btn" data-action="clear-cart-search">Limpar busca</button>
+        <button type="button" class="shop-btn primary" data-action="add-from-search">+ Adicionar "${escapeHtml(trimmedQuery)}"</button>
+      </div>
+    </div>`;
+  }
+
+  return `<div class="shop-card" style="text-align:center; padding:24px 16px;">
+    <div style="font-size:1.7rem; margin-bottom:6px;">${activeList ? '✨' : '🛒'}</div>
+    <div style="font-weight:800; margin-bottom:4px;">${activeList ? (state.filter === 'pending' ? 'Tudo no carrinho!' : 'Lista pronta para começar') : 'Nenhuma lista selecionada'}</div>
+    <div style="font-size:0.78rem; color:var(--shop-muted);">${activeList ? 'Digite ou fale na barra abaixo (ex.: "Patinho 800g 34,90") ou toque em ⚖ Kg/L.' : 'Crie uma nova lista ou entre com o código do casal.'}</div>
+  </div>`;
+}
+
+function updateCartSearchInPlace(sourceInput = null) {
+  const activeList = getActiveList();
+  const filteredItems = filterItemsByQuery(state.items, state.searchQuery);
+  const sections = buildCorridorSections(filteredItems, state.filter);
+  const matchCount = sections.reduce((acc, s) => acc + s.items.length, 0);
+  const hasQuery = Boolean(String(state.searchQuery || '').trim());
+  const priceInsights = computeProductPriceInsights(state.receipts, state.receiptItems);
+  const itemPriceHints = computeItemPriceHints(state.items, priceInsights);
+  const html = renderCorridorsContentHtml(activeList, itemPriceHints);
+
+  document.querySelectorAll('.shop-corridors-host').forEach((host) => {
+    host.innerHTML = html;
+  });
+  document.querySelectorAll('.shop-search-bar').forEach((bar) => {
+    bar.classList.toggle('has-query', hasQuery);
+    const inp = bar.querySelector('.shop-search-input');
+    if (inp && inp !== sourceInput) inp.value = state.searchQuery;
+    const countEl = bar.querySelector('.shop-search-count');
+    if (countEl) {
+      countEl.textContent = String(matchCount);
+      countEl.style.display = hasQuery ? 'inline-flex' : 'none';
+      countEl.classList.toggle('empty', matchCount === 0);
+    }
+    const clearBtn = bar.querySelector('.shop-search-clear');
+    if (clearBtn) {
+      clearBtn.style.display = hasQuery ? 'inline-flex' : 'none';
+    }
+  });
+}
+
 function renderShoppingApp() {
   const root = document.getElementById('shopping-app-root');
   if (!root) return;
@@ -2534,7 +2616,9 @@ function renderShoppingApp() {
 
   const activeList = getActiveList();
   const summary = computeSummary(state.items, activeList?.budget_limit);
-  const sections = buildCorridorSections(state.items, state.filter);
+  const filteredItems = filterItemsByQuery(state.items, state.searchQuery);
+  const sections = buildCorridorSections(filteredItems, state.filter);
+  const visibleMatchCount = sections.reduce((acc, s) => acc + s.items.length, 0);
   const priceInsights = computeProductPriceInsights(state.receipts, state.receiptItems);
   const itemPriceHints = computeItemPriceHints(state.items, priceInsights);
   const isDark = document.documentElement.classList.contains('dark');
@@ -2557,21 +2641,28 @@ function renderShoppingApp() {
     </div>
   `;
 
-  const corridorsHtml = sections.length
-    ? `<div class="shop-corridor-grid">
-        ${sections.map((sec) => `
-          <div class="shop-section-header ${sec.isCheckedBucket ? 'checked' : ''}">
-            <span>${escapeHtml(sec.title)}</span>
-            <span>${sec.items.length} ${sec.items.length === 1 ? 'item' : 'itens'}</span>
-          </div>
-          ${sec.items.map((it) => renderItemCardHtml(it, itemPriceHints)).join('')}
-        `).join('')}
-      </div>`
-    : `<div class="shop-card" style="text-align:center; padding:24px 16px;">
-        <div style="font-size:1.7rem; margin-bottom:6px;">${activeList ? '✨' : '🛒'}</div>
-        <div style="font-weight:800; margin-bottom:4px;">${activeList ? (state.filter === 'pending' ? 'Tudo no carrinho!' : 'Lista pronta para começar') : 'Nenhuma lista selecionada'}</div>
-        <div style="font-size:0.78rem; color:var(--shop-muted);">${activeList ? 'Digite ou fale na barra abaixo (ex.: "Patinho 800g 34,90") ou toque em ⚖ Kg/L.' : 'Crie uma nova lista ou entre com o código do casal.'}</div>
-      </div>`;
+  const hasSearchQuery = Boolean(String(state.searchQuery || '').trim());
+  const renderSearchBarHtml = (variant) => activeList ? `
+    <div class="shop-search-bar ${hasSearchQuery ? 'has-query' : ''}">
+      <i class="ri-search-line shop-search-icon" aria-hidden="true"></i>
+      <input
+        id="shop-search-input-${variant}"
+        class="shop-search-input"
+        type="search"
+        enterkeyhint="search"
+        placeholder="Pesquisar item ou corredor..."
+        value="${escapeHtml(state.searchQuery)}"
+        autocomplete="off"
+        aria-label="Pesquisar itens da lista"
+      />
+      <span class="shop-search-count ${visibleMatchCount === 0 ? 'empty' : ''}" style="display:${hasSearchQuery ? 'inline-flex' : 'none'};">${visibleMatchCount}</span>
+      <button type="button" class="shop-search-clear" data-action="clear-cart-search" title="Limpar pesquisa" aria-label="Limpar pesquisa" style="display:${hasSearchQuery ? 'inline-flex' : 'none'};">
+        <i class="ri-close-line"></i>
+      </button>
+    </div>
+  ` : '';
+
+  const corridorsHtml = `<div class="shop-corridors-host">${renderCorridorsContentHtml(activeList, itemPriceHints)}</div>`;
 
   const speechSupported = 'SpeechRecognition' in window || 'webkitSpeechRecognition' in window;
   const renderQuickBar = (variant) => {
@@ -2664,6 +2755,7 @@ function renderShoppingApp() {
       <div>
         <div class="shop-tablet-only" style="flex-direction:column;">
           ${filtersHtml}
+          ${renderSearchBarHtml('tablet')}
           ${corridorsHtml}
           <div class="shop-bottom-sticky">${renderQuickBar('tablet')}</div>
         </div>
@@ -2673,7 +2765,7 @@ function renderShoppingApp() {
             ? `<div style="display:flex;flex-direction:column;gap:10px;">${renderListsCardsHtml(state.lists, activeList?.id)}</div>`
             : state.tab === 'summary'
               ? `<div style="display:flex;flex-direction:column;gap:10px;">${renderSummaryCardsHtml(activeList, summary)}</div>`
-              : `<div style="display:flex;flex-direction:column;gap:10px;">${renderHudCardHtml(activeList, summary)}${filtersHtml}${corridorsHtml}</div>`}
+              : `<div style="display:flex;flex-direction:column;gap:10px;">${renderHudCardHtml(activeList, summary)}${renderSearchBarHtml('mobile')}${filtersHtml}${corridorsHtml}</div>`}
         </div>
       </div>
     </div>
@@ -3510,6 +3602,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     } else if (action === 'set-filter') {
       state.filter = el.dataset.filter || 'all';
       renderShoppingApp();
+    } else if (action === 'clear-cart-search') {
+      state.searchQuery = '';
+      updateCartSearchInPlace();
+    } else if (action === 'add-from-search') {
+      const q = String(state.searchQuery || '').trim();
+      if (q) {
+        state.searchQuery = '';
+        await handleSmartShoppingInput(q, 'Pesquisa');
+      }
     } else if (action === 'refresh') {
       loadShoppingAll();
     } else if (action === 'toggle-util-drawer') {
@@ -3659,6 +3760,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       renderModalHost();
     } else if (action === 'select-list') {
       state.activeListId = el.dataset.id;
+      state.searchQuery = '';
       state.tab = 'cart';
       localStorage.setItem(ACTIVE_LIST_KEY, state.activeListId);
       await loadShoppingAll();
@@ -3975,6 +4077,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (e.target.classList?.contains('shop-quick-input')) {
       state.quickDraft = e.target.value;
       syncQuickBarActionButton(e.target);
+    } else if (e.target.classList?.contains('shop-search-input')) {
+      state.searchQuery = e.target.value;
+      updateCartSearchInPlace(e.target);
     } else if (e.target.id === 'shop-qr-manual-input' && state.modal?.type === 'receipt-scan') {
       state.modal.qrOrUrl = e.target.value;
     } else if (e.target.id === 'shop-receipt-paste-area' && state.modal?.type === 'receipt-scan') {

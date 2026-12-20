@@ -643,6 +643,20 @@ object ShoppingEngine {
         return "$qtyStr $cleanUnit"
     }
 
+    fun filterItemsByQuery(items: List<ShoppingItem>, rawQuery: String): List<ShoppingItem> {
+        val tokens = stripAccents(rawQuery.trim())
+            .lowercase(Locale.ROOT)
+            .split(Regex("""\s+"""))
+            .filter { it.isNotBlank() }
+        if (tokens.isEmpty()) return items
+        return items.filter { item ->
+            val haystack = stripAccents(
+                "${item.name} ${item.category} ${item.notes.orEmpty()}"
+            ).lowercase(Locale.ROOT)
+            tokens.all { token -> haystack.contains(token) }
+        }
+    }
+
     private fun stripAccents(input: String): String =
         Normalizer.normalize(input, Normalizer.Form.NFD)
             .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")

@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -48,8 +49,11 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -87,6 +91,7 @@ fun ShoppingRootScreen(
     val scope = rememberCoroutineScope()
 
     var quickInput by remember { mutableStateOf("") }
+    var cartSearchQuery by remember(state.activeListId) { mutableStateOf("") }
     var editingItemId by remember { mutableStateOf<String?>(null) }
     var detailsItemId by remember { mutableStateOf<String?>(null) }
 
@@ -301,6 +306,12 @@ fun ShoppingRootScreen(
                         onQuickInputChange = { quickInput = it },
                         onSubmitQuickInput = submitQuickInput,
                         onVoiceClick = launchVoiceAdd,
+                        searchQuery = cartSearchQuery,
+                        onSearchQueryChange = { cartSearchQuery = it },
+                        onAddFromSearch = { queryText ->
+                            viewModel.submitSmartQuickInput(queryText, sourceLabel = "Pesquisa")
+                            cartSearchQuery = ""
+                        },
                         onSelectList = viewModel::selectList,
                         onCreateListClick = {
                             editingList = null
@@ -339,6 +350,12 @@ fun ShoppingRootScreen(
                         onQuickInputChange = { quickInput = it },
                         onSubmitQuickInput = submitQuickInput,
                         onVoiceClick = launchVoiceAdd,
+                        searchQuery = cartSearchQuery,
+                        onSearchQueryChange = { cartSearchQuery = it },
+                        onAddFromSearch = { queryText ->
+                            viewModel.submitSmartQuickInput(queryText, sourceLabel = "Pesquisa")
+                            cartSearchQuery = ""
+                        },
                         onSelectTab = viewModel::selectTab,
                         onSelectList = viewModel::selectList,
                         onCreateListClick = {
@@ -1021,6 +1038,9 @@ private fun ShoppingPhoneOneHandLayout(
     onQuickInputChange: (String) -> Unit,
     onSubmitQuickInput: () -> Unit,
     onVoiceClick: () -> Unit,
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
+    onAddFromSearch: (String) -> Unit,
     onSelectTab: (ShoppingTab) -> Unit,
     onSelectList: (String) -> Unit,
     onCreateListClick: () -> Unit,
@@ -1069,6 +1089,9 @@ private fun ShoppingPhoneOneHandLayout(
                     ShoppingCartPhoneTabContent(
                         state = state,
                         itemPriceHints = receiptState.itemPriceHints,
+                        searchQuery = searchQuery,
+                        onSearchQueryChange = onSearchQueryChange,
+                        onAddFromSearch = onAddFromSearch,
                         onSwitchToLists = { onSelectTab(ShoppingTab.LISTS) },
                         onOpenShare = onOpenShare,
                         onSetFilter = onSetFilter,
@@ -1133,6 +1156,9 @@ private fun ShoppingTabletMasterDetailLayout(
     onQuickInputChange: (String) -> Unit,
     onSubmitQuickInput: () -> Unit,
     onVoiceClick: () -> Unit,
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
+    onAddFromSearch: (String) -> Unit,
     onSelectList: (String) -> Unit,
     onCreateListClick: () -> Unit,
     onEditListClick: (ShoppingList) -> Unit,
@@ -1348,8 +1374,25 @@ private fun ShoppingTabletMasterDetailLayout(
                 }
             }
 
-            val groupedCorridors = remember(state.items, state.filter) {
-                buildCorridorSections(state.items, state.filter)
+            val filteredItems = remember(state.items, searchQuery) {
+                ShoppingEngine.filterItemsByQuery(state.items, searchQuery)
+            }
+            val groupedCorridors = remember(filteredItems, state.filter) {
+                buildCorridorSections(filteredItems, state.filter)
+            }
+            val visibleMatchCount = remember(groupedCorridors) {
+                groupedCorridors.sumOf { it.items.size }
+            }
+
+            if (state.activeList != null) {
+                CartSearchBar(
+                    query = searchQuery,
+                    onQueryChange = onSearchQueryChange,
+                    matchCount = visibleMatchCount,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp)
+                )
             }
 
             if (groupedCorridors.isEmpty()) {
@@ -1362,6 +1405,9 @@ private fun ShoppingTabletMasterDetailLayout(
                     EmptyShoppingCartCard(
                         hasActiveList = state.activeList != null,
                         filter = state.filter,
+                        searchQuery = searchQuery,
+                        onClearSearch = { onSearchQueryChange("") },
+                        onAddSearchedItem = if (state.activeList != null) onAddFromSearch else null,
                         onCreateList = onCreateListClick
                     )
                 }
@@ -1412,6 +1458,9 @@ private fun ShoppingTabletMasterDetailLayout(
 private fun ShoppingCartPhoneTabContent(
     state: ShoppingUiState,
     itemPriceHints: Map<String, br.com.fsltda.financeiro.shopping.model.ItemPriceHint> = emptyMap(),
+    searchQuery: String = "",
+    onSearchQueryChange: (String) -> Unit = {},
+    onAddFromSearch: (String) -> Unit = {},
     onSwitchToLists: () -> Unit,
     onOpenShare: () -> Unit,
     onSetFilter: (ShoppingFilter) -> Unit,
@@ -1422,8 +1471,14 @@ private fun ShoppingCartPhoneTabContent(
     onOpenFinishTrip: () -> Unit
 ) {
     val c = ShopTheme.colors
-    val groupedCorridors = remember(state.items, state.filter) {
-        buildCorridorSections(state.items, state.filter)
+    val filteredItems = remember(state.items, searchQuery) {
+        ShoppingEngine.filterItemsByQuery(state.items, searchQuery)
+    }
+    val groupedCorridors = remember(filteredItems, state.filter) {
+        buildCorridorSections(filteredItems, state.filter)
+    }
+    val visibleMatchCount = remember(groupedCorridors) {
+        groupedCorridors.sumOf { it.items.size }
     }
 
     LazyColumn(
@@ -1442,6 +1497,17 @@ private fun ShoppingCartPhoneTabContent(
             )
         }
 
+        if (state.activeList != null) {
+            item(key = "cart_search_bar") {
+                CartSearchBar(
+                    query = searchQuery,
+                    onQueryChange = onSearchQueryChange,
+                    matchCount = visibleMatchCount,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+
         item(key = "filters_row") {
             FilterChipsRow(
                 activeFilter = state.filter,
@@ -1456,6 +1522,9 @@ private fun ShoppingCartPhoneTabContent(
                 EmptyShoppingCartCard(
                     hasActiveList = state.activeList != null,
                     filter = state.filter,
+                    searchQuery = searchQuery,
+                    onClearSearch = { onSearchQueryChange("") },
+                    onAddSearchedItem = if (state.activeList != null) onAddFromSearch else null,
                     onCreateList = onSwitchToLists
                 )
             }
@@ -2111,12 +2180,112 @@ private fun CorridorSectionHeader(section: CorridorSection) {
 }
 
 @Composable
+private fun CartSearchBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    matchCount: Int,
+    modifier: Modifier = Modifier
+) {
+    val c = ShopTheme.colors
+    val keyboard = LocalSoftwareKeyboardController.current
+    val hasQuery = query.isNotBlank()
+
+    Surface(
+        color = if (c.isDark) c.bgCard.copy(alpha = 0.88f) else c.bgCard,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (hasQuery) c.accent.copy(alpha = 0.6f) else c.border
+        ),
+        shape = RoundedCornerShape(14.dp),
+        modifier = modifier.height(44.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Search,
+                contentDescription = "Pesquisar item",
+                tint = if (hasQuery) c.accent else c.textMuted,
+                modifier = Modifier.size(18.dp)
+            )
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                if (query.isEmpty()) {
+                    Text(
+                        text = "Pesquisar item ou corredor...",
+                        color = c.textMuted.copy(alpha = 0.78f),
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = TextStyle(
+                        color = c.textMain,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Medium
+                    ),
+                    cursorBrush = SolidColor(c.accent),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            if (hasQuery) {
+                Surface(
+                    color = if (matchCount > 0) c.accentSoft else c.dangerSoft,
+                    shape = RoundedCornerShape(999.dp)
+                ) {
+                    Text(
+                        text = "$matchCount",
+                        color = if (matchCount > 0) c.accent else c.danger,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(c.bgElevated)
+                        .clickable { onQueryChange("") },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Limpar pesquisa",
+                        tint = c.textMuted,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun EmptyShoppingCartCard(
     hasActiveList: Boolean,
     filter: ShoppingFilter,
+    searchQuery: String = "",
+    onClearSearch: () -> Unit = {},
+    onAddSearchedItem: ((String) -> Unit)? = null,
     onCreateList: () -> Unit
 ) {
     val c = ShopTheme.colors
+    val trimmedQuery = searchQuery.trim()
+    val isSearching = hasActiveList && trimmedQuery.isNotEmpty()
+
     Surface(
         color = c.bgCard,
         border = BorderStroke(1.dp, c.border),
@@ -2130,10 +2299,15 @@ private fun EmptyShoppingCartCard(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(text = if (!hasActiveList) "🛒" else "✨", fontSize = 28.sp)
+            Text(text = when {
+                isSearching -> "🔎"
+                !hasActiveList -> "🛒"
+                else -> "✨"
+            }, fontSize = 28.sp)
             Text(
                 text = when {
                     !hasActiveList -> "Nenhuma lista selecionada"
+                    isSearching -> "Nenhum item encontrado para \"$trimmedQuery\""
                     filter == ShoppingFilter.CHECKED -> "Nenhum item no carrinho ainda"
                     filter == ShoppingFilter.PENDING -> "Tudo já foi colocado no carrinho!"
                     else -> "Lista pronta para começar"
@@ -2144,16 +2318,38 @@ private fun EmptyShoppingCartCard(
                 textAlign = TextAlign.Center
             )
             Text(
-                text = if (!hasActiveList) {
-                    "Crie uma nova lista ou entre com o código compartilhado."
-                } else {
-                    "Digite ou fale na barra abaixo (ex.: \"Patinho 800g 44,90\") ou use Kg/L no topo para comparar marcas."
+                text = when {
+                    !hasActiveList -> "Crie uma nova lista ou entre com o código compartilhado."
+                    isSearching -> "Tente outro termo, limpe a busca ou adicione \"$trimmedQuery\" direto na lista."
+                    else -> "Digite ou fale na barra abaixo (ex.: \"Patinho 800g 44,90\") ou use Kg/L no topo para comparar marcas."
                 },
                 color = c.textMuted,
                 fontSize = 12.sp,
                 textAlign = TextAlign.Center
             )
-            if (!hasActiveList) {
+            if (isSearching) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        onClick = onClearSearch,
+                        border = BorderStroke(1.dp, c.border),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("Limpar busca", color = c.textMain, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                    }
+                    if (onAddSearchedItem != null) {
+                        Button(
+                            onClick = { onAddSearchedItem(trimmedQuery) },
+                            colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("+ Adicionar", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                    }
+                }
+            } else if (!hasActiveList) {
                 Button(
                     onClick = onCreateList,
                     colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),

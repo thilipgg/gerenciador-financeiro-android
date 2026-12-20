@@ -1,6 +1,6 @@
 {
-  "versionCode": 22,
-  "versionName": "2.8.3",
+  "versionCode": 23,
+  "versionName": "2.8.4",
   "apkUrl": "https://github.com/thilipgg/gerenciador-financeiro-android/raw/main/apk/FS-LTDA-Gestor-Financeiro.apk",
-  "notes": "• Comparativo inteligente de nomes na leitura de notas: reconhece automaticamente variações como \"Queijo\" na lista vs \"Queijo Prato Fatiado\" no cupom (e abreviações comuns de NFC-e), sem misturar variedades diferentes (ex.: Prato vs Mussarela)\n• Comparativo com histórico de notas anteriores exibido diretamente na tela de auditoria do QR Code / Foto IA, com selo por item (mais barato, mais caro, novo menor preço) e resumo no topo\n• Agrupamento inteligente de produtos parecidos no Histórico & Mercados (RJ) para comparar preços entre supermercados diferentes (paridade Android + Web, cache v14)"
+  "notes": "• Novo campo de pesquisa rápida na lista do carrinho de compras (busca instantânea sem acento por nome, corredor ou observação, com contador de resultados e botão para limpar)\n• Quando o item pesquisado não estiver na lista, botão direto \"+ Adicionar\" para incluí-lo em 1 toque\n• Paridade completa no Android (celular e tablet) e Web PWA (cache v15)"
 }
