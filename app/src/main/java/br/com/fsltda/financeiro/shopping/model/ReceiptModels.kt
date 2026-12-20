@@ -147,7 +147,12 @@ data class ReceiptAuditRow(
     val receiptTotal: Double = 0.0,
     val deltaAmount: Double = 0.0,
     val badgeLabel: String = "",
-    val detailText: String = ""
+    val detailText: String = "",
+    val historyDeltaPercent: Int? = null,
+    val historyBadgeLabel: String? = null,
+    val historyDetailText: String? = null,
+    val historyIsHigher: Boolean = false,
+    val historyIsLower: Boolean = false
 )
 
 data class ReceiptAuditReport(
@@ -161,7 +166,10 @@ data class ReceiptAuditReport(
     val matchedOkCount: Int,
     val extraCount: Int,
     val missingCount: Int,
-    val rows: List<ReceiptAuditRow>
+    val rows: List<ReceiptAuditRow>,
+    val historyMatchedCount: Int = 0,
+    val historyCheaperCount: Int = 0,
+    val historyMoreExpensiveCount: Int = 0
 )
 
 data class ProductPricePoint(

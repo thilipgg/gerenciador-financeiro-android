@@ -243,4 +243,129 @@ class ReceiptEngineTest {
         """.trimIndent()
         assertNull(ReceiptEngine.parseSefazDomPayload(blockedJson, "https://consultadfe.fazenda.rj.gov.br/consultaNFCe/QRCode?p=123"))
     }
+
+    @Test
+    fun `auditCartAgainstReceipt matches generic cart names like Queijo with specific receipt names like Queijo Prato Fatiado`() {
+        val cart = listOf(
+            ShoppingItem(id = "q1", name = "Queijo", category = "Laticínios", quantity = 1.0, unit = "un", unitPrice = 18.00, priceMode = "per_unit", checked = true),
+            ShoppingItem(id = "a1", name = "Arroz", category = "Mercearia", quantity = 1.0, unit = "un", unitPrice = 28.00, priceMode = "per_unit", checked = false)
+        )
+        val draft = ReceiptEngine.parseReceiptFromEdgeJson(
+            """
+            {
+              "receipt": {
+                "store_name": "Mundial Tijuca",
+                "total_amount": 47.40,
+                "items": [
+                  {"raw_name": "QJO PRATO FATIADO POLENGHI 200G", "canonical_name": "Queijo Prato Fatiado Polenghi 200g", "category": "Laticínios", "quantity": 1, "unit": "un", "unit_price": 21.50, "discount": 0, "total_price": 21.50},
+                  {"raw_name": "ARROZ BRANCO TIO JOAO TP1 5KG", "canonical_name": "Arroz Branco Tio Joao 5kg", "category": "Mercearia", "quantity": 1, "unit": "un", "unit_price": 25.90, "discount": 0, "total_price": 25.90}
+                ]
+              }
+            }
+            """.trimIndent()
+        )!!
+
+        val report = ReceiptEngine.auditCartAgainstReceipt(cart, draft)
+        assertEquals(0, report.extraCount)
+        assertEquals(1, report.overchargedCount)
+        assertEquals(1, report.discountedCount)
+
+        val queijoRow = report.rows.first { it.cartItem?.id == "q1" }
+        assertEquals(ReceiptAuditStatus.OVERCHARGED, queijoRow.status)
+        assertEquals(3.50, queijoRow.deltaAmount, 0.01)
+        assertTrue(queijoRow.detailText.contains("Queijo"))
+
+        val arrozRow = report.rows.first { it.cartItem?.id == "a1" }
+        assertEquals(ReceiptAuditStatus.DISCOUNTED, arrozRow.status)
+        assertEquals(-2.10, arrozRow.deltaAmount, 0.01)
+    }
+
+    @Test
+    fun `smart matching separates different varieties and pairs optimally when cart has both generic and specific items`() {
+        val cart = listOf(
+            ShoppingItem(id = "q_gen", name = "Queijo", category = "Laticínios", quantity = 1.0, unit = "un", unitPrice = 15.00, priceMode = "per_unit", checked = true),
+            ShoppingItem(id = "q_prato", name = "Queijo Prato", category = "Laticínios", quantity = 1.0, unit = "un", unitPrice = 20.00, priceMode = "per_unit", checked = true)
+        )
+        val draft = ReceiptEngine.parseReceiptFromEdgeJson(
+            """
+            {
+              "receipt": {
+                "store_name": "Zona Sul",
+                "total_amount": 38.00,
+                "items": [
+                  {"raw_name": "QUEIJO PRATO FATIADO 200G", "canonical_name": "Queijo Prato Fatiado 200g", "category": "Laticínios", "quantity": 1, "unit": "un", "unit_price": 22.00, "discount": 0, "total_price": 22.00},
+                  {"raw_name": "QUEIJO MINAS FRESCAL", "canonical_name": "Queijo Minas Frescal", "category": "Laticínios", "quantity": 1, "unit": "un", "unit_price": 16.00, "discount": 0, "total_price": 16.00}
+                ]
+              }
+            }
+            """.trimIndent()
+        )!!
+
+        val report = ReceiptEngine.auditCartAgainstReceipt(cart, draft)
+        assertEquals(2, report.overchargedCount)
+        val pratoRow = report.rows.first { it.displayName.contains("Prato") }
+        val minasRow = report.rows.first { it.displayName.contains("Minas") }
+        assertEquals("q_prato", pratoRow.cartItem?.id)
+        assertEquals("q_gen", minasRow.cartItem?.id)
+
+        // Variedades específicas distintas NÃO devem cruzar entre si
+        val pratoVsMussarela = ReceiptEngine.productMatchScore(
+            listOf("queijo", "prato"),
+            listOf("queijo", "mussarela")
+        )
+        assertTrue("Queijo Prato não deve casar com Queijo Mussarela (score=$pratoVsMussarela)", pratoVsMussarela < 0.50)
+    }
+
+    @Test
+    fun `fuzzy price insights group similar market names and auditCartAgainstReceipt surfaces historical deltas`() {
+        val t1 = "2026-12-01T12:00:00Z"
+        val t2 = "2026-12-10T12:00:00Z"
+        val receipts = listOf(
+            ShoppingReceipt(id = "r1", storeName = "Guanabara", issuedAt = t1, totalAmount = 44.0),
+            ShoppingReceipt(id = "r2", storeName = "Mundial", issuedAt = t2, totalAmount = 49.0)
+        )
+        val receiptItems = listOf(
+            ShoppingReceiptItem(id = "i1", receiptId = "r1", rawName = "QUEIJO PRATO FATIADO", canonicalName = "Queijo Prato Fatiado", category = "Laticínios", quantity = 1.0, unit = "kg", unitPrice = 44.0, totalPrice = 44.0, normalizedUnitPrice = 44.0, normalizedBaseUnit = "kg"),
+            ShoppingReceiptItem(id = "i2", receiptId = "r2", rawName = "QUEIJO", canonicalName = "Queijo", category = "Laticínios", quantity = 1.0, unit = "kg", unitPrice = 49.0, totalPrice = 49.0, normalizedUnitPrice = 49.0, normalizedBaseUnit = "kg"),
+            ShoppingReceiptItem(id = "i3", receiptId = "r1", rawName = "QUEIJO MUSSARELA", canonicalName = "Queijo Mussarela", category = "Laticínios", quantity = 1.0, unit = "kg", unitPrice = 39.0, totalPrice = 39.0, normalizedUnitPrice = 39.0, normalizedBaseUnit = "kg")
+        )
+
+        val insights = ReceiptEngine.computeProductPriceInsights(receipts, receiptItems)
+        // Queijo Prato + Queijo genérico agrupados em 1 grupo (2 pontos), Mussarela separado (1 ponto)
+        assertEquals(2, insights.size)
+        val pratoInsight = insights.first { it.displayName.contains("Prato") }
+        assertEquals(2, pratoInsight.points.size)
+        assertEquals(44.0, pratoInsight.minPrice, 0.01)
+        assertEquals("Guanabara", pratoInsight.cheapestStore)
+        assertEquals(2, pratoInsight.marketRanking.size)
+
+        // Ao ler uma nova nota mesmo com carrinho VAZIO, o comparativo histórico aparece direto na auditoria
+        val newDraft = ReceiptEngine.parseReceiptFromEdgeJson(
+            """
+            {
+              "receipt": {
+                "store_name": "Assaí",
+                "total_amount": 84.00,
+                "items": [
+                  {"raw_name": "QJO PRATO LANCHE", "canonical_name": "Queijo Prato", "category": "Laticínios", "quantity": 1.0, "unit": "kg", "unit_price": 40.00, "discount": 0, "total_price": 40.00},
+                  {"raw_name": "QUEIJO MUSSARELA", "canonical_name": "Queijo Mussarela", "category": "Laticínios", "quantity": 1.0, "unit": "kg", "unit_price": 44.00, "discount": 0, "total_price": 44.00}
+                ]
+              }
+            }
+            """.trimIndent()
+        )!!
+
+        val audit = ReceiptEngine.auditCartAgainstReceipt(emptyList(), newDraft, insights)
+        assertEquals(2, audit.historyMatchedCount)
+        assertEquals(1, audit.historyCheaperCount)
+        assertEquals(1, audit.historyMoreExpensiveCount)
+
+        val pratoAuditRow = audit.rows.first { it.displayName.contains("Prato") }
+        assertTrue(pratoAuditRow.historyIsLower)
+        assertTrue(pratoAuditRow.historyBadgeLabel!!.contains("Menor preço"))
+
+        val mussAuditRow = audit.rows.first { it.displayName.contains("Mussarela") }
+        assertTrue(mussAuditRow.historyIsHigher)
+        assertTrue(mussAuditRow.historyBadgeLabel!!.contains("↑"))
+    }
 }

@@ -1014,6 +1014,41 @@ fun ReceiptAuditAndFinishDialog(
                     }
                 }
 
+                if (report.historyMatchedCount > 0) {
+                    val parts = buildList {
+                        add("${report.historyMatchedCount} no histórico")
+                        if (report.historyCheaperCount > 0) add("${report.historyCheaperCount} mais barato${if (report.historyCheaperCount == 1) "" else "s"}")
+                        if (report.historyMoreExpensiveCount > 0) add("${report.historyMoreExpensiveCount} mais caro${if (report.historyMoreExpensiveCount == 1) "" else "s"}")
+                    }
+                    Surface(
+                        color = c.accentSoft,
+                        border = BorderStroke(0.5.dp, c.accent.copy(alpha = 0.35f)),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Comparativo histórico: ${parts.joinToString(" • ")}",
+                            color = c.accent,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                } else if (report.rows.isNotEmpty()) {
+                    Surface(
+                        color = c.bgElevated,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Primeira nota desses itens — nos próximos cupons o comparativo de mercado aparece aqui.",
+                            color = c.textMuted,
+                            fontSize = 11.sp,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+
                 // Filter chips
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -1260,6 +1295,42 @@ private fun AuditRowCard(row: ReceiptAuditRow) {
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (!row.historyBadgeLabel.isNullOrBlank()) {
+                    val histBg = when {
+                        row.historyIsLower -> c.successSoft
+                        row.historyIsHigher -> c.dangerSoft
+                        else -> c.bgCard
+                    }
+                    val histFg = when {
+                        row.historyIsLower -> c.success
+                        row.historyIsHigher -> c.danger
+                        else -> c.textMuted
+                    }
+                    Surface(
+                        color = histBg,
+                        shape = RoundedCornerShape(7.dp),
+                        modifier = Modifier.padding(top = 2.dp)
+                    ) {
+                        Text(
+                            text = row.historyBadgeLabel,
+                            color = histFg,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                    if (!row.historyDetailText.isNullOrBlank()) {
+                        Text(
+                            text = row.historyDetailText,
+                            color = histFg.copy(alpha = 0.88f),
+                            fontSize = 10.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Surface(color = badgeBg, shape = RoundedCornerShape(8.dp)) {

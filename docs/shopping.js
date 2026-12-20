@@ -10,7 +10,7 @@ import {
   computeItemPriceHints,
   computeCorridorXRay,
   computeReplenishmentSuggestions,
-} from './receipt-engine.js?v=2';
+} from './receipt-engine.js?v=3';
 import {
   shouldRouteShoppingInputToAi,
   fallbackSplitShoppingText,
@@ -1627,7 +1627,8 @@ async function parseReceiptPhotoFile(file) {
 
 function openAuditModal(draft) {
   stopQrScannerStream();
-  const report = auditCartAgainstReceipt(state.items, draft);
+  const insights = computeProductPriceInsights(state.receipts, state.receiptItems);
+  const report = auditCartAgainstReceipt(state.items, draft, insights);
   const active = getActiveList();
   const matchedCount = report.overchargedCount + report.discountedCount + report.matchedOkCount;
   state.modal = {
@@ -3090,6 +3091,21 @@ function renderModalHost() {
             </div>
           ` : ''}
 
+          ${r.historyMatchedCount > 0 ? (() => {
+            const parts = [`${r.historyMatchedCount} no histórico`];
+            if (r.historyCheaperCount > 0) parts.push(`${r.historyCheaperCount} mais barato${r.historyCheaperCount === 1 ? '' : 's'}`);
+            if (r.historyMoreExpensiveCount > 0) parts.push(`${r.historyMoreExpensiveCount} mais caro${r.historyMoreExpensiveCount === 1 ? '' : 's'}`);
+            return `
+              <div style="background:var(--shop-accent-soft); border:1px solid color-mix(in srgb, var(--shop-accent) 35%, transparent); color:var(--shop-accent); font-weight:800; font-size:0.74rem; padding:7px 10px; border-radius:10px;">
+                Comparativo histórico: ${escapeHtml(parts.join(' • '))}
+              </div>
+            `;
+          })() : (r.rows.length > 0 ? `
+            <div style="background:var(--shop-elevated); color:var(--shop-muted); font-size:0.72rem; padding:7px 10px; border-radius:10px;">
+              Primeira nota desses itens — nos próximos cupons o comparativo de mercado aparece aqui.
+            </div>
+          ` : '')}
+
           <div class="shop-seg-row">
             <button type="button" class="shop-chip ${m.filter === 'all' ? 'active' : ''}" data-action="audit-filter" data-filter="all">Todos (${r.rows.length})</button>
             <button type="button" class="shop-chip ${m.filter === 'overcharged' ? 'active' : ''}" data-action="audit-filter" data-filter="overcharged">Mais caro (${r.overchargedCount})</button>
@@ -3104,6 +3120,12 @@ function renderModalHost() {
                 <div style="min-width:0; flex:1;">
                   <div style="font-weight:700; font-size:0.82rem;">${escapeHtml(row.displayName)}</div>
                   <div style="font-size:0.71rem; color:var(--shop-muted);">${escapeHtml(row.detailText)}</div>
+                  ${row.historyBadgeLabel ? `
+                    <div style="margin-top:4px; display:flex; flex-direction:column; gap:2px; align-items:flex-start;">
+                      <span class="shop-hint-tag ${row.historyIsLower ? 'low' : row.historyIsHigher ? 'high' : ''}" style="font-size:0.66rem;">${escapeHtml(row.historyBadgeLabel)}</span>
+                      ${row.historyDetailText ? `<div style="font-size:0.66rem; color:${row.historyIsLower ? 'var(--shop-green)' : row.historyIsHigher ? 'var(--shop-danger)' : 'var(--shop-muted)'};">${escapeHtml(row.historyDetailText)}</div>` : ''}
+                    </div>
+                  ` : ''}
                 </div>
                 <div style="text-align:right;">
                   <span class="shop-audit-badge ${escapeHtml(row.status)}">${escapeHtml(row.badgeLabel)}</span>

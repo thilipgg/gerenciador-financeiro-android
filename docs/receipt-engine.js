@@ -250,6 +250,18 @@ export function cleanReceiptProductName(rawName) {
     [/\bCAFE\s+TORR?(?:ADO)?(?:\s+MOI(?:DO)?)?\b/gi, 'Café Torrado'],
     [/\bARR(?:OZ)?\s+TP\s*1\b/gi, 'Arroz Tipo 1'],
     [/\bMUSSAR(?:ELA)?\b/gi, 'Queijo Mussarela'],
+    [/\b(?:QJO|QUEIJ)\b/gi, 'Queijo'],
+    [/\bREFRIG\b/gi, 'Refrigerante'],
+    [/\bACUC\b/gi, 'Açúcar'],
+    [/\bFEIJ\b/gi, 'Feijão'],
+    [/\bMACARR\b/gi, 'Macarrão'],
+    [/\bMANTEIG\b/gi, 'Manteiga'],
+    [/\bMARG\b/gi, 'Margarina'],
+    [/\bIOG\b/gi, 'Iogurte'],
+    [/\bLING\b/gi, 'Linguiça'],
+    [/\bBISC\b/gi, 'Biscoito'],
+    [/\bCHOC\b/gi, 'Chocolate'],
+    [/\bCERV\b/gi, 'Cerveja'],
     [/\bRESF(?:RIADA|RIADO)?\b/gi, ''],
     [/\bCONG(?:ELADA|ELADO)?\b/gi, ''],
     [/\bBOV\b/gi, 'Bovino'],
@@ -289,6 +301,8 @@ export function normalizeProductKey(name) {
     'tipo', 'tp', 'bovino', 'bov', 'resf', 'cong', 'uht', 'pirac',
     'gallo', 'italac', 'parmalat', 'eleg', 'liquido', 'liq', 'po',
     'vidro', 'lata', 'fardo', 'saco', 'pct', 'cx', 'pote', 'frasco',
+    'fatiado', 'fatiada', 'fat', 'bandeja', 'bdj', 'peca', 'pedaco',
+    'lanche', 'tradicional', 'trad', 'unid', 'emb', 'pack',
     'kg', 'g', 'gr', 'ml', 'l', 'lt', 'un',
   ]);
   const tokens = Array.from(
@@ -539,44 +553,166 @@ export function parseReceiptFromEdgeResponse(data) {
   };
 }
 
-function tokenSimilarity(tokensA, tokensB) {
-  if (!tokensA.length || !tokensB.length) return 0;
-  let hits = 0;
-  for (const a of tokensA) {
-    const matched = tokensB.some((b) =>
-      a === b || (a.length >= 4 && b.length >= 4 && (a.startsWith(b) || b.startsWith(a)))
-    );
-    if (matched) hits++;
-  }
-  return hits / Math.max(tokensA.length, tokensB.length);
+function tokenizeProductKey(name) {
+  return normalizeProductKey(name).split(' ').filter(Boolean);
 }
 
-function findBestMatchingCartItem(recItem, candidates) {
-  const recTokens = normalizeProductKey(recItem.canonical_name).split(' ').filter(Boolean);
-  if (!recTokens.length) return null;
-  let bestScore = 0;
-  let bestItem = null;
-  for (const c of candidates) {
-    const cTokens = normalizeProductKey(c.name).split(' ').filter(Boolean);
-    const score = tokenSimilarity(recTokens, cTokens);
-    if (score > bestScore) {
-      bestScore = score;
-      bestItem = c;
+export function productMatchScore(tokensA, tokensB) {
+  if (!tokensA.length || !tokensB.length) return 0;
+  const shorter = tokensA.length <= tokensB.length ? tokensA : tokensB;
+  const longer = tokensA.length <= tokensB.length ? tokensB : tokensA;
+
+  let hits = 0;
+  let maxMatchedLen = 0;
+  for (const a of shorter) {
+    const matched = longer.some((b) =>
+      a === b || (a.length >= 3 && b.length >= 3 && (a.startsWith(b) || b.startsWith(a)))
+    );
+    if (matched) {
+      hits += 1;
+      if (a.length > maxMatchedLen) maxMatchedLen = a.length;
     }
   }
-  return bestScore >= 0.45 ? bestItem : null;
+  if (hits === 0) return 0;
+
+  const containment = hits / shorter.length;
+  const overlap = hits / longer.length;
+
+  if (hits === shorter.length && (shorter.length >= 2 || maxMatchedLen >= 3)) {
+    return 0.60 + 0.40 * overlap;
+  }
+  if (hits >= 2 && containment >= 0.65) {
+    return 0.50 * containment + 0.50 * overlap;
+  }
+  return overlap * containment;
 }
 
-export function auditCartAgainstReceipt(cartItems, draft) {
-  const safeCart = Array.isArray(cartItems) ? cartItems : [];
-  const filteredCandidates = safeCart.filter((i) => i.checked || Number(i.unit_price) > 0);
-  const unmatchedCart = [...(filteredCandidates.length ? filteredCandidates : safeCart)];
-  const rows = [];
+function buildHistoricalComparison(recItem, historicalInsights) {
+  if (!Array.isArray(historicalInsights) || !historicalInsights.length || Number(recItem.total_price) <= 0) {
+    return null;
+  }
+  const recTokens = tokenizeProductKey(recItem.canonical_name || recItem.raw_name);
+  if (!recTokens.length) return null;
 
-  (draft?.items || []).forEach((recItem, idx) => {
-    const matchedCart = findBestMatchingCartItem(recItem, unmatchedCart);
+  let recNormPrice = Number(recItem.normalized_unit_price) || 0;
+  let recBaseUnit = recItem.normalized_base_unit || '';
+  if (recNormPrice <= 0 || !recBaseUnit) {
+    const calc = computeNormalizedUnitPrice(recItem.total_price, recItem.quantity, recItem.unit);
+    if (!calc || calc.pricePerBaseUnit <= 0) return null;
+    recNormPrice = calc.pricePerBaseUnit;
+    recBaseUnit = calc.baseUnitLabel;
+  }
+
+  const compatible = historicalInsights.filter((ins) => ins.baseUnitLabel === recBaseUnit);
+  const pool = compatible.length ? compatible : historicalInsights;
+
+  let bestScore = 0;
+  let matched = null;
+  for (const ins of pool) {
+    const insTokens = String(ins.productKey || '').split(' ').filter(Boolean);
+    const score = productMatchScore(recTokens, insTokens);
+    if (score > bestScore) {
+      bestScore = score;
+      matched = ins;
+    }
+  }
+  if (!matched || bestScore < 0.55) return null;
+
+  if (matched.baseUnitLabel !== recBaseUnit) {
+    return {
+      deltaPercent: null,
+      badgeLabel: `Histórico (${matched.cheapestStore})`,
+      detailText: `Menor registrado: ${formatCurrency(matched.minPrice)}/${matched.baseUnitLabel} em ${matched.cheapestStore}.`,
+      isHigher: false,
+      isLower: false,
+    };
+  }
+
+  const baseRef = matched.latestPrice > 0 ? matched.latestPrice : matched.averagePrice;
+  const pctDiff = baseRef > 0
+    ? Math.round(((recNormPrice - baseRef) / baseRef) * 100)
+    : 0;
+  const isNewRecordLow = matched.minPrice > 0 && recNormPrice < matched.minPrice * 0.985;
+
+  if (isNewRecordLow) {
+    const pctTag = pctDiff < 0 ? `↓ ${Math.abs(pctDiff)}%` : 'recorde';
+    return {
+      deltaPercent: pctDiff,
+      badgeLabel: `Menor preço (${pctTag})`,
+      detailText: `Novo menor preço! Antes: ${formatCurrency(matched.minPrice)}/${matched.baseUnitLabel} (${matched.cheapestStore}).`,
+      isHigher: false,
+      isLower: true,
+    };
+  }
+  if (pctDiff <= -4) {
+    return {
+      deltaPercent: pctDiff,
+      badgeLabel: `↓ ${Math.abs(pctDiff)}% vs última nota`,
+      detailText: `Última: ${formatCurrency(matched.latestPrice)}/${matched.baseUnitLabel} (${matched.latestStore}) • Menor: ${formatCurrency(matched.minPrice)} (${matched.cheapestStore}).`,
+      isHigher: false,
+      isLower: true,
+    };
+  }
+  if (pctDiff >= 4) {
+    return {
+      deltaPercent: pctDiff,
+      badgeLabel: `↑ ${pctDiff}% vs última nota`,
+      detailText: `Última: ${formatCurrency(matched.latestPrice)}/${matched.baseUnitLabel} (${matched.latestStore}) • Menor: ${formatCurrency(matched.minPrice)} (${matched.cheapestStore}).`,
+      isHigher: true,
+      isLower: false,
+    };
+  }
+  return {
+    deltaPercent: pctDiff,
+    badgeLabel: 'Na média histórica',
+    detailText: `Menor registrado: ${formatCurrency(matched.minPrice)}/${matched.baseUnitLabel} (${matched.cheapestStore}).`,
+    isHigher: false,
+    isLower: false,
+  };
+}
+
+export function auditCartAgainstReceipt(cartItems, draft, historicalInsights = []) {
+  const safeCart = Array.isArray(cartItems) ? cartItems : [];
+  const rows = [];
+  const recItems = draft?.items || [];
+
+  // Emparelhamento global ótimo (maior pontuação primeiro, priorizando itens com preço/marcados)
+  const allPairs = [];
+  recItems.forEach((recItem, idx) => {
+    const recTokens = tokenizeProductKey(recItem.canonical_name || recItem.raw_name);
+    if (!recTokens.length) return;
+    for (const c of safeCart) {
+      const cTokens = tokenizeProductKey(c.name);
+      const score = productMatchScore(recTokens, cTokens);
+      if (score >= 0.50) {
+        allPairs.push({
+          recIndex: idx,
+          cartItem: c,
+          score,
+          hasPrice: Number(c.unit_price) > 0 ? 1 : 0,
+          checked: c.checked ? 1 : 0,
+        });
+      }
+    }
+  });
+
+  allPairs.sort((a, b) =>
+    (b.score - a.score) || (b.hasPrice - a.hasPrice) || (b.checked - a.checked)
+  );
+
+  const matchedByRecIndex = new Map();
+  const usedCartIds = new Set();
+  for (const pair of allPairs) {
+    if (!matchedByRecIndex.has(pair.recIndex) && !usedCartIds.has(pair.cartItem.id)) {
+      matchedByRecIndex.set(pair.recIndex, pair.cartItem);
+      usedCartIds.add(pair.cartItem.id);
+    }
+  }
+
+  recItems.forEach((recItem, idx) => {
+    const matchedCart = matchedByRecIndex.get(idx) || null;
+    const hist = buildHistoricalComparison(recItem, historicalInsights);
     if (matchedCart) {
-      unmatchedCart.splice(unmatchedCart.indexOf(matchedCart), 1);
       const cartSub = computeItemSubtotalLocal(matchedCart);
       const receiptTot = roundMoney(recItem.total_price);
       const delta = roundMoney(receiptTot - cartSub);
@@ -596,13 +732,17 @@ export function auditCartAgainstReceipt(cartItems, draft) {
             ? `Desconto ${formatCurrency(Math.abs(delta))}`
             : 'Conferido ✓';
 
+      const cartRefSuffix = String(matchedCart.name || '').toLowerCase() !== String(recItem.canonical_name || '').toLowerCase()
+        ? ` (lista: "${matchedCart.name}")`
+        : '';
+
       const detailText = !hasCartPrice
-        ? `Item marcado sem preço; atualizado para ${formatCurrency(receiptTot)} da nota.`
+        ? `Item da lista${cartRefSuffix} sem preço; atualizado para ${formatCurrency(receiptTot)} da nota.`
         : status === 'overcharged'
-          ? `No caixa passou ${formatCurrency(receiptTot)} vs ${formatCurrency(cartSub)} anotado.`
+          ? `No caixa passou ${formatCurrency(receiptTot)} vs ${formatCurrency(cartSub)} anotado${cartRefSuffix}.`
           : status === 'discounted'
-            ? 'Economia na nota em relação ao preço anotado.'
-            : 'Valor conferido 100% com o carrinho.';
+            ? `Economia na nota em relação a ${formatCurrency(cartSub)} anotado${cartRefSuffix}.`
+            : `Valor conferido 100% com o carrinho${cartRefSuffix}.`;
 
       rows.push({
         id: `row_${idx}_${matchedCart.id}`,
@@ -616,6 +756,11 @@ export function auditCartAgainstReceipt(cartItems, draft) {
         deltaAmount: delta,
         badgeLabel,
         detailText,
+        historyDeltaPercent: hist ? hist.deltaPercent : null,
+        historyBadgeLabel: hist ? hist.badgeLabel : null,
+        historyDetailText: hist ? hist.detailText : null,
+        historyIsHigher: Boolean(hist?.isHigher),
+        historyIsLower: Boolean(hist?.isLower),
       });
     } else {
       const receiptTot = roundMoney(recItem.total_price);
@@ -630,12 +775,17 @@ export function auditCartAgainstReceipt(cartItems, draft) {
         receiptTotal: receiptTot,
         deltaAmount: receiptTot,
         badgeLabel: `Extra +${formatCurrency(receiptTot)}`,
-        detailText: 'Item no cupom que não estava marcado na lista.',
+        detailText: 'Item no cupom que não estava na lista.',
+        historyDeltaPercent: hist ? hist.deltaPercent : null,
+        historyBadgeLabel: hist ? hist.badgeLabel : null,
+        historyDetailText: hist ? hist.detailText : null,
+        historyIsHigher: Boolean(hist?.isHigher),
+        historyIsLower: Boolean(hist?.isLower),
       });
     }
   });
 
-  for (const missing of unmatchedCart.filter((i) => i.checked)) {
+  for (const missing of safeCart.filter((i) => i.checked && !usedCartIds.has(i.id))) {
     const cartSub = computeItemSubtotalLocal(missing);
     rows.push({
       id: `miss_${missing.id}`,
@@ -649,6 +799,11 @@ export function auditCartAgainstReceipt(cartItems, draft) {
       deltaAmount: roundMoney(-cartSub),
       badgeLabel: 'Fora da nota',
       detailText: 'Estava no carrinho, mas não apareceu no cupom.',
+      historyDeltaPercent: null,
+      historyBadgeLabel: null,
+      historyDetailText: null,
+      historyIsHigher: false,
+      historyIsLower: false,
     });
   }
 
@@ -672,6 +827,9 @@ export function auditCartAgainstReceipt(cartItems, draft) {
     matchedOkCount: rows.filter((r) => r.status === 'ok').length,
     extraCount: rows.filter((r) => r.status === 'extra').length,
     missingCount: rows.filter((r) => r.status === 'missing').length,
+    historyMatchedCount: rows.filter((r) => Boolean(r.historyBadgeLabel)).length,
+    historyCheaperCount: rows.filter((r) => r.historyIsLower).length,
+    historyMoreExpensiveCount: rows.filter((r) => r.historyIsHigher).length,
     rows,
   };
 }
@@ -700,7 +858,8 @@ export function computeProductPriceInsights(receipts, receiptItems) {
       baseUnit = calc.baseUnitLabel;
     }
     const productKey = normalizeProductKey(it.canonical_name || it.raw_name);
-    if (!productKey) continue;
+    const tokens = productKey.split(' ').filter(Boolean);
+    if (!productKey || !tokens.length) continue;
     entries.push({
       item: it,
       receipt: rec,
@@ -708,19 +867,47 @@ export function computeProductPriceInsights(receipts, receiptItems) {
       normPrice,
       baseUnit,
       productKey,
+      tokens,
     });
   }
 
-  const byKey = new Map();
-  for (const e of entries) {
-    if (!byKey.has(e.productKey)) byKey.set(e.productKey, []);
-    byKey.get(e.productKey).push(e);
+  const orderedEntries = [...entries].sort((a, b) =>
+    (b.tokens.length - a.tokens.length) || (b.epochMs - a.epochMs)
+  );
+  const clusters = [];
+
+  for (const entry of orderedEntries) {
+    let bestCluster = null;
+    let bestScore = 0;
+    for (const cluster of clusters) {
+      if (cluster.baseUnit !== entry.baseUnit) continue;
+      const score = productMatchScore(entry.tokens, cluster.representativeTokens);
+      if (score > bestScore) {
+        bestScore = score;
+        bestCluster = cluster;
+      }
+    }
+    if (bestCluster && bestScore >= 0.65) {
+      bestCluster.items.push(entry);
+    } else {
+      clusters.push({
+        representativeKey: entry.productKey,
+        representativeTokens: entry.tokens,
+        baseUnit: entry.baseUnit,
+        items: [entry],
+      });
+    }
   }
 
   const out = [];
-  for (const [key, list] of byKey.entries()) {
-    const sorted = [...list].sort((a, b) => a.epochMs - b.epochMs);
+  for (const cluster of clusters) {
+    const sorted = [...cluster.items].sort((a, b) => a.epochMs - b.epochMs);
     const latest = sorted[sorted.length - 1];
+    const displayEntry = sorted.reduce((best, cur) =>
+      cur.tokens.length > best.tokens.length || (cur.tokens.length === best.tokens.length && cur.epochMs >= best.epochMs)
+        ? cur
+        : best
+    , latest);
     const avg = roundMoney(sorted.reduce((a, b) => a + b.normPrice, 0) / sorted.length);
     let minEntry = sorted[0];
     for (const s of sorted) {
@@ -743,7 +930,7 @@ export function computeProductPriceInsights(receipts, receiptItems) {
         return {
           storeName,
           bestPrice: roundMoney(best.normPrice),
-          baseUnitLabel: latest.baseUnit,
+          baseUnitLabel: cluster.baseUnit,
           lastSeenIso: best.receipt.issued_at,
           isCheapest: Math.abs(best.normPrice - minAcross) < 0.01,
         };
@@ -751,10 +938,10 @@ export function computeProductPriceInsights(receipts, receiptItems) {
       .sort((a, b) => a.bestPrice - b.bestPrice);
 
     out.push({
-      productKey: key,
-      displayName: latest.item.canonical_name || latest.item.raw_name,
-      category: latest.item.category || 'Geral',
-      baseUnitLabel: latest.baseUnit,
+      productKey: cluster.representativeKey,
+      displayName: displayEntry.item.canonical_name || displayEntry.item.raw_name,
+      category: displayEntry.item.category || 'Geral',
+      baseUnitLabel: cluster.baseUnit,
       averagePrice: avg,
       minPrice: roundMoney(minEntry.normPrice),
       cheapestStore: (minEntry.receipt.store_name || 'Mercado').trim(),
@@ -782,19 +969,19 @@ export function computeItemPriceHints(items, insights, nowEpochMs = Date.now()) 
   }
 
   for (const item of items) {
-    const itemTokens = normalizeProductKey(item.name).split(' ').filter(Boolean);
+    const itemTokens = tokenizeProductKey(item.name);
     if (!itemTokens.length) continue;
 
     let bestScore = 0;
     let matched = null;
     for (const ins of insights) {
-      const score = tokenSimilarity(itemTokens, ins.productKey.split(' '));
+      const score = productMatchScore(itemTokens, String(ins.productKey || '').split(' ').filter(Boolean));
       if (score > bestScore) {
         bestScore = score;
         matched = ins;
       }
     }
-    if (!matched || bestScore < 0.45) continue;
+    if (!matched || bestScore < 0.50) continue;
 
     const currentNorm = computeItemNormLocal(item);
     const daysAgo = Math.floor(Math.max(0, nowEpochMs - matched.latestEpochMs) / 86_400_000);
@@ -879,8 +1066,8 @@ export function computeReplenishmentSuggestions(receipts, receiptItems, activeIt
 
   const suggestions = [];
   for (const [key, list] of grouped.entries()) {
-    const keyTokens = key.split(' ');
-    if (activeKeys.some((ak) => ak === key || tokenSimilarity(ak.split(' '), keyTokens) >= 0.75)) {
+    const keyTokens = key.split(' ').filter(Boolean);
+    if (activeKeys.some((ak) => ak === key || productMatchScore(ak.split(' ').filter(Boolean), keyTokens) >= 0.70)) {
       continue;
     }
     const sorted = [...list].sort((a, b) => a.epochMs - b.epochMs);

@@ -1137,7 +1137,11 @@ class ShoppingViewModel(application: Application) : AndroidViewModel(application
             return
         }
         soundManager.playSuccess()
-        val audit = ReceiptEngine.auditCartAgainstReceipt(_uiState.value.items, draft)
+        val audit = ReceiptEngine.auditCartAgainstReceipt(
+            cartItems = _uiState.value.items,
+            draft = draft,
+            historicalInsights = _receiptState.value.priceInsights
+        )
         _receiptState.update {
             it.copy(
                 activeSefazUrl = null,
@@ -1154,7 +1158,11 @@ class ShoppingViewModel(application: Application) : AndroidViewModel(application
             return
         }
         soundManager.playSuccess()
-        val audit = ReceiptEngine.auditCartAgainstReceipt(_uiState.value.items, draft)
+        val audit = ReceiptEngine.auditCartAgainstReceipt(
+            cartItems = _uiState.value.items,
+            draft = draft,
+            historicalInsights = _receiptState.value.priceInsights
+        )
         _receiptState.update { it.copy(pendingAuditReport = audit) }
         onParsed?.invoke()
     }
@@ -1173,7 +1181,11 @@ class ShoppingViewModel(application: Application) : AndroidViewModel(application
             }
             try {
                 val draft = repository.parseReceiptPhotoViaEdgeFunction(imageBytes, mimeType)
-                val audit = ReceiptEngine.auditCartAgainstReceipt(_uiState.value.items, draft)
+                val audit = ReceiptEngine.auditCartAgainstReceipt(
+                    cartItems = _uiState.value.items,
+                    draft = draft,
+                    historicalInsights = _receiptState.value.priceInsights
+                )
                 soundManager.playSuccess()
                 _receiptState.update {
                     it.copy(

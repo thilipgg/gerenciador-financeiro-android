@@ -240,6 +240,18 @@ object ReceiptEngine {
             Regex("""\bCAFE\s+TORR?(?:ADO)?(?:\s+MOI(?:DO)?)?\b""", RegexOption.IGNORE_CASE) to "Café Torrado",
             Regex("""\bARR(?:OZ)?\s+TP\s*1\b""", RegexOption.IGNORE_CASE) to "Arroz Tipo 1",
             Regex("""\bMUSSAR(?:ELA)?\b""", RegexOption.IGNORE_CASE) to "Queijo Mussarela",
+            Regex("""\b(?:QJO|QUEIJ)\b""", RegexOption.IGNORE_CASE) to "Queijo",
+            Regex("""\bREFRIG\b""", RegexOption.IGNORE_CASE) to "Refrigerante",
+            Regex("""\bACUC\b""", RegexOption.IGNORE_CASE) to "Açúcar",
+            Regex("""\bFEIJ\b""", RegexOption.IGNORE_CASE) to "Feijão",
+            Regex("""\bMACARR\b""", RegexOption.IGNORE_CASE) to "Macarrão",
+            Regex("""\bMANTEIG\b""", RegexOption.IGNORE_CASE) to "Manteiga",
+            Regex("""\bMARG\b""", RegexOption.IGNORE_CASE) to "Margarina",
+            Regex("""\bIOG\b""", RegexOption.IGNORE_CASE) to "Iogurte",
+            Regex("""\bLING\b""", RegexOption.IGNORE_CASE) to "Linguiça",
+            Regex("""\bBISC\b""", RegexOption.IGNORE_CASE) to "Biscoito",
+            Regex("""\bCHOC\b""", RegexOption.IGNORE_CASE) to "Chocolate",
+            Regex("""\bCERV\b""", RegexOption.IGNORE_CASE) to "Cerveja",
             Regex("""\bRESF(?:RIADA|RIADO)?\b""", RegexOption.IGNORE_CASE) to "",
             Regex("""\bCONG(?:ELADA|ELADO)?\b""", RegexOption.IGNORE_CASE) to "",
             Regex("""\bBOV\b""", RegexOption.IGNORE_CASE) to "Bovino",
@@ -280,6 +292,8 @@ object ReceiptEngine {
             "tipo", "tp", "bovino", "bov", "resf", "cong", "uht", "pirac",
             "gallo", "italac", "parmalat", "eleg", "liquido", "liq", "po",
             "vidro", "lata", "fardo", "saco", "pct", "cx", "pote", "frasco",
+            "fatiado", "fatiada", "fat", "bandeja", "bdj", "peca", "pedaco",
+            "lanche", "tradicional", "trad", "unid", "emb", "pack",
             "kg", "g", "gr", "ml", "l", "lt", "un"
         )
         val tokens = ascii
@@ -547,19 +561,156 @@ object ReceiptEngine {
         )
     }
 
+    private data class HistoricalComparison(
+        val deltaPercent: Int?,
+        val badgeLabel: String,
+        val detailText: String,
+        val isHigher: Boolean,
+        val isLower: Boolean
+    )
+
+    private fun buildHistoricalComparison(
+        recItem: ParsedReceiptItemDraft,
+        historicalInsights: List<ProductPriceInsight>
+    ): HistoricalComparison? {
+        if (historicalInsights.isEmpty() || recItem.totalPrice <= 0.0) return null
+        val recTokens = tokenizeProductKey(recItem.canonicalName.ifBlank { recItem.rawName })
+        if (recTokens.isEmpty()) return null
+
+        val normCalc = if (recItem.normalizedUnitPrice != null && recItem.normalizedUnitPrice > 0.0 && !recItem.normalizedBaseUnit.isNullOrBlank()) {
+            recItem.normalizedUnitPrice to recItem.normalizedBaseUnit
+        } else {
+            val calc = ShoppingEngine.computeNormalizedUnitPrice(recItem.totalPrice, recItem.quantity, recItem.unit)
+            if (calc != null && calc.pricePerBaseUnit > 0.0) {
+                calc.pricePerBaseUnit to calc.baseUnitLabel
+            } else {
+                null
+            }
+        } ?: return null
+
+        val (recNormPrice, recBaseUnit) = normCalc
+        val compatible = historicalInsights.filter { it.baseUnitLabel == recBaseUnit }
+        val pool = compatible.ifEmpty { historicalInsights }
+
+        var bestScore = 0.0
+        var matched: ProductPriceInsight? = null
+        for (ins in pool) {
+            val insTokens = ins.productKey.split(" ").filter { it.isNotBlank() }
+            val score = productMatchScore(recTokens, insTokens)
+            if (score > bestScore) {
+                bestScore = score
+                matched = ins
+            }
+        }
+        val best = matched?.takeIf { bestScore >= 0.55 } ?: return null
+
+        if (best.baseUnitLabel != recBaseUnit) {
+            return HistoricalComparison(
+                deltaPercent = null,
+                badgeLabel = "Histórico (${best.cheapestStore})",
+                detailText = "Menor registrado: ${FinanceEngine.formatCurrency(best.minPrice)}/${best.baseUnitLabel} em ${best.cheapestStore}.",
+                isHigher = false,
+                isLower = false
+            )
+        }
+
+        val baseRef = best.latestPrice.takeIf { it > 0.0 } ?: best.averagePrice
+        val pctDiff = if (baseRef > 0.0) {
+            (((recNormPrice - baseRef) / baseRef) * 100.0).roundToInt()
+        } else 0
+
+        val isNewRecordLow = best.minPrice > 0.0 && recNormPrice < best.minPrice * 0.985
+        return when {
+            isNewRecordLow -> {
+                val pctTag = if (pctDiff < 0) "↓ ${abs(pctDiff)}%" else "recorde"
+                HistoricalComparison(
+                    deltaPercent = pctDiff,
+                    badgeLabel = "Menor preço ($pctTag)",
+                    detailText = "Novo menor preço! Antes: ${FinanceEngine.formatCurrency(best.minPrice)}/${best.baseUnitLabel} (${best.cheapestStore}).",
+                    isHigher = false,
+                    isLower = true
+                )
+            }
+            pctDiff <= -4 -> HistoricalComparison(
+                deltaPercent = pctDiff,
+                badgeLabel = "↓ ${abs(pctDiff)}% vs última nota",
+                detailText = "Última: ${FinanceEngine.formatCurrency(best.latestPrice)}/${best.baseUnitLabel} (${best.latestStore}) • Menor: ${FinanceEngine.formatCurrency(best.minPrice)} (${best.cheapestStore}).",
+                isHigher = false,
+                isLower = true
+            )
+            pctDiff >= 4 -> HistoricalComparison(
+                deltaPercent = pctDiff,
+                badgeLabel = "↑ $pctDiff% vs última nota",
+                detailText = "Última: ${FinanceEngine.formatCurrency(best.latestPrice)}/${best.baseUnitLabel} (${best.latestStore}) • Menor: ${FinanceEngine.formatCurrency(best.minPrice)} (${best.cheapestStore}).",
+                isHigher = true,
+                isLower = false
+            )
+            else -> HistoricalComparison(
+                deltaPercent = pctDiff,
+                badgeLabel = "Na média histórica",
+                detailText = "Menor registrado: ${FinanceEngine.formatCurrency(best.minPrice)}/${best.baseUnitLabel} (${best.cheapestStore}).",
+                isHigher = false,
+                isLower = false
+            )
+        }
+    }
+
     fun auditCartAgainstReceipt(
         cartItems: List<ShoppingItem>,
-        draft: ParsedReceiptDraft
+        draft: ParsedReceiptDraft,
+        historicalInsights: List<ProductPriceInsight> = emptyList()
     ): ReceiptAuditReport {
-        val candidateCartItems = cartItems.filter { it.checked || it.unitPrice > 0.0 }
-            .ifEmpty { cartItems }
-        val unmatchedCart = candidateCartItems.toMutableList()
         val rows = mutableListOf<ReceiptAuditRow>()
 
+        // Emparelhamento global ótimo (maior pontuação primeiro, priorizando itens com preço/marcados)
+        data class MatchPair(
+            val recIndex: Int,
+            val cartItem: ShoppingItem,
+            val score: Double,
+            val hasPrice: Boolean,
+            val checked: Boolean
+        )
+
+        val allPairs = mutableListOf<MatchPair>()
+        draft.items.forEachIndexed { idx, recItem ->
+            val recTokens = tokenizeProductKey(recItem.canonicalName.ifBlank { recItem.rawName })
+            if (recTokens.isEmpty()) return@forEachIndexed
+            for (c in cartItems) {
+                val cTokens = tokenizeProductKey(c.name)
+                val score = productMatchScore(recTokens, cTokens)
+                if (score >= 0.50) {
+                    allPairs.add(
+                        MatchPair(
+                            recIndex = idx,
+                            cartItem = c,
+                            score = score,
+                            hasPrice = c.unitPrice > 0.0,
+                            checked = c.checked
+                        )
+                    )
+                }
+            }
+        }
+
+        allPairs.sortWith(
+            compareByDescending<MatchPair> { it.score }
+                .thenByDescending { it.hasPrice }
+                .thenByDescending { it.checked }
+        )
+
+        val matchedByRecIndex = HashMap<Int, ShoppingItem>()
+        val usedCartIds = HashSet<String>()
+        for (pair in allPairs) {
+            if (pair.recIndex !in matchedByRecIndex && pair.cartItem.id !in usedCartIds) {
+                matchedByRecIndex[pair.recIndex] = pair.cartItem
+                usedCartIds.add(pair.cartItem.id)
+            }
+        }
+
         for ((idx, recItem) in draft.items.withIndex()) {
-            val matchedCart = findBestMatchingCartItem(recItem, unmatchedCart)
+            val matchedCart = matchedByRecIndex[idx]
+            val hist = buildHistoricalComparison(recItem, historicalInsights)
             if (matchedCart != null) {
-                unmatchedCart.remove(matchedCart)
                 val cartSub = ShoppingEngine.computeItemSubtotal(matchedCart)
                 val receiptTot = ShoppingEngine.roundMoney(recItem.totalPrice)
                 val delta = ShoppingEngine.roundMoney(receiptTot - cartSub)
@@ -576,11 +727,14 @@ object ReceiptEngine {
                     status == ReceiptAuditStatus.DISCOUNTED -> "Desconto ${FinanceEngine.formatCurrency(abs(delta))}"
                     else -> "Conferido ✓"
                 }
+                val cartRefSuffix = if (!matchedCart.name.equals(recItem.canonicalName, ignoreCase = true)) {
+                    " (lista: \"${matchedCart.name}\")"
+                } else ""
                 val detail = when {
-                    !hasCartPrice -> "Item marcado sem preço; atualizado para ${FinanceEngine.formatCurrency(receiptTot)} da nota."
-                    status == ReceiptAuditStatus.OVERCHARGED -> "No caixa passou ${FinanceEngine.formatCurrency(receiptTot)} vs ${FinanceEngine.formatCurrency(cartSub)} anotado."
-                    status == ReceiptAuditStatus.DISCOUNTED -> "Economia na nota em relação ao preço anotado."
-                    else -> "Valor conferido 100% com o carrinho."
+                    !hasCartPrice -> "Item da lista$cartRefSuffix sem preço; atualizado para ${FinanceEngine.formatCurrency(receiptTot)} da nota."
+                    status == ReceiptAuditStatus.OVERCHARGED -> "No caixa passou ${FinanceEngine.formatCurrency(receiptTot)} vs ${FinanceEngine.formatCurrency(cartSub)} anotado$cartRefSuffix."
+                    status == ReceiptAuditStatus.DISCOUNTED -> "Economia na nota em relação a ${FinanceEngine.formatCurrency(cartSub)} anotado$cartRefSuffix."
+                    else -> "Valor conferido 100% com o carrinho$cartRefSuffix."
                 }
                 rows.add(
                     ReceiptAuditRow(
@@ -594,7 +748,12 @@ object ReceiptEngine {
                         receiptTotal = receiptTot,
                         deltaAmount = delta,
                         badgeLabel = badge,
-                        detailText = detail
+                        detailText = detail,
+                        historyDeltaPercent = hist?.deltaPercent,
+                        historyBadgeLabel = hist?.badgeLabel,
+                        historyDetailText = hist?.detailText,
+                        historyIsHigher = hist?.isHigher == true,
+                        historyIsLower = hist?.isLower == true
                     )
                 )
             } else {
@@ -609,14 +768,19 @@ object ReceiptEngine {
                         receiptTotal = ShoppingEngine.roundMoney(recItem.totalPrice),
                         deltaAmount = ShoppingEngine.roundMoney(recItem.totalPrice),
                         badgeLabel = "Extra +${FinanceEngine.formatCurrency(recItem.totalPrice)}",
-                        detailText = "Item no cupom que não estava marcado na lista."
+                        detailText = "Item no cupom que não estava na lista.",
+                        historyDeltaPercent = hist?.deltaPercent,
+                        historyBadgeLabel = hist?.badgeLabel,
+                        historyDetailText = hist?.detailText,
+                        historyIsHigher = hist?.isHigher == true,
+                        historyIsLower = hist?.isLower == true
                     )
                 )
             }
         }
 
         // Itens marcados no carrinho que não apareceram na nota
-        for (missing in unmatchedCart.filter { it.checked }) {
+        for (missing in cartItems.filter { it.checked && it.id !in usedCartIds }) {
             val cartSub = ShoppingEngine.computeItemSubtotal(missing)
             rows.add(
                 ReceiptAuditRow(
@@ -662,7 +826,10 @@ object ReceiptEngine {
             matchedOkCount = sortedRows.count { it.status == ReceiptAuditStatus.MATCHED_OK },
             extraCount = sortedRows.count { it.status == ReceiptAuditStatus.EXTRA_IN_RECEIPT },
             missingCount = sortedRows.count { it.status == ReceiptAuditStatus.MISSING_IN_RECEIPT },
-            rows = sortedRows
+            rows = sortedRows,
+            historyMatchedCount = sortedRows.count { it.historyBadgeLabel != null },
+            historyCheaperCount = sortedRows.count { it.historyIsLower },
+            historyMoreExpensiveCount = sortedRows.count { it.historyIsHigher }
         )
     }
 
@@ -679,7 +846,8 @@ object ReceiptEngine {
             val epochMs: Long,
             val normPrice: Double,
             val baseUnit: String,
-            val productKey: String
+            val productKey: String,
+            val tokens: List<String>
         )
 
         val entries = receiptItems.mapNotNull { it ->
@@ -691,13 +859,57 @@ object ReceiptEngine {
                 ?: ShoppingEngine.computeNormalizedUnitPrice(it.totalPrice, it.quantity, it.unit)?.baseUnitLabel
                 ?: "un"
             val key = normalizeProductKey(it.canonicalName.ifBlank { it.rawName })
-            if (key.isBlank()) return@mapNotNull null
-            Entry(it, rec, parseEpochMs(rec.issuedAt), normPrice, baseUnit, key)
+            val tokens = key.split(" ").filter { t -> t.isNotBlank() }
+            if (key.isBlank() || tokens.isEmpty()) return@mapNotNull null
+            Entry(it, rec, parseEpochMs(rec.issuedAt), normPrice, baseUnit, key, tokens)
         }
 
-        return entries.groupBy { it.productKey }.map { (key, list) ->
-            val sorted = list.sortedBy { it.epochMs }
+        // Agrupamento inteligente por similaridade de nome + mesma unidade base
+        // Processa nomes mais específicos primeiro para que "Queijo Prato" e "Queijo Mussarela" fiquem separados,
+        // mas "Queijo" genérico ou abreviações se unam ao grupo correspondente.
+        class ProductCluster(
+            val representativeKey: String,
+            val representativeTokens: List<String>,
+            val baseUnit: String,
+            val items: MutableList<Entry> = mutableListOf()
+        )
+
+        val clusters = mutableListOf<ProductCluster>()
+        val orderedEntries = entries.sortedWith(
+            compareByDescending<Entry> { it.tokens.size }.thenByDescending { it.epochMs }
+        )
+
+        for (entry in orderedEntries) {
+            var bestCluster: ProductCluster? = null
+            var bestScore = 0.0
+            for (cluster in clusters) {
+                if (cluster.baseUnit != entry.baseUnit) continue
+                val score = productMatchScore(entry.tokens, cluster.representativeTokens)
+                if (score > bestScore) {
+                    bestScore = score
+                    bestCluster = cluster
+                }
+            }
+            if (bestCluster != null && bestScore >= 0.65) {
+                bestCluster.items.add(entry)
+            } else {
+                clusters.add(
+                    ProductCluster(
+                        representativeKey = entry.productKey,
+                        representativeTokens = entry.tokens,
+                        baseUnit = entry.baseUnit,
+                        items = mutableListOf(entry)
+                    )
+                )
+            }
+        }
+
+        return clusters.map { cluster ->
+            val sorted = cluster.items.sortedBy { it.epochMs }
             val latest = sorted.last()
+            val displayEntry = sorted.maxWithOrNull(
+                compareBy<Entry> { it.tokens.size }.thenBy { it.epochMs }
+            ) ?: latest
             val avg = ShoppingEngine.roundMoney(sorted.map { it.normPrice }.average())
             val minEntry = sorted.minBy { it.normPrice }
             val byStore = sorted.groupBy { it.receipt.storeName.ifBlank { "Mercado" } }
@@ -714,10 +926,10 @@ object ReceiptEngine {
             }.sortedBy { it.bestPrice }
 
             ProductPriceInsight(
-                productKey = key,
-                displayName = latest.item.canonicalName.ifBlank { latest.item.rawName },
-                category = latest.item.category.ifBlank { "Geral" },
-                baseUnitLabel = latest.baseUnit,
+                productKey = cluster.representativeKey,
+                displayName = displayEntry.item.canonicalName.ifBlank { displayEntry.item.rawName },
+                category = displayEntry.item.category.ifBlank { "Geral" },
+                baseUnitLabel = cluster.baseUnit,
                 averagePrice = avg,
                 minPrice = ShoppingEngine.roundMoney(minEntry.normPrice),
                 cheapestStore = minEntry.receipt.storeName.ifBlank { "Mercado" },
@@ -747,12 +959,12 @@ object ReceiptEngine {
         val result = LinkedHashMap<String, ItemPriceHint>()
 
         for (item in items) {
-            val itemTokens = normalizeProductKey(item.name).split(" ").filter { it.isNotBlank() }
+            val itemTokens = tokenizeProductKey(item.name)
             if (itemTokens.isEmpty()) continue
             val matched = insights.maxByOrNull { ins ->
-                tokenSimilarity(itemTokens, ins.productKey.split(" "))
+                productMatchScore(itemTokens, ins.productKey.split(" ").filter { it.isNotBlank() })
             }?.takeIf { ins ->
-                tokenSimilarity(itemTokens, ins.productKey.split(" ")) >= 0.45
+                productMatchScore(itemTokens, ins.productKey.split(" ").filter { it.isNotBlank() }) >= 0.50
             } ?: continue
 
             val currentNorm = ShoppingEngine.computeItemNormalizedTag(item)
@@ -851,7 +1063,7 @@ object ReceiptEngine {
         val suggestions = mutableListOf<ReplenishmentSuggestion>()
         for ((key, list) in grouped) {
             if (activeKeys.any { ak ->
-                    ak == key || tokenSimilarity(ak.split(" "), key.split(" ")) >= 0.75
+                    ak == key || productMatchScore(ak.split(" ").filter { it.isNotBlank() }, key.split(" ").filter { it.isNotBlank() }) >= 0.70
                 }
             ) {
                 continue
@@ -996,35 +1208,43 @@ object ReceiptEngine {
         } else 0.0
     }
 
-    private fun findBestMatchingCartItem(
-        recItem: ParsedReceiptItemDraft,
-        candidates: List<ShoppingItem>
-    ): ShoppingItem? {
-        val recTokens = normalizeProductKey(recItem.canonicalName).split(" ").filter { it.isNotBlank() }
-        if (recTokens.isEmpty()) return null
-        var bestScore = 0.0
-        var bestItem: ShoppingItem? = null
-        for (c in candidates) {
-            val cTokens = normalizeProductKey(c.name).split(" ").filter { it.isNotBlank() }
-            val score = tokenSimilarity(recTokens, cTokens)
-            if (score > bestScore) {
-                bestScore = score
-                bestItem = c
-            }
-        }
-        return if (bestScore >= 0.45) bestItem else null
-    }
+    private fun tokenizeProductKey(name: String): List<String> =
+        normalizeProductKey(name).split(" ").filter { it.isNotBlank() }
 
-    private fun tokenSimilarity(tokensA: List<String>, tokensB: List<String>): Double {
+    internal fun productMatchScore(tokensA: List<String>, tokensB: List<String>): Double {
         if (tokensA.isEmpty() || tokensB.isEmpty()) return 0.0
-        var hits = 0.0
-        for (a in tokensA) {
-            val matched = tokensB.any { b ->
-                a == b || (a.length >= 4 && b.length >= 4 && (a.startsWith(b) || b.startsWith(a)))
+        val shorter = if (tokensA.size <= tokensB.size) tokensA else tokensB
+        val longer = if (tokensA.size <= tokensB.size) tokensB else tokensA
+
+        var hits = 0
+        var maxMatchedLen = 0
+        for (a in shorter) {
+            val matched = longer.any { b ->
+                a == b || (a.length >= 3 && b.length >= 3 && (a.startsWith(b) || b.startsWith(a)))
             }
-            if (matched) hits += 1.0
+            if (matched) {
+                hits += 1
+                if (a.length > maxMatchedLen) maxMatchedLen = a.length
+            }
         }
-        return hits / maxOf(tokensA.size, tokensB.size)
+        if (hits == 0) return 0.0
+
+        val containment = hits.toDouble() / shorter.size.toDouble()
+        val overlap = hits.toDouble() / longer.size.toDouble()
+
+        // Todos os termos do nome mais curto estão contidos no nome mais completo
+        // Ex.: "Queijo" vs "Queijo Prato Fatiado" -> 0.80; "Queijo Prato" vs "Queijo Prato Polenghi" -> 0.87
+        if (hits == shorter.size && (shorter.size >= 2 || maxMatchedLen >= 3)) {
+            return 0.60 + 0.40 * overlap
+        }
+
+        // Variações com múltiplos termos em comum (ex.: marcas ou adjetivos distintos)
+        if (hits >= 2 && containment >= 0.65) {
+            return 0.50 * containment + 0.50 * overlap
+        }
+
+        // Evita falsos positivos entre variedades diferentes (ex.: "Queijo Prato" vs "Queijo Mussarela" -> 0.25)
+        return overlap * containment
     }
 
     private fun parseEpochMs(iso: String?): Long {
