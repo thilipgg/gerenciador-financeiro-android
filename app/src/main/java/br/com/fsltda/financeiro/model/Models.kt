@@ -409,6 +409,8 @@ data class WidgetDueItem(
 @Serializable
 data class WidgetSnapshot(
     val monthBalance: Double = 0.0,
+    val monthIncome: Double = 0.0,
+    val monthExpense: Double = 0.0,
     val bankTotal: Double = 0.0,
     val freeBalance: Double = 0.0,
     val pendingMonthTotal: Double = 0.0,

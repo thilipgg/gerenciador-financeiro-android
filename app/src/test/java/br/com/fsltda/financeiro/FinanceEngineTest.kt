@@ -499,6 +499,43 @@ class FinanceEngineTest {
         assertTrue(insights.any { it.title == "Vencendo em até 3 dias" })
         assertTrue(insights.any { it.title == "Alta na conta" })
     }
+
+    @Test
+    fun `computeWidgetSnapshot populates monthIncome monthExpense balances commitment and upcomingDueItems`() {
+        val today = LocalDate.of(2026, 12, 15)
+        val txs = listOf(
+            Transaction(id = "i1", description = "Salário", amount = 5000.0, type = "income", category = "Salário", date = "2026-12-05", dueDate = "2026-12-05", paidStatus = "paid"),
+            Transaction(id = "e1", description = "Mercado", amount = 800.0, type = "expense", category = "Alimentação", date = "2026-12-08", dueDate = "2026-12-08", paidStatus = "paid"),
+            Transaction(id = "e2", description = "Aluguel", amount = 1500.0, type = "expense", category = "Moradia", date = "2026-12-10", dueDate = "2026-12-20", paidStatus = "pending"),
+            Transaction(id = "e3", description = "Internet", amount = 150.0, type = "expense", category = "Moradia", date = "2026-12-10", dueDate = "2026-12-14", paidStatus = "pending")
+        )
+        val accounts = listOf(
+            BankAccount(id = "a1", name = "Nubank", balance = 3300.0)
+        )
+
+        val snap = FinanceEngine.computeWidgetSnapshot(
+            transactions = txs,
+            accounts = accounts,
+            paydayDay = 5,
+            paydayMode = PaydayMode.AFTER_PENDING,
+            privacyMode = false,
+            today = today
+        )
+
+        assertEquals(5000.0, snap.monthIncome, 0.01)
+        assertEquals(2450.0, snap.monthExpense, 0.01)
+        assertEquals(2550.0, snap.monthBalance, 0.01)
+        assertEquals(3300.0, snap.bankTotal, 0.01)
+        assertEquals(1650.0, snap.pendingMonthTotal, 0.01)
+        assertEquals(2, snap.pendingMonthCount)
+        assertEquals(1650.0, snap.freeBalance, 0.01)
+        assertEquals(50, snap.commitmentPercent)
+        assertEquals(2, snap.upcomingDueItems.size)
+        assertTrue(snap.upcomingDueItems[0].isOverdue)
+        assertEquals("Internet", snap.upcomingDueItems[0].description)
+        assertEquals("Aluguel", snap.upcomingDueItems[1].description)
+    }
 }
+
 
 

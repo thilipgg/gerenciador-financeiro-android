@@ -1123,6 +1123,8 @@ object FinanceEngine {
 
         return WidgetSnapshot(
             monthBalance = monthBalance,
+            monthIncome = monthIncome,
+            monthExpense = monthExpense,
             bankTotal = bankTotal,
             freeBalance = freeBalance,
             pendingMonthTotal = pendingMonth,

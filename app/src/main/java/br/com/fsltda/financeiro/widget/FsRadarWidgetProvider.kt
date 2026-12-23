@@ -6,7 +6,6 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
 import android.view.View
 import android.widget.RemoteViews
 import br.com.fsltda.financeiro.MainActivity
@@ -15,9 +14,9 @@ import br.com.fsltda.financeiro.data.FinanceRepository
 import br.com.fsltda.financeiro.domain.FinanceEngine
 
 /**
- * Widget Obsidian Neon Tech — Radar de Vencimentos (4×2).
- * Exibe as próximas 3 contas pendentes ordenadas por vencimento com bolinha de urgência
- * (vermelha = atrasada, âmbar = hoje/amanhã, verde = próxima) e o saldo livre após pagar.
+ * Widget Gemini Obsidian Pure — Radar de Vencimentos (4×2).
+ * Exibe as próximas 3 contas pendentes com bolinha de urgência
+ * (coral = atrasada, âmbar = hoje/amanhã, azul = próxima), total a pagar e saldo livre compacto.
  */
 class FsRadarWidgetProvider : AppWidgetProvider() {
 
@@ -34,12 +33,7 @@ class FsRadarWidgetProvider : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         if (intent.action == ACTION_TOGGLE_PRIVACY) {
-            val repo = FinanceRepository(context)
-            val nextPrivacy = !repo.isPrivacyMode()
-            repo.setPrivacyMode(nextPrivacy)
-            val snap = repo.getWidgetSnapshot()
-            repo.saveWidgetSnapshot(snap.copy(privacyMode = nextPrivacy))
-            FsFinanceWidgetProvider.updateAllWidgets(context)
+            WidgetStyle.togglePrivacyAndRefreshAll(context)
         }
     }
 
@@ -84,6 +78,7 @@ class FsRadarWidgetProvider : AppWidgetProvider() {
 
             if (items.isEmpty()) {
                 views.setViewVisibility(R.id.widget_radar_empty, View.VISIBLE)
+                views.setTextColor(R.id.widget_radar_empty, WidgetStyle.SUCCESS)
                 for (row in ROWS) {
                     views.setViewVisibility(row.container, View.GONE)
                 }
@@ -98,7 +93,7 @@ class FsRadarWidgetProvider : AppWidgetProvider() {
                         val dotRes = when {
                             item.isOverdue -> R.drawable.widget_alert_dot_danger
                             item.isUrgent -> R.drawable.widget_alert_dot_amber
-                            else -> R.drawable.widget_alert_dot_emerald
+                            else -> R.drawable.widget_alert_dot_blue
                         }
                         views.setImageViewResource(row.dot, dotRes)
                         views.setTextViewText(row.date, item.dateLabel)
@@ -109,25 +104,37 @@ class FsRadarWidgetProvider : AppWidgetProvider() {
                         )
                         views.setTextColor(
                             row.value,
-                            if (hide) Color.parseColor("#7F97AC") else Color.parseColor("#FF5C7C")
+                            if (hide) WidgetStyle.TEXT_MUTED else WidgetStyle.DANGER
                         )
                     }
                 }
             }
 
-            // Rodapé: Saldo livre após pagar
+            // Rodapé enxuto sem redundância: total a pagar à esquerda + saldo livre à direita
+            val pendingText = FinanceEngine.formatMaskedCurrency(
+                value = snap.pendingMonthTotal,
+                hideValues = hide,
+                signed = false
+            )
+            val pendingLabel = if (hide || snap.pendingMonthCount <= 0) {
+                "A pagar: $pendingText"
+            } else {
+                "A pagar (${snap.pendingMonthCount}): $pendingText"
+            }
+            views.setTextViewText(R.id.widget_radar_pending_total, pendingLabel)
+
             val freeText = FinanceEngine.formatMaskedCurrency(
                 value = snap.freeBalance,
                 hideValues = hide,
                 signed = true
             )
-            views.setTextViewText(R.id.widget_radar_free_balance, freeText)
+            views.setTextViewText(R.id.widget_radar_free_balance, "Livre: $freeText")
             views.setTextColor(
                 R.id.widget_radar_free_balance,
                 when {
-                    hide -> Color.parseColor("#7F97AC")
-                    snap.freeBalance >= 0.0 -> Color.parseColor("#34F5A8")
-                    else -> Color.parseColor("#FF5C7C")
+                    hide -> WidgetStyle.TEXT_MUTED
+                    snap.freeBalance >= 0.0 -> WidgetStyle.SUCCESS
+                    else -> WidgetStyle.DANGER
                 }
             )
 
@@ -137,7 +144,7 @@ class FsRadarWidgetProvider : AppWidgetProvider() {
                 if (hide) R.drawable.ic_widget_eye_off else R.drawable.ic_widget_eye_on
             )
 
-            // Ações de toque (raiz abre Lançamentos; "+ Lançar" abre nova despesa; olho alterna privacidade)
+            // Ações de toque
             val openTransactionsIntent = Intent(context, MainActivity::class.java).apply {
                 action = MainActivity.ACTION_OPEN_TRANSACTIONS
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP

@@ -11,7 +11,7 @@
     android:paddingEnd="14dp"
     android:paddingBottom="10dp">
 
-    <!-- Topo: Logo Obsidian + F.S. LTDA + botão + Lançar + Olhinho -->
+    <!-- Topo: Logo + F.S. LTDA + chip RADAR + botão + Lançar + Olhinho -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -25,16 +25,36 @@
             android:src="@drawable/ic_widget_logo_obsidian" />
 
         <TextView
-            android:layout_width="0dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
-            android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
             android:text="F.S. LTDA"
-            android:textColor="#F1F7FA"
-            android:textSize="13.5sp"
+            android:textColor="#E3E3E3"
+            android:textSize="13sp"
             android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/widget_chip_bg"
+            android:includeFontPadding="false"
+            android:paddingStart="7dp"
+            android:paddingTop="2dp"
+            android:paddingEnd="7dp"
+            android:paddingBottom="2dp"
+            android:text="RADAR"
+            android:textColor="#A8C7FA"
+            android:textSize="8.5sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="" />
 
         <TextView
             android:id="@+id/widget_radar_btn_add"
@@ -46,7 +66,7 @@
             android:paddingEnd="12dp"
             android:paddingBottom="4dp"
             android:text="+ Lançar"
-            android:textColor="#041C15"
+            android:textColor="#062E6F"
             android:textSize="11sp"
             android:textStyle="bold" />
 
@@ -67,7 +87,7 @@
         android:layout_height="1dp"
         android:layout_marginTop="6dp"
         android:layout_marginBottom="6dp"
-        android:background="#1A2C3B"
+        android:background="#282A2C"
         android:contentDescription="@null" />
 
     <!-- Corpo: Até 3 próximas contas pendentes -->
@@ -85,7 +105,7 @@
             android:gravity="center"
             android:padding="8dp"
             android:text="✓ Nenhuma conta pendente próxima"
-            android:textColor="#34F5A8"
+            android:textColor="#6DD58C"
             android:textSize="12sp"
             android:textStyle="bold"
             android:visibility="gone" />
@@ -117,7 +137,7 @@
                 android:layout_marginStart="6dp"
                 android:includeFontPadding="false"
                 android:text="07/12"
-                android:textColor="#7F97AC"
+                android:textColor="#A8ABB0"
                 android:textSize="10sp" />
 
             <TextView
@@ -131,7 +151,7 @@
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="Conta"
-                android:textColor="#F1F7FA"
+                android:textColor="#E3E3E3"
                 android:textSize="11sp" />
 
             <TextView
@@ -140,7 +160,7 @@
                 android:layout_height="wrap_content"
                 android:includeFontPadding="false"
                 android:text="R$ 0,00"
-                android:textColor="#FF5C7C"
+                android:textColor="#F28B82"
                 android:textSize="11sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -164,7 +184,7 @@
                 android:layout_width="7dp"
                 android:layout_height="7dp"
                 android:contentDescription="@null"
-                android:src="@drawable/widget_alert_dot_emerald" />
+                android:src="@drawable/widget_alert_dot_blue" />
 
             <TextView
                 android:id="@+id/widget_radar_date_2"
@@ -173,7 +193,7 @@
                 android:layout_marginStart="6dp"
                 android:includeFontPadding="false"
                 android:text="10/12"
-                android:textColor="#7F97AC"
+                android:textColor="#A8ABB0"
                 android:textSize="10sp" />
 
             <TextView
@@ -187,7 +207,7 @@
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="Conta"
-                android:textColor="#F1F7FA"
+                android:textColor="#E3E3E3"
                 android:textSize="11sp" />
 
             <TextView
@@ -196,7 +216,7 @@
                 android:layout_height="wrap_content"
                 android:includeFontPadding="false"
                 android:text="R$ 0,00"
-                android:textColor="#FF5C7C"
+                android:textColor="#F28B82"
                 android:textSize="11sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -220,7 +240,7 @@
                 android:layout_width="7dp"
                 android:layout_height="7dp"
                 android:contentDescription="@null"
-                android:src="@drawable/widget_alert_dot_emerald" />
+                android:src="@drawable/widget_alert_dot_blue" />
 
             <TextView
                 android:id="@+id/widget_radar_date_3"
@@ -229,7 +249,7 @@
                 android:layout_marginStart="6dp"
                 android:includeFontPadding="false"
                 android:text="15/12"
-                android:textColor="#7F97AC"
+                android:textColor="#A8ABB0"
                 android:textSize="10sp" />
 
             <TextView
@@ -243,7 +263,7 @@
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="Conta"
-                android:textColor="#F1F7FA"
+                android:textColor="#E3E3E3"
                 android:textSize="11sp" />
 
             <TextView
@@ -252,13 +272,13 @@
                 android:layout_height="wrap_content"
                 android:includeFontPadding="false"
                 android:text="R$ 0,00"
-                android:textColor="#FF5C7C"
+                android:textColor="#F28B82"
                 android:textSize="11sp"
                 android:textStyle="bold" />
         </LinearLayout>
     </LinearLayout>
 
-    <!-- Rodapé: Saldo livre após pagar -->
+    <!-- Rodapé: Total a pagar (esq) + Saldo livre compacto (dir) -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -267,24 +287,25 @@
         android:orientation="horizontal">
 
         <TextView
+            android:id="@+id/widget_radar_pending_total"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:ellipsize="end"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="Saldo livre após pagar"
-            android:textColor="#7F97AC"
-            android:textSize="11sp" />
+            android:text="A pagar (0): R$ 0,00"
+            android:textColor="#A8ABB0"
+            android:textSize="10.5sp" />
 
         <TextView
             android:id="@+id/widget_radar_free_balance"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:includeFontPadding="false"
-            android:text="R$ 0,00"
-            android:textColor="#34F5A8"
-            android:textSize="11.5sp"
+            android:text="Livre: R$ 0,00"
+            android:textColor="#6DD58C"
+            android:textSize="11sp"
             android:textStyle="bold" />
     </LinearLayout>
 

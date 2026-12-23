@@ -1,6 +1,6 @@
 {
-  "versionCode": 25,
-  "versionName": "2.8.6",
+  "versionCode": 26,
+  "versionName": "2.8.7",
   "apkUrl": "https://github.com/thilipgg/gerenciador-financeiro-android/raw/main/apk/FS-LTDA-Gestor-Financeiro.apk",
-  "notes": "• Nova harmonização de cores Opção 1 — Gemini Obsidian Pure em todo o sistema (Android + Web PWA, modo escuro e claro)\n• Fundo grafite aveludado (#131314 / #1E1F20 no escuro e #F8FAFD / #FFFFFF no claro), substituindo o antigo verde-neon por uma estética mais limpa e elegante\n• Finanças em Azul Gemini (#8AB4F8) com verde sálvia calmo para receitas e Compras em Lavanda/Periwinkle (#B3A7FF) — distinção clara entre os dois módulos\n• Gráficos nativos, Chart.js, logo e cards hero atualizados com a nova paleta (cache Web v17)"
+  "notes": "• Redesign completo dos 4 widgets Android no padrão Gemini Obsidian Pure (grafite #131314/#1E1F20, Azul Gemini #8AB4F8, Verde Sálvia #6DD58C, Coral #F28B82 e Lavanda #B3A7FF) — 100% uniforme com o app\n• Fim das redundâncias: Widget \"Resumo do Mês\" agora mostra Receitas vs Despesas (em vez de repetir Contas e Limite/dia); Widget \"Radar de Vencimentos\" mostra Total a Pagar + Saldo Livre no rodapé\n• Novos chips contextuais (MÊS, CAIXA, RADAR), sparkline e barra de comprometimento refeitas com o degradê suave Gemini\n• Previews do seletor de widgets do Android regenerados em alta definição"
 }

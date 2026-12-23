@@ -5,14 +5,14 @@
         <shape android:shape="rectangle">
             <gradient
                 android:angle="270"
-                android:startColor="#0B191C"
-                android:centerColor="#070D13"
-                android:endColor="#05080C" />
+                android:startColor="#1A2230"
+                android:centerColor="#17181B"
+                android:endColor="#131314" />
             <corners android:radius="@android:dimen/system_app_widget_background_radius" />
         </shape>
     </item>
 
-    <!-- Camada 1: Borda neon recuada 1.5dp para não sofrer corte pelos cantos squircle da One UI -->
+    <!-- Camada 1: Borda sutil Gemini recuada 1.5dp para não sofrer corte pelos cantos squircle da One UI -->
     <item
         android:left="1.5dp"
         android:top="1.5dp"
@@ -22,8 +22,8 @@
             <solid android:color="@android:color/transparent" />
             <corners android:radius="@android:dimen/system_app_widget_background_radius" />
             <stroke
-                android:width="1.2dp"
-                android:color="#732EE6A6" />
+                android:width="1dp"
+                android:color="#408AB4F8" />
         </shape>
     </item>
 </layer-list>

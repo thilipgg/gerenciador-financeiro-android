@@ -6,26 +6,17 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.LinearGradient
-import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.Shader
 import android.view.View
 import android.widget.RemoteViews
 import br.com.fsltda.financeiro.MainActivity
 import br.com.fsltda.financeiro.R
 import br.com.fsltda.financeiro.data.FinanceRepository
 import br.com.fsltda.financeiro.domain.FinanceEngine
-import kotlin.math.max
 
 /**
- * Widget Obsidian Neon Tech — Opção 1 (Cockpit Completo).
- * Mostra Saldo do Mês (igual à tela principal) + curva sparkline ao vivo,
- * Total em Contas, Limite/Dia, alerta de próximo vencimento, botão "+ Lançar"
- * e botão "Olhinho" para alternar privacidade direto da tela inicial.
+ * Widget Gemini Obsidian Pure — Resumo do Mês (4×2).
+ * Foco: Competência do Mês (Saldo do Mês + sparkline + Receitas vs Despesas + próximo vencimento),
+ * sem duplicar Em Contas nem Limite/Dia (exclusivos dos widgets Saldo Livre e Pocket).
  */
 class FsFinanceWidgetProvider : AppWidgetProvider() {
 
@@ -42,12 +33,7 @@ class FsFinanceWidgetProvider : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         if (intent.action == ACTION_TOGGLE_PRIVACY) {
-            val repo = FinanceRepository(context)
-            val nextPrivacy = !repo.isPrivacyMode()
-            repo.setPrivacyMode(nextPrivacy)
-            val snap = repo.getWidgetSnapshot()
-            repo.saveWidgetSnapshot(snap.copy(privacyMode = nextPrivacy))
-            updateAllWidgets(context)
+            WidgetStyle.togglePrivacyAndRefreshAll(context)
         }
     }
 
@@ -78,7 +64,7 @@ class FsFinanceWidgetProvider : AppWidgetProvider() {
 
             val views = RemoteViews(context.packageName, R.layout.fs_finance_widget)
 
-            // 1. Saldo do Mês (idêntico à Visão Geral)
+            // 1. Hero: Saldo do Mês
             val monthBalanceText = FinanceEngine.formatMaskedCurrency(
                 value = snap.monthBalance,
                 hideValues = hide,
@@ -88,41 +74,44 @@ class FsFinanceWidgetProvider : AppWidgetProvider() {
             views.setTextColor(
                 R.id.widget_val_month_balance,
                 when {
-                    hide -> Color.parseColor("#7F97AC")
-                    snap.monthBalance >= 0.0 -> Color.parseColor("#34F5A8")
-                    else -> Color.parseColor("#FF5C7C")
+                    hide -> WidgetStyle.TEXT_MUTED
+                    snap.monthBalance >= 0.0 -> WidgetStyle.SUCCESS
+                    else -> WidgetStyle.DANGER
                 }
             )
 
-            // 2. Sparkline neon ao vivo (oculta no modo privacidade)
+            // 2. Sparkline Gemini ao vivo (oculta no modo privacidade)
             if (hide) {
                 views.setViewVisibility(R.id.widget_sparkline, View.INVISIBLE)
             } else {
                 views.setViewVisibility(R.id.widget_sparkline, View.VISIBLE)
                 views.setImageViewBitmap(
                     R.id.widget_sparkline,
-                    renderSparklineBitmap(
+                    WidgetStyle.renderSparklineBitmap(
                         points = snap.sparklinePoints,
                         positive = snap.monthBalance >= 0.0
                     )
                 )
             }
 
-            // 3. Pílulas da direita: Total em Contas + Limite/Dia
-            val bankText = FinanceEngine.formatMaskedCurrency(
-                value = snap.bankTotal,
-                hideValues = hide,
-                signed = false
-            )
-            val dailyText = FinanceEngine.formatMaskedCurrency(
-                value = snap.dailyAllowance,
-                hideValues = hide,
-                signed = false
-            )
-            views.setTextViewText(R.id.widget_val_bank_total, bankText)
-            views.setTextViewText(R.id.widget_val_daily, dailyText)
+            // 3. Pílulas da direita: Receitas & Despesas (compatível com snapshots legados)
+            val legacyZero = snap.monthIncome == 0.0 && snap.monthExpense == 0.0 && snap.monthBalance != 0.0
+            val incomeText = if (legacyZero && !hide) {
+                "—"
+            } else {
+                FinanceEngine.formatMaskedCurrency(value = snap.monthIncome, hideValues = hide, signed = false)
+            }
+            val expenseText = if (legacyZero && !hide) {
+                "—"
+            } else {
+                FinanceEngine.formatMaskedCurrency(value = snap.monthExpense, hideValues = hide, signed = false)
+            }
+            views.setTextViewText(R.id.widget_val_income, incomeText)
+            views.setTextColor(R.id.widget_val_income, if (hide) WidgetStyle.TEXT_MUTED else WidgetStyle.SUCCESS)
+            views.setTextViewText(R.id.widget_val_expense, expenseText)
+            views.setTextColor(R.id.widget_val_expense, if (hide) WidgetStyle.TEXT_MUTED else WidgetStyle.DANGER)
 
-            // 4. Faixa inferior: Próximo vencimento (mascarando valor dinamicamente quando privacidade muda no widget)
+            // 4. Faixa inferior: Próximo vencimento
             val dueLine = if (snap.nextDuePrefix.isNotBlank() && snap.nextDueAmount != null) {
                 "${snap.nextDuePrefix} • ${FinanceEngine.formatMaskedCurrency(snap.nextDueAmount, hide)}"
             } else {
@@ -131,11 +120,11 @@ class FsFinanceWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.widget_next_due, dueLine)
             views.setTextColor(
                 R.id.widget_next_due,
-                if (snap.hasAlert) Color.parseColor("#FBBF24") else Color.parseColor("#7F97AC")
+                if (snap.hasAlert) WidgetStyle.WARNING else WidgetStyle.TEXT_MUTED
             )
             views.setImageViewResource(
                 R.id.widget_alert_dot,
-                if (snap.hasAlert) R.drawable.widget_alert_dot_amber else R.drawable.widget_alert_dot_emerald
+                if (snap.hasAlert) R.drawable.widget_alert_dot_amber else R.drawable.widget_alert_dot_blue
             )
 
             // 5. Ícone do botão de privacidade
@@ -186,92 +175,6 @@ class FsFinanceWidgetProvider : AppWidgetProvider() {
             )
 
             appWidgetManager.updateAppWidget(appWidgetId, views)
-        }
-
-        private fun renderSparklineBitmap(points: List<Double>, positive: Boolean): Bitmap {
-            val width = 300
-            val height = 72
-            val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(bmp)
-
-            val series = if (points.size >= 2) points else listOf(0.0, 0.35, 0.25, 0.65, 0.55, 0.9)
-            val minV = series.minOrNull() ?: 0.0
-            val maxV = series.maxOrNull() ?: 1.0
-            val span = max(1e-6, maxV - minV)
-
-            val padLeft = 4f
-            val padRight = 13f
-            val padTop = 12f
-            val padBottom = 11f
-            val drawW = width - padLeft - padRight
-            val drawH = height - padTop - padBottom
-
-            val xs = FloatArray(series.size)
-            val ys = FloatArray(series.size)
-            series.forEachIndexed { idx, v ->
-                xs[idx] = padLeft + drawW * (idx.toFloat() / (series.size - 1).coerceAtLeast(1))
-                val norm = if (maxV == minV) 0.5f else ((v - minV) / span).toFloat()
-                ys[idx] = (height - padBottom) - norm * drawH
-            }
-
-            val curve = Path().apply {
-                moveTo(xs[0], ys[0])
-                for (i in 1 until series.size) {
-                    val midX = (xs[i - 1] + xs[i]) / 2f
-                    cubicTo(midX, ys[i - 1], midX, ys[i], xs[i], ys[i])
-                }
-            }
-
-            val fillPath = Path(curve).apply {
-                lineTo(xs.last(), height.toFloat())
-                lineTo(xs.first(), height.toFloat())
-                close()
-            }
-
-            val mainColor = if (positive) Color.parseColor("#34F5A8") else Color.parseColor("#FF5C7C")
-            val startColor = if (positive) Color.parseColor("#22D3EE") else Color.parseColor("#FF8FA3")
-
-            val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.FILL
-                shader = LinearGradient(
-                    0f, 0f, 0f, height.toFloat(),
-                    Color.argb(80, Color.red(mainColor), Color.green(mainColor), Color.blue(mainColor)),
-                    Color.TRANSPARENT,
-                    Shader.TileMode.CLAMP
-                )
-            }
-            canvas.drawPath(fillPath, fillPaint)
-
-            val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = 10f
-                strokeCap = Paint.Cap.ROUND
-                strokeJoin = Paint.Join.ROUND
-                color = Color.argb(55, Color.red(mainColor), Color.green(mainColor), Color.blue(mainColor))
-            }
-            canvas.drawPath(curve, glowPaint)
-
-            val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = 4.5f
-                strokeCap = Paint.Cap.ROUND
-                strokeJoin = Paint.Join.ROUND
-                shader = LinearGradient(0f, 0f, width.toFloat(), 0f, startColor, mainColor, Shader.TileMode.CLAMP)
-            }
-            canvas.drawPath(curve, linePaint)
-
-            val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.FILL
-                color = Color.argb(75, Color.red(mainColor), Color.green(mainColor), Color.blue(mainColor))
-            }
-            val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.FILL
-                color = mainColor
-            }
-            canvas.drawCircle(xs.last(), ys.last(), 9f, haloPaint)
-            canvas.drawCircle(xs.last(), ys.last(), 4.8f, dotPaint)
-
-            return bmp
         }
     }
 }
