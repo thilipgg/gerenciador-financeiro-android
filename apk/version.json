@@ -1,6 +1,6 @@
 {
-  "versionCode": 24,
-  "versionName": "2.8.5",
+  "versionCode": 25,
+  "versionName": "2.8.6",
   "apkUrl": "https://github.com/thilipgg/gerenciador-financeiro-android/raw/main/apk/FS-LTDA-Gestor-Financeiro.apk",
-  "notes": "• Finanças — Radar do Mês: substitui os insights repetidos por até 4 alertas acionáveis (orçamentos ≥ 80%, contas vencidas ou vencendo em 3 dias, maior alta recorrente e maior despesa)\n• Finanças — Controle → Ritmo: card de Limite/dia duplicado trocado por Ritmo real/dia comparado ao limite do ciclo\n• Finanças — Dashboard mais limpo: remove cards redundantes no topo Web (mantendo 4 KPIs), torna pills do Cockpit e cards de Pendentes/Vencidas clicáveis\n• Finanças — Controle → Saúde: mostra obrigações urgentes por padrão com botão \"Ver todas\" / \"Só urgentes\"\n• Compras — Card unificado \"Gastos por Corredor\" (Lista | 30d | 90d) e remoção dos cards de totais duplicados (Android e Web PWA cache v16)"
+  "notes": "• Nova harmonização de cores Opção 1 — Gemini Obsidian Pure em todo o sistema (Android + Web PWA, modo escuro e claro)\n• Fundo grafite aveludado (#131314 / #1E1F20 no escuro e #F8FAFD / #FFFFFF no claro), substituindo o antigo verde-neon por uma estética mais limpa e elegante\n• Finanças em Azul Gemini (#8AB4F8) com verde sálvia calmo para receitas e Compras em Lavanda/Periwinkle (#B3A7FF) — distinção clara entre os dois módulos\n• Gráficos nativos, Chart.js, logo e cards hero atualizados com a nova paleta (cache Web v17)"
 }

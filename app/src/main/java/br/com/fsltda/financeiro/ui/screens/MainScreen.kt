@@ -474,7 +474,7 @@ private fun AuthenticatedDashboardShell(
                         )
                     )
                     Surface(
-                        color = if (c.isDark) Color(0xFF0B1120).copy(alpha = 0.90f) else Color.White.copy(alpha = 0.94f),
+                        color = if (c.isDark) c.bgInput.copy(alpha = 0.92f) else Color.White.copy(alpha = 0.95f),
                         shape = RoundedCornerShape(28.dp),
                         border = BorderStroke(1.dp, dockBorder),
                         shadowElevation = if (c.isDark) 14.dp else 6.dp,

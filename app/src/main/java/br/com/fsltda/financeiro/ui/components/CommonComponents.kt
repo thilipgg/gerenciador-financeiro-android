@@ -53,11 +53,11 @@ fun ObsidianTechBackdrop(modifier: Modifier = Modifier) {
             drawRect(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        c.primary.copy(alpha = 0.18f),
-                        c.info.copy(alpha = 0.08f),
+                        c.primary.copy(alpha = 0.12f),
+                        c.info.copy(alpha = 0.05f),
                         Color.Transparent
                     ),
-                    center = Offset(size.width * 0.80f, 0f),
+                    center = Offset(size.width * 0.82f, 0f),
                     radius = size.width * 0.85f
                 ),
                 size = Size(size.width, topGlowHeight)
@@ -65,7 +65,7 @@ fun ObsidianTechBackdrop(modifier: Modifier = Modifier) {
             drawRect(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        c.info.copy(alpha = 0.14f),
+                        c.success.copy(alpha = 0.06f),
                         Color.Transparent
                     ),
                     center = Offset(size.width * 0.12f, size.height * 0.08f),
@@ -77,11 +77,11 @@ fun ObsidianTechBackdrop(modifier: Modifier = Modifier) {
             drawRect(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        c.primary.copy(alpha = 0.15f),
-                        c.info.copy(alpha = 0.05f),
+                        c.primary.copy(alpha = 0.08f),
+                        c.info.copy(alpha = 0.04f),
                         Color.Transparent
                     ),
-                    center = Offset(size.width * 0.80f, 0f),
+                    center = Offset(size.width * 0.82f, 0f),
                     radius = size.width * 0.90f
                 ),
                 size = Size(size.width, size.height * 0.36f)
@@ -98,7 +98,7 @@ fun FsLogoBadge(size: Dp = 42.dp, modifier: Modifier = Modifier) {
 
         drawRoundRect(
             brush = Brush.linearGradient(
-                colors = listOf(Color(0xFF0E3A32), Color(0xFF071B22), Color(0xFF050A0E)),
+                colors = listOf(Color(0xFF1E2A3F), Color(0xFF181A20), Color(0xFF131314)),
                 start = Offset(6f * scale, 4f * scale),
                 end = Offset(58f * scale, 60f * scale)
             ),
@@ -109,7 +109,7 @@ fun FsLogoBadge(size: Dp = 42.dp, modifier: Modifier = Modifier) {
 
         drawRoundRect(
             brush = Brush.linearGradient(
-                colors = listOf(Color(0xFF2EE6A6).copy(alpha = 0.75f), Color(0xFF22D3EE).copy(alpha = 0.25f)),
+                colors = listOf(Color(0xFF8AB4F8).copy(alpha = 0.75f), Color(0xFFB3A7FF).copy(alpha = 0.35f)),
                 start = Offset(0f, 0f),
                 end = Offset(w, w)
             ),
@@ -120,26 +120,26 @@ fun FsLogoBadge(size: Dp = 42.dp, modifier: Modifier = Modifier) {
         )
 
         drawRoundRect(
-            color = Color(0xFF22D3EE).copy(alpha = 0.65f),
+            color = Color(0xFFB3A7FF).copy(alpha = 0.70f),
             topLeft = Offset(14f * scale, 38f * scale),
             size = Size(8.5f * scale, 12f * scale),
             cornerRadius = CornerRadius(3f * scale, 3f * scale)
         )
         drawRoundRect(
-            color = Color(0xFF2EE6A6).copy(alpha = 0.85f),
+            color = Color(0xFF8AB4F8).copy(alpha = 0.88f),
             topLeft = Offset(27.75f * scale, 31f * scale),
             size = Size(8.5f * scale, 19f * scale),
             cornerRadius = CornerRadius(3f * scale, 3f * scale)
         )
         drawRoundRect(
-            color = Color(0xFF34F5A8),
+            color = Color(0xFF6DD58C),
             topLeft = Offset(41.5f * scale, 23f * scale),
             size = Size(8.5f * scale, 27f * scale),
             cornerRadius = CornerRadius(3f * scale, 3f * scale)
         )
 
         val trendBrush = Brush.linearGradient(
-            colors = listOf(Color(0xFF22D3EE), Color(0xFF34F5A8)),
+            colors = listOf(Color(0xFF8AB4F8), Color(0xFF6DD58C)),
             start = Offset(14f * scale, 36f * scale),
             end = Offset(50f * scale, 14f * scale)
         )
@@ -179,22 +179,22 @@ fun GlassCard(
     val borderBrush = when {
         auroraHero && c.isDark -> Brush.linearGradient(
             colors = listOf(
-                c.primary.copy(alpha = 0.42f),
-                c.info.copy(alpha = 0.28f),
-                c.border.copy(alpha = 0.55f)
+                c.primary.copy(alpha = 0.36f),
+                c.info.copy(alpha = 0.22f),
+                c.border
             )
         )
         auroraHero -> Brush.linearGradient(
             colors = listOf(
-                Color(0xFFA7F3D0),
-                Color(0xFFA5F3FC)
+                Color(0xFFC2D7FA),
+                Color(0xFFDCE3EC)
             )
         )
         c.isDark -> Brush.verticalGradient(
             colors = listOf(
-                if (highlightAccent) c.primary.copy(alpha = 0.42f) else c.primary.copy(alpha = 0.16f),
+                if (highlightAccent) c.primary.copy(alpha = 0.42f) else c.border.copy(alpha = 0.90f),
                 c.border,
-                c.border.copy(alpha = 0.55f)
+                c.border.copy(alpha = 0.65f)
             )
         )
         else -> Brush.verticalGradient(colors = listOf(c.border, c.border))
@@ -203,13 +203,15 @@ fun GlassCard(
         Brush.linearGradient(
             colors = if (c.isDark) {
                 listOf(
-                    Color(0xFF064E3B).copy(alpha = 0.56f),
-                    Color(0xFF0E7490).copy(alpha = 0.42f)
+                    Color(0xFF1A2333),
+                    Color(0xFF1E1F20),
+                    Color(0xFF192229)
                 )
             } else {
                 listOf(
-                    Color(0xFFD1FAE5),
-                    Color(0xFFCFFAFE)
+                    Color(0xFFE8F0FE),
+                    Color(0xFFFFFFFF),
+                    Color(0xFFF0F6FF)
                 )
             }
         )
@@ -264,8 +266,8 @@ fun AppTopHeader(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(
-                    if (c.isDark) Color(0xFF0B1120).copy(alpha = 0.88f)
-                    else Color.White.copy(alpha = 0.90f)
+                    if (c.isDark) c.bgInput.copy(alpha = 0.92f)
+                    else Color.White.copy(alpha = 0.94f)
                 )
                 .statusBarsPadding()
                 .padding(horizontal = 14.dp, vertical = 10.dp)
@@ -418,16 +420,16 @@ fun AppTopHeader(
                 trackBorder = c.border,
                 financeAccent = c.primary,
                 financeSoft = c.primarySoft,
-                shoppingAccent = if (c.isDark) Color(0xFF60A5FA) else Color(0xFF2563EB),
-                shoppingSoft = if (c.isDark) Color(0xFF17274A) else Color(0xFFDBEAFE),
-                shoppingOnAccent = if (c.isDark) Color(0xFF051024) else Color.White,
+                shoppingAccent = if (c.isDark) Color(0xFFB3A7FF) else Color(0xFF5B4BDB),
+                shoppingSoft = if (c.isDark) Color(0xFF262142) else Color(0xFFEFEAFE),
+                shoppingOnAccent = if (c.isDark) Color(0xFF1D1147) else Color.White,
                 textMuted = c.textMuted,
                 onSelectFinance = {},
                 onSelectShopping = onOpenShoppingClick,
                 modifier = Modifier.fillMaxWidth(),
                 financeAccentSecondary = c.info,
                 financeOnAccent = c.onPrimary,
-                shoppingAccentSecondary = if (c.isDark) Color(0xFF818CF8) else Color(0xFF4F46E5)
+                shoppingAccentSecondary = if (c.isDark) Color(0xFF8AB4F8) else Color(0xFF1A73E8)
             )
         }
         }
@@ -455,9 +457,9 @@ fun AppModeSwitcher(
     onSelectFinance: () -> Unit,
     onSelectShopping: () -> Unit,
     modifier: Modifier = Modifier,
-    financeAccentSecondary: Color = Color(0xFF22D3EE),
-    shoppingAccentSecondary: Color = Color(0xFF818CF8),
-    financeOnAccent: Color = Color(0xFF031F16)
+    financeAccentSecondary: Color = Color(0xFFA8C7FA),
+    shoppingAccentSecondary: Color = Color(0xFF8AB4F8),
+    financeOnAccent: Color = Color(0xFF062E6F)
 ) {
     Box(
         modifier = modifier

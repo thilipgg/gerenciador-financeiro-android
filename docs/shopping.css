@@ -10,7 +10,7 @@
   gap: 6px;
   padding: 4px;
   border-radius: 12px;
-  background: rgba(18, 28, 38, 0.72);
+  background: rgba(30, 31, 32, 0.72);
   border: 1px solid rgba(127, 151, 172, 0.22);
   margin-bottom: 6px;
 }
@@ -33,15 +33,15 @@ html:not(.dark) .shop-auth-toggle {
 }
 
 .shop-auth-pill.active {
-  background: rgba(46, 230, 166, 0.16);
-  border-color: rgba(46, 230, 166, 0.45);
-  color: #2ee6a6;
+  background: rgba(138, 180, 248, 0.14);
+  border-color: rgba(138, 180, 248, 0.42);
+  color: #8ab4f8;
 }
 
 html:not(.dark) .shop-auth-pill.active {
   background: #ffffff;
-  border-color: #10b981;
-  color: #059669;
+  border-color: #1a73e8;
+  color: #1a73e8;
 }
 
 /* Alternador Dual no Finanças & Compras */
@@ -55,8 +55,8 @@ html:not(.dark) .shop-auth-pill.active {
   min-height: 40px;
   box-sizing: border-box;
   border-radius: 999px;
-  background: #0b1120;
-  border: 1px solid #233354;
+  background: #171819;
+  border: 1px solid #333537;
 }
 
 #dashboard-screen .fs-app-switcher {
@@ -65,8 +65,8 @@ html:not(.dark) .shop-auth-pill.active {
 }
 
 html:not(.dark) .fs-app-switcher {
-  background: #f3f7ff;
-  border-color: #cbd9f5;
+  background: #f3f6fb;
+  border-color: #dce3ec;
 }
 
 .fs-switcher-pill {
@@ -94,31 +94,31 @@ html:not(.dark) .fs-app-switcher {
 }
 
 .fs-switcher-pill[data-fs-app="finance"].active {
-  background: linear-gradient(135deg, #2ee6a6, #22d3ee);
+  background: linear-gradient(135deg, #8ab4f8, #a8c7fa);
   border-color: transparent;
-  color: #031f16;
+  color: #062e6f;
   font-weight: 800;
 }
 
 .fs-switcher-pill[data-fs-app="shopping"].active {
-  background: linear-gradient(135deg, #60a5fa, #818cf8);
+  background: linear-gradient(135deg, #b3a7ff, #8ab4f8);
   border-color: transparent;
-  color: #051024;
+  color: #1d1147;
   font-weight: 800;
 }
 
 html:not(.dark) .fs-switcher-pill {
-  color: #4b5d7c;
+  color: #5f6368;
 }
 
 html:not(.dark) .fs-switcher-pill[data-fs-app="finance"].active {
-  background: linear-gradient(135deg, #059669, #0891b2);
+  background: linear-gradient(135deg, #1a73e8, #4285f4);
   border-color: transparent;
   color: #ffffff;
 }
 
 html:not(.dark) .fs-switcher-pill[data-fs-app="shopping"].active {
-  background: linear-gradient(135deg, #2563eb, #4f46e5);
+  background: linear-gradient(135deg, #5b4bdb, #1a73e8);
   border-color: transparent;
   color: #ffffff;
 }
@@ -135,18 +135,18 @@ html:not(.dark) .fs-switcher-pill[data-fs-app="shopping"].active {
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   line-height: 1;
-  background: rgba(96, 165, 250, 0.22);
-  color: #60a5fa;
+  background: rgba(179, 167, 255, 0.20);
+  color: #b3a7ff;
 }
 
 .fs-switcher-pill[data-fs-app="shopping"].active .shop-switcher-badge {
-  background: rgba(0, 0, 0, 0.22);
-  color: #ffffff;
+  background: rgba(0, 0, 0, 0.16);
+  color: #1d1147;
 }
 
 html:not(.dark) .shop-switcher-badge {
-  background: #dbeafe;
-  color: #2563eb;
+  background: #efeafe;
+  color: #5b4bdb;
 }
 
 html:not(.dark) .fs-switcher-pill[data-fs-app="shopping"].active .shop-switcher-badge {
@@ -163,59 +163,59 @@ body.fs-mode-shopping #shopping-app-root {
   display: flex !important;
 }
 
-/* Variáveis isoladas do F.S. Compras — Aurora Glass (Harmonia 1: Azul Gemini -> Índigo) */
+/* Variáveis isoladas do F.S. Compras — Opção 1: Gemini Obsidian Pure (Lavanda/Periwinkle) */
 .shop-root {
-  --shop-bg: #060913;
-  --shop-card: rgba(14, 21, 38, 0.82);
-  --shop-elevated: #162038;
-  --shop-input: #0b1120;
-  --shop-border: #233354;
-  --shop-accent: #60a5fa;
-  --shop-accent-2: #818cf8;
-  --shop-accent-soft: #17274a;
-  --shop-on-accent: #051024;
-  --shop-green: #2ee6a6;
-  --shop-green-soft: #0c2923;
-  --shop-cyan: #38bdf8;
-  --shop-coral: #c084fc;
-  --shop-danger: #ff5c7c;
-  --shop-danger-soft: #2d1322;
-  --shop-text: #f0f6ff;
-  --shop-muted: #8da2c4;
+  --shop-bg: #131314;
+  --shop-card: rgba(30, 31, 32, 0.88);
+  --shop-elevated: #282a2c;
+  --shop-input: #171819;
+  --shop-border: #333537;
+  --shop-accent: #b3a7ff;
+  --shop-accent-2: #8ab4f8;
+  --shop-accent-soft: #262142;
+  --shop-on-accent: #1d1147;
+  --shop-green: #6dd58c;
+  --shop-green-soft: #162e22;
+  --shop-cyan: #8ab4f8;
+  --shop-coral: #d7aefb;
+  --shop-danger: #f28b82;
+  --shop-danger-soft: #381e1e;
+  --shop-text: #e3e3e3;
+  --shop-muted: #a8abb0;
 
   position: relative;
   flex-direction: column;
   width: 100%;
   min-height: 100dvh;
   background:
-    radial-gradient(circle at 80% 0%, rgba(56, 189, 248, 0.18), transparent 46%),
-    radial-gradient(circle at 15% 10%, rgba(129, 140, 248, 0.16), transparent 44%),
+    radial-gradient(circle at 80% 0%, rgba(179, 167, 255, 0.13), transparent 46%),
+    radial-gradient(circle at 15% 10%, rgba(138, 180, 248, 0.09), transparent 44%),
     var(--shop-bg);
   color: var(--shop-text);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
 }
 
 html:not(.dark) .shop-root {
-  --shop-bg: #edf3ff;
-  --shop-card: rgba(255, 255, 255, 0.88);
-  --shop-elevated: #e4edff;
-  --shop-input: #f3f7ff;
-  --shop-border: #cbd9f5;
-  --shop-accent: #2563eb;
-  --shop-accent-2: #4f46e5;
-  --shop-accent-soft: #dbeafe;
+  --shop-bg: #f8fafd;
+  --shop-card: rgba(255, 255, 255, 0.94);
+  --shop-elevated: #eef2f7;
+  --shop-input: #f3f6fb;
+  --shop-border: #dce3ec;
+  --shop-accent: #5b4bdb;
+  --shop-accent-2: #1a73e8;
+  --shop-accent-soft: #efeafe;
   --shop-on-accent: #ffffff;
-  --shop-green: #059669;
-  --shop-green-soft: #d1fae5;
-  --shop-cyan: #0284c7;
-  --shop-coral: #7c3aed;
-  --shop-danger: #e11d48;
-  --shop-danger-soft: #ffe4e6;
-  --shop-text: #0b1426;
-  --shop-muted: #4b5d7c;
+  --shop-green: #146c2e;
+  --shop-green-soft: #e6f4ea;
+  --shop-cyan: #1a73e8;
+  --shop-coral: #9334e6;
+  --shop-danger: #c5221f;
+  --shop-danger-soft: #fce8e6;
+  --shop-text: #1f1f1f;
+  --shop-muted: #5f6368;
 
   background:
-    radial-gradient(circle at 80% 0%, rgba(59, 130, 246, 0.15), transparent 50%),
+    radial-gradient(circle at 80% 0%, rgba(91, 75, 219, 0.09), transparent 50%),
     var(--shop-bg);
 }
 
@@ -224,7 +224,7 @@ html:not(.dark) .shop-root {
   top: 0;
   z-index: 30;
   padding: calc(env(safe-area-inset-top, 0px) + 10px) 14px 10px;
-  background: rgba(11, 17, 32, 0.88);
+  background: rgba(23, 24, 25, 0.88);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   border-bottom: 1px solid var(--shop-border);
@@ -457,7 +457,7 @@ html:not(.dark) .shop-header {
 }
 
 html:not(.dark) .shop-card.shop-hud-hero {
-  background: linear-gradient(135deg, #dbeafe, #eef2ff);
+  background: linear-gradient(135deg, #efeafe, #eef2ff);
   border-color: #bfdbfe;
 }
 
@@ -907,7 +907,7 @@ html:not(.dark) .shop-card.shop-hud-hero {
   bottom: 0;
   z-index: 35;
   padding-bottom: env(safe-area-inset-bottom, 0px);
-  background: rgba(11, 17, 32, 0.92);
+  background: rgba(23, 24, 25, 0.92);
   border-top: 1px solid var(--shop-border);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);

@@ -1694,8 +1694,8 @@ export function closeModal() {
 // TEMA (corrige persistência do modo claro!)
 // =====================================================================
 
-const THEME_COLOR_DARK = '#060913';
-const THEME_COLOR_LIGHT = '#edf3ff';
+const THEME_COLOR_DARK = '#131314';
+const THEME_COLOR_LIGHT = '#f8fafd';
 
 function syncThemeColorMeta(isDark) {
     const meta =

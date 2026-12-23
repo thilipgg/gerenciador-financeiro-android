@@ -698,8 +698,8 @@ private fun ShoppingTopHeader(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(
-                    if (c.isDark) Color(0xFF0B1120).copy(alpha = 0.88f)
-                    else Color.White.copy(alpha = 0.90f)
+                    if (c.isDark) c.bgInput.copy(alpha = 0.92f)
+                    else Color.White.copy(alpha = 0.94f)
                 )
                 .statusBarsPadding()
                 .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -983,9 +983,9 @@ private fun ShoppingTopHeader(
                 onSelectFinance = onSwitchToFinance,
                 onSelectShopping = {},
                 modifier = Modifier.fillMaxWidth(),
-                financeAccentSecondary = if (c.isDark) Color(0xFF22D3EE) else Color(0xFF0891B2),
+                financeAccentSecondary = c.financeGreen,
                 shoppingAccentSecondary = c.accentSecondary,
-                financeOnAccent = c.onSuccess
+                financeOnAccent = if (c.isDark) Color(0xFF062E6F) else Color.White
             )
         }
         HorizontalDivider(color = c.border.copy(alpha = 0.55f), thickness = 1.dp)
@@ -1123,7 +1123,7 @@ private fun ShoppingPhoneOneHandLayout(
 
         // Deck fosco unificado na base (1-mão): barra rápida 1B + Dock 3 abas
         Surface(
-            color = if (c.isDark) Color(0xFF0B1120).copy(alpha = 0.92f) else Color.White.copy(alpha = 0.94f),
+            color = if (c.isDark) c.bgInput.copy(alpha = 0.94f) else Color.White.copy(alpha = 0.95f),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -2529,7 +2529,7 @@ private fun ShoppingBottomDock(
             contentAlignment = Alignment.Center
         ) {
             Surface(
-                color = if (c.isDark) Color(0xFF0B1120).copy(alpha = 0.90f) else Color.White.copy(alpha = 0.94f),
+                color = if (c.isDark) c.bgInput.copy(alpha = 0.92f) else Color.White.copy(alpha = 0.95f),
                 border = BorderStroke(1.dp, dockBorder),
                 shape = RoundedCornerShape(28.dp),
                 shadowElevation = if (c.isDark) 14.dp else 6.dp,

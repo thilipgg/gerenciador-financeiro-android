@@ -31,23 +31,23 @@ import br.com.fsltda.financeiro.ui.theme.FsTheme
 import kotlin.math.max
 
 private val CATEGORY_PALETTE_DARK = listOf(
-    Color(0xFF2EE6A6),
-    Color(0xFF22D3EE),
-    Color(0xFF38BDF8),
-    Color(0xFFFF5C7C),
-    Color(0xFFFBBF24),
-    Color(0xFFA78BFA),
-    Color(0xFFFB923C)
+    Color(0xFF8AB4F8),
+    Color(0xFFB3A7FF),
+    Color(0xFF6DD58C),
+    Color(0xFFF28B82),
+    Color(0xFFFCD06B),
+    Color(0xFFD7AEFB),
+    Color(0xFF78D9EC)
 )
 
 private val CATEGORY_PALETTE_LIGHT = listOf(
-    Color(0xFF059669),
-    Color(0xFF0891B2),
-    Color(0xFF2563EB),
-    Color(0xFFE11D48),
-    Color(0xFFD97706),
-    Color(0xFF7C3AED),
-    Color(0xFFEA580C)
+    Color(0xFF1A73E8),
+    Color(0xFF5B4BDB),
+    Color(0xFF146C2E),
+    Color(0xFFC5221F),
+    Color(0xFFB06000),
+    Color(0xFF9334E6),
+    Color(0xFF007B83)
 )
 
 /** Mini curva suave (sparkline) com brilho vertical para o card principal de Saldo do Mês. */

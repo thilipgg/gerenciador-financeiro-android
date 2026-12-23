@@ -9,19 +9,19 @@ let projectionChartInstance = null;
 let chartsTheme = null;
 let projectionTheme = null;
 
-// Paleta de cores consistente para os gráficos
+// Paleta de cores consistente para os gráficos (Opção 1 — Gemini Obsidian Pure)
 const CATEGORY_COLORS = {
-    'Alimentação': 'hsl(15, 85%, 60%)',
-    'Moradia': 'hsl(210, 85%, 55%)',
-    'Transporte': 'hsl(45, 95%, 50%)',
-    'Lazer': 'hsl(280, 75%, 60%)',
-    'Salário': 'hsl(145, 65%, 45%)',
-    'Outros': 'hsl(190, 70%, 50%)',
+    'Alimentação': '#f28b82',
+    'Moradia': '#8ab4f8',
+    'Transporte': '#fcd06b',
+    'Lazer': '#b3a7ff',
+    'Salário': '#6dd58c',
+    'Outros': '#78d9ec',
 };
 
 const COLOR_PALETTE = [
-    '#6366f1', '#14b8a6', '#f59e0b', '#ef4444', '#a855f7',
-    '#2ee6a6', '#22d3ee', '#38bdf8', '#ff5c7c', '#fbbf24',
+    '#8ab4f8', '#b3a7ff', '#6dd58c', '#f28b82', '#fcd06b',
+    '#d7aefb', '#78d9ec', '#a8c7fa', '#81c995', '#fdd663',
 ];
 
 function getCategoryColor(category) {
@@ -38,11 +38,11 @@ function getCategoryColor(category) {
 
 function getThemeColors(isDarkTheme) {
     return {
-        textColor: isDarkTheme ? 'rgba(255, 255, 255, 0.72)' : 'rgba(16, 32, 63, 0.65)',
-        gridColor: isDarkTheme ? 'rgba(255, 255, 255, 0.08)' : 'rgba(16, 32, 63, 0.06)',
-        tooltipBg: isDarkTheme ? 'hsl(220, 25%, 15%)' : '#ffffff',
-        tooltipTitle: isDarkTheme ? '#ffffff' : '#132a4f',
-        tooltipBody: isDarkTheme ? '#e5e7eb' : '#374151',
+        textColor: isDarkTheme ? 'rgba(227, 227, 227, 0.72)' : 'rgba(31, 31, 31, 0.68)',
+        gridColor: isDarkTheme ? 'rgba(227, 227, 227, 0.08)' : 'rgba(31, 31, 31, 0.07)',
+        tooltipBg: isDarkTheme ? '#282a2c' : '#ffffff',
+        tooltipTitle: isDarkTheme ? '#e3e3e3' : '#1f1f1f',
+        tooltipBody: isDarkTheme ? '#a8abb0' : '#5f6368',
         tooltipBorder: isDarkTheme ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)',
     };
 }
@@ -148,8 +148,8 @@ export function renderCharts(transactions, isDarkTheme, selection = null) {
         };
         const buildIncomeGradient = () => {
             const g = ctx.createLinearGradient(0, 0, 0, 260);
-            g.addColorStop(0, isDarkTheme ? 'rgba(52, 245, 168, 0.95)' : 'rgba(31, 174, 102, 0.9)');
-            g.addColorStop(1, isDarkTheme ? 'rgba(16, 185, 129, 0.22)' : 'rgba(167, 243, 208, 0.35)');
+            g.addColorStop(0, isDarkTheme ? 'rgba(109, 213, 140, 0.92)' : 'rgba(20, 108, 46, 0.88)');
+            g.addColorStop(1, isDarkTheme ? 'rgba(109, 213, 140, 0.24)' : 'rgba(20, 108, 46, 0.18)');
             return g;
         };
 
@@ -356,8 +356,8 @@ export function renderProjectionChart(projection) {
     const ctx = canvas.getContext('2d');
     const buildGradient = () => {
         const g = ctx.createLinearGradient(0, 0, 0, 240);
-        g.addColorStop(0, isDarkTheme ? 'rgba(46, 230, 166, 0.28)' : 'rgba(55, 134, 229, 0.28)');
-        g.addColorStop(1, isDarkTheme ? 'rgba(46, 230, 166, 0.01)' : 'rgba(55, 134, 229, 0.02)');
+        g.addColorStop(0, isDarkTheme ? 'rgba(138, 180, 248, 0.24)' : 'rgba(26, 115, 232, 0.20)');
+        g.addColorStop(1, isDarkTheme ? 'rgba(138, 180, 248, 0.01)' : 'rgba(26, 115, 232, 0.02)');
         return g;
     };
 

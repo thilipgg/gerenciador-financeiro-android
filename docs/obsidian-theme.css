@@ -1,66 +1,66 @@
 /* ==========================================================================
-   F.S. LTDA — AURORA GLASS UNIFICADO (HARMONIA 1) + OTIMIZAÇÕES iOS PWA
+   F.S. LTDA — GEMINI OBSIDIAN PURE (OPÇÃO 1) + OTIMIZAÇÕES iOS PWA
    Estilo idêntico ao aplicativo Android v2.8.0
    ========================================================================== */
 
 :root {
-  --primary: #059669;
-  --primary-hover: #047857;
-  --primary-light: #d1fae5;
+  --primary: #1a73e8;
+  --primary-hover: #1557b0;
+  --primary-light: #e8f0fe;
 
-  --success: #059669;
-  --success-light: #d1fae5;
-  --danger: #e11d48;
-  --danger-light: #ffe4e6;
-  --warning: #d97706;
-  --warning-light: #fef3c7;
-  --info: #0891b2;
-  --info-light: #cffafe;
+  --success: #146c2e;
+  --success-light: #e6f4ea;
+  --danger: #c5221f;
+  --danger-light: #fce8e6;
+  --warning: #b06000;
+  --warning-light: #fef7e0;
+  --info: #4285f4;
+  --info-light: #e8f0fe;
 
-  --bg-app: #edf3ff;
+  --bg-app: #f8fafd;
   --bg-card: #ffffff;
-  --bg-input: #f3f7ff;
-  --glass-bg: rgba(255, 255, 255, 0.88);
-  --glass-border: rgba(203, 217, 245, 0.9);
-  --border: #cbd9f5;
-  --border-hover: rgba(5, 150, 105, 0.55);
+  --bg-input: #f3f6fb;
+  --glass-bg: rgba(255, 255, 255, 0.94);
+  --glass-border: rgba(220, 227, 236, 0.95);
+  --border: #dce3ec;
+  --border-hover: rgba(26, 115, 232, 0.50);
 
-  --text-main: #0b1426;
-  --text-muted: #4b5d7c;
+  --text-main: #1f1f1f;
+  --text-muted: #5f6368;
   --text-on-primary: #ffffff;
 }
 
 :root.dark {
-  --primary: #2ee6a6;
-  --primary-hover: #52f3bc;
-  --primary-light: rgba(46, 230, 166, 0.16);
+  --primary: #8ab4f8;
+  --primary-hover: #a8c7fa;
+  --primary-light: rgba(138, 180, 248, 0.14);
 
-  --success: #2ee6a6;
-  --success-light: #0c2923;
-  --danger: #ff5c7c;
-  --danger-light: #2d1322;
-  --warning: #fbbf24;
-  --warning-light: #292110;
-  --info: #22d3ee;
-  --info-light: rgba(34, 211, 238, 0.16);
+  --success: #6dd58c;
+  --success-light: #162e22;
+  --danger: #f28b82;
+  --danger-light: #381e1e;
+  --warning: #fcd06b;
+  --warning-light: #332914;
+  --info: #a8c7fa;
+  --info-light: rgba(168, 199, 250, 0.14);
 
-  --bg-app: #060913;
-  --bg-card: #0e1526;
-  --bg-input: #0b1120;
-  --glass-bg: rgba(14, 21, 38, 0.82);
-  --glass-border: rgba(148, 163, 184, 0.20);
+  --bg-app: #131314;
+  --bg-card: #1e1f20;
+  --bg-input: #171819;
+  --glass-bg: rgba(30, 31, 32, 0.88);
+  --glass-border: rgba(227, 227, 227, 0.10);
 
-  --border: #233354;
-  --border-hover: rgba(46, 230, 166, 0.50);
+  --border: #333537;
+  --border-hover: rgba(138, 180, 248, 0.50);
 
-  --text-main: #f0f6ff;
-  --text-muted: #8da2c4;
-  --text-on-primary: #031f16;
+  --text-main: #e3e3e3;
+  --text-muted: #a8abb0;
+  --text-on-primary: #062e6f;
 
   --shadow-sm: 0 10px 26px rgba(0, 0, 0, 0.34);
   --shadow-md: 0 20px 48px rgba(0, 0, 0, 0.48);
   --shadow-lg: 0 28px 72px rgba(0, 0, 0, 0.62);
-  --shadow-glow: 0 0 28px rgba(46, 230, 166, 0.18);
+  --shadow-glow: 0 0 24px rgba(138, 180, 248, 0.12);
 }
 
 /* Fundo Aurora Glass com aura esmeralda/ciano no topo (sem grade) */
@@ -73,15 +73,15 @@ body {
 
 :root.dark body {
   background-image:
-    radial-gradient(circle at 80% 0%, rgba(46, 230, 166, 0.18), transparent 46%),
-    radial-gradient(circle at 12% 8%, rgba(34, 211, 238, 0.14), transparent 44%) !important;
+    radial-gradient(circle at 82% 0%, rgba(138, 180, 248, 0.12), transparent 52%),
+    radial-gradient(circle at 12% 10%, rgba(109, 213, 140, 0.06), transparent 45%) !important;
   background-size: 100% 100% !important;
   background-attachment: fixed !important;
 }
 
 :root:not(.dark) body {
   background-image:
-    radial-gradient(circle at 80% 0%, rgba(16, 185, 129, 0.15), transparent 50%) !important;
+    radial-gradient(circle at 85% 0%, rgba(26, 115, 232, 0.08), transparent 50%) !important;
   background-size: 100% 100% !important;
 }
 
@@ -101,9 +101,9 @@ body {
 
 :root.dark .stat-card:first-child,
 :root.dark .widget-balance.glass {
-  background: linear-gradient(135deg, rgba(6, 78, 59, 0.52), rgba(14, 116, 144, 0.38)) !important;
-  border-color: rgba(46, 230, 166, 0.34) !important;
-  box-shadow: 0 0 32px rgba(46, 230, 166, 0.12), var(--shadow-sm) !important;
+  background: linear-gradient(135deg, #1a2333, #1e1f20 65%, #192229) !important;
+  border-color: rgba(138, 180, 248, 0.34) !important;
+  box-shadow: 0 0 32px rgba(138, 180, 248, 0.12), var(--shadow-sm) !important;
 }
 
 :root.dark .widget-balance .widget-label {
@@ -115,14 +115,14 @@ body {
 }
 
 :root.dark .widget-balance .widget-info::after {
-  background: rgba(46, 230, 166, 0.14) !important;
+  background: rgba(138, 180, 248, 0.14) !important;
   color: var(--primary) !important;
 }
 
 :root:not(.dark) .stat-card:first-child,
 :root:not(.dark) .widget-balance.glass {
-  background: linear-gradient(135deg, #d1fae5, #cffafe) !important;
-  border-color: #a7f3d0 !important;
+  background: linear-gradient(135deg, #e8f0fe 0%, #ffffff 65%, #f0f6ff 100%) !important;
+  border-color: #c2d7fa !important;
 }
 
 :root:not(.dark) .widget-balance .widget-label {
@@ -130,18 +130,18 @@ body {
 }
 
 :root:not(.dark) .widget-balance .widget-value {
-  color: #059669 !important;
+  color: #1a73e8 !important;
 }
 
 :root:not(.dark) .widget-balance .widget-info::after {
-  background: rgba(5, 150, 105, 0.14) !important;
-  color: #047857 !important;
+  background: rgba(26, 115, 232, 0.14) !important;
+  color: #1557b0 !important;
 }
 
 :root:not(.dark) .widget-balance .balance-orb {
-  background: rgba(5, 150, 105, 0.14) !important;
-  color: #059669 !important;
-  border: 1px solid rgba(5, 150, 105, 0.25) !important;
+  background: rgba(26, 115, 232, 0.14) !important;
+  color: #1a73e8 !important;
+  border: 1px solid rgba(26, 115, 232, 0.25) !important;
 }
 
 /* Botões primários com alto contraste (texto escuro sobre verde neon no modo escuro) */
@@ -182,7 +182,7 @@ body {
   bottom: calc(86px + env(safe-area-inset-bottom, 0px));
   z-index: 1200;
   background: rgba(18, 28, 38, 0.96);
-  border: 1px solid rgba(46, 230, 166, 0.42);
+  border: 1px solid rgba(138, 180, 248, 0.42);
   border-radius: 18px;
   padding: 12px 14px;
   color: #f1f7fa;
@@ -204,7 +204,7 @@ body {
 }
 
 .ios-install-banner .ios-banner-text strong {
-  color: #2ee6a6;
+  color: #8ab4f8;
   display: block;
   margin-bottom: 2px;
   font-size: 13px;
@@ -275,8 +275,8 @@ body {
     margin: 0 auto !important;
     border-radius: 28px !important;
     padding: 6px !important;
-    background: rgba(11, 17, 32, 0.90) !important;
-    border: 1px solid rgba(46, 230, 166, 0.30) !important;
+    background: rgba(23, 24, 25, 0.90) !important;
+    border: 1px solid rgba(138, 180, 248, 0.30) !important;
     box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55) !important;
     backdrop-filter: blur(18px) !important;
     -webkit-backdrop-filter: blur(18px) !important;
@@ -286,7 +286,7 @@ body {
 
   :root:not(.dark) .mobile-tab-bar {
     background: rgba(255, 255, 255, 0.94) !important;
-    border: 1px solid #cbd9f5 !important;
+    border: 1px solid #dce3ec !important;
     box-shadow: 0 10px 28px rgba(11, 20, 38, 0.12) !important;
   }
 
@@ -381,18 +381,18 @@ body {
    COCKPIT WIDGET AURORA GLASS — INTEGRADO NO TOPO PARA IPHONE / WEB
    ========================================================================== */
 .obsidian-cockpit {
-  background: linear-gradient(135deg, rgba(6, 78, 59, 0.52), rgba(14, 116, 144, 0.38)) !important;
-  border: 1px solid rgba(46, 230, 166, 0.34) !important;
+  background: linear-gradient(135deg, #1a2333, #1e1f20 65%, #192229) !important;
+  border: 1px solid rgba(138, 180, 248, 0.34) !important;
   border-radius: 22px;
   padding: 14px 16px;
   margin-bottom: 16px;
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42), 0 0 24px rgba(46, 230, 166, 0.10);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42), 0 0 24px rgba(138, 180, 248, 0.10);
 }
 
 :root:not(.dark) .obsidian-cockpit {
-  background: linear-gradient(135deg, #d1fae5, #cffafe) !important;
+  background: linear-gradient(135deg, #e8f0fe 0%, #ffffff 65%, #f0f6ff 100%) !important;
   border: 1px solid #a7f3d0 !important;
   box-shadow: 0 8px 24px rgba(5, 40, 32, 0.08);
 }
@@ -552,7 +552,7 @@ body.fs-privacy-mode .monthly-account-input {
   height: 38px;
   border-radius: 12px;
   border: 1px solid var(--border);
-  background: rgba(14, 21, 38, 0.88);
+  background: rgba(30, 31, 32, 0.88);
   color: var(--text-main);
   display: inline-flex;
   align-items: center;
@@ -584,7 +584,7 @@ body.fs-privacy-mode .monthly-account-input {
 
 .obsidian-hdr-btn.has-alerts {
   color: var(--primary);
-  border-color: rgba(46, 230, 166, 0.42);
+  border-color: rgba(138, 180, 248, 0.42);
 }
 
 .obsidian-hdr-btn.has-overdue {
@@ -656,7 +656,7 @@ body.fs-privacy-mode .monthly-account-input {
   max-height: 85dvh;
   overflow-y: auto;
   background: var(--bg-card);
-  border: 1px solid rgba(46, 230, 166, 0.25);
+  border: 1px solid rgba(138, 180, 248, 0.25);
   border-radius: 22px;
   padding: 16px;
   box-shadow: 0 24px 54px rgba(0, 0, 0, 0.65);
@@ -758,7 +758,7 @@ body.fs-privacy-mode .monthly-account-input {
   font-weight: 700;
   padding: 4px 9px;
   border-radius: 999px;
-  background: rgba(46, 230, 166, 0.14);
+  background: rgba(138, 180, 248, 0.14);
   color: var(--primary);
   white-space: nowrap;
 }
@@ -848,9 +848,9 @@ body.fs-privacy-mode .monthly-account-input {
    ASSISTENTE IA FINANÇAS (#2 Fatura/Extrato + #6 Fala/Texto)
    ========================================================= */
 .cockpit-ai-btn {
-  background: linear-gradient(135deg, rgba(46, 230, 166, 0.2), rgba(56, 189, 248, 0.2));
+  background: linear-gradient(135deg, rgba(138, 180, 248, 0.2), rgba(179, 167, 255, 0.2));
   color: var(--primary);
-  border: 1px solid rgba(46, 230, 166, 0.45);
+  border: 1px solid rgba(138, 180, 248, 0.45);
   border-radius: 999px;
   padding: 6px 11px;
   font-size: 12px;
@@ -863,14 +863,14 @@ body.fs-privacy-mode .monthly-account-input {
 }
 
 :root:not(.dark) .cockpit-ai-btn {
-  background: linear-gradient(135deg, rgba(5, 150, 105, 0.12), rgba(2, 132, 199, 0.12));
-  border-color: rgba(5, 150, 105, 0.35);
+  background: linear-gradient(135deg, rgba(26, 115, 232, 0.12), rgba(91, 75, 219, 0.12));
+  border-color: rgba(26, 115, 232, 0.35);
 }
 
 .btn-ai-accent {
-  background: rgba(46, 230, 166, 0.14);
+  background: rgba(138, 180, 248, 0.14);
   color: var(--primary);
-  border: 1px solid rgba(46, 230, 166, 0.42);
+  border: 1px solid rgba(138, 180, 248, 0.42);
   border-radius: 12px;
   padding: 10px 14px;
   font-size: 13.5px;
@@ -882,7 +882,7 @@ body.fs-privacy-mode .monthly-account-input {
 }
 
 .btn-ai-accent:hover {
-  background: rgba(46, 230, 166, 0.22);
+  background: rgba(138, 180, 248, 0.22);
 }
 
 .ai-fin-backdrop {
@@ -902,7 +902,7 @@ body.fs-privacy-mode .monthly-account-input {
   max-width: 540px;
   max-height: 90dvh;
   background: var(--bg-card);
-  border: 1px solid rgba(46, 230, 166, 0.35);
+  border: 1px solid rgba(138, 180, 248, 0.35);
   border-radius: 22px;
   padding: 16px;
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.52);
@@ -985,7 +985,7 @@ body.fs-privacy-mode .monthly-account-input {
 }
 
 .ai-fin-tab.active {
-  background: rgba(46, 230, 166, 0.15);
+  background: rgba(138, 180, 248, 0.15);
   border-color: var(--primary);
   color: var(--primary);
 }
@@ -1011,8 +1011,8 @@ body.fs-privacy-mode .monthly-account-input {
 }
 
 .ai-fin-voice-btn {
-  background: rgba(46, 230, 166, 0.14);
-  border: 1px solid rgba(46, 230, 166, 0.45);
+  background: rgba(138, 180, 248, 0.14);
+  border: 1px solid rgba(138, 180, 248, 0.45);
   color: var(--primary);
 }
 
@@ -1023,8 +1023,8 @@ body.fs-privacy-mode .monthly-account-input {
 }
 
 .ai-fin-upload-btn {
-  background: rgba(56, 189, 248, 0.12);
-  border: 1px dashed rgba(56, 189, 248, 0.55);
+  background: rgba(179, 167, 255, 0.12);
+  border: 1px dashed rgba(179, 167, 255, 0.55);
   color: var(--info);
 }
 
@@ -1079,7 +1079,7 @@ body.fs-privacy-mode .monthly-account-input {
 }
 
 .ai-fin-chip.active {
-  background: rgba(46, 230, 166, 0.16);
+  background: rgba(138, 180, 248, 0.16);
   border-color: var(--primary);
   color: var(--primary);
 }
@@ -1226,7 +1226,7 @@ body.fs-privacy-mode .monthly-account-input {
 
 .ai-fin-draft-card.selected {
   background: var(--bg-elevated);
-  border-color: rgba(46, 230, 166, 0.45);
+  border-color: rgba(138, 180, 248, 0.45);
 }
 
 .ai-fin-draft-card.dup.selected {
@@ -1298,9 +1298,9 @@ body.fs-privacy-mode .monthly-account-input {
 }
 
 .ai-fin-pill.inc {
-  background: rgba(46, 230, 166, 0.14);
+  background: rgba(138, 180, 248, 0.14);
   color: var(--success);
-  border-color: rgba(46, 230, 166, 0.35);
+  border-color: rgba(138, 180, 248, 0.35);
 }
 
 .ai-fin-pill.exp {
@@ -1352,15 +1352,15 @@ body.fs-privacy-mode .monthly-account-input {
 }
 
 .toast-undo.toast-undo-success {
-  border-color: rgba(46, 230, 166, 0.55);
+  border-color: rgba(138, 180, 248, 0.55);
 }
 .toast-undo.toast-undo-success .toast-undo-icon,
 .toast-undo.toast-undo-success .toast-undo-btn {
   color: var(--success);
 }
 .toast-undo.toast-undo-success .toast-undo-btn {
-  background: rgba(46, 230, 166, 0.16);
-  border-color: rgba(46, 230, 166, 0.35);
+  background: rgba(138, 180, 248, 0.16);
+  border-color: rgba(138, 180, 248, 0.35);
 }
 
 .toast-undo.toast-undo-warning {
@@ -1389,7 +1389,7 @@ body.fs-privacy-mode .monthly-account-input {
 
 .tx-paid-flash {
   border-color: var(--success) !important;
-  box-shadow: 0 0 0 1px rgba(46, 230, 166, 0.45), 0 8px 20px rgba(46, 230, 166, 0.12) !important;
+  box-shadow: 0 0 0 1px rgba(138, 180, 248, 0.45), 0 8px 20px rgba(138, 180, 248, 0.12) !important;
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
@@ -1400,9 +1400,9 @@ body.fs-privacy-mode .monthly-account-input {
 }
 
 button.tx-status.tx-stamp-paid {
-  background: rgba(46, 230, 166, 0.22) !important;
+  background: rgba(138, 180, 248, 0.22) !important;
   color: var(--success) !important;
-  border: 1px solid rgba(46, 230, 166, 0.5) !important;
+  border: 1px solid rgba(138, 180, 248, 0.5) !important;
   font-weight: 800 !important;
 }
 
@@ -1450,15 +1450,15 @@ button.tx-status.tx-stamp-pending {
 }
 
 :root.dark .cfo-hero {
-  background: linear-gradient(135deg, rgba(6, 78, 59, 0.56), rgba(14, 116, 144, 0.40)) !important;
-  border: 1px solid rgba(46, 230, 166, 0.34) !important;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.40), 0 0 24px rgba(46, 230, 166, 0.10) !important;
+  background: linear-gradient(135deg, #1a2333 0%, #1e1f20 65%, #192229 100%) !important;
+  border: 1px solid rgba(138, 180, 248, 0.32) !important;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.40), 0 0 24px rgba(138, 180, 248, 0.08) !important;
 }
 
 :root:not(.dark) .cfo-hero {
-  background: linear-gradient(135deg, #d1fae5, #cffafe) !important;
-  border: 1px solid #a7f3d0 !important;
-  box-shadow: 0 8px 24px rgba(5, 40, 32, 0.08) !important;
+  background: linear-gradient(135deg, #e8f0fe 0%, #ffffff 65%, #f0f6ff 100%) !important;
+  border: 1px solid #c2d7fa !important;
+  box-shadow: 0 8px 24px rgba(26, 115, 232, 0.08) !important;
 }
 
 .cfo-hero-left,
@@ -1539,7 +1539,7 @@ button.tx-status.tx-stamp-pending {
   font-weight: 700;
   padding: 3px 9px;
   border-radius: 999px;
-  background: rgba(14, 21, 38, 0.72);
+  background: rgba(30, 31, 32, 0.72);
   border: 1px solid var(--border);
   color: var(--text-main);
   font-variant-numeric: tabular-nums;

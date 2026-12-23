@@ -45,53 +45,54 @@ data class ShoppingColors(
     val textMuted: Color
 )
 
+/** Opção 1 — Gemini Obsidian Pure (Compras Lavanda/Periwinkle #B3A7FF sobre grafite neutro #131314). */
 val DarkShoppingColors = ShoppingColors(
     isDark = true,
-    bgApp = Color(0xFF060913),
-    bgCard = Color(0xFF0E1526),
-    bgElevated = Color(0xFF162038),
-    bgInput = Color(0xFF0B1120),
-    border = Color(0xFF233354),
-    accent = Color(0xFF60A5FA),
-    accentSecondary = Color(0xFF818CF8),
-    accentSoft = Color(0xFF17274A),
-    onAccent = Color(0xFF051024),
-    financeGreen = Color(0xFF2EE6A6),
-    financeGreenSoft = Color(0xFF0C2923),
-    success = Color(0xFF2EE6A6),
-    successSoft = Color(0xFF0C2923),
-    onSuccess = Color(0xFF031F16),
-    danger = Color(0xFFFF5C7C),
-    dangerSoft = Color(0xFF2D1322),
-    partnerCyan = Color(0xFF38BDF8),
-    partnerCoral = Color(0xFFC084FC),
-    textMain = Color(0xFFF0F6FF),
-    textMuted = Color(0xFF8DA2C4)
+    bgApp = Color(0xFF131314),
+    bgCard = Color(0xFF1E1F20),
+    bgElevated = Color(0xFF282A2C),
+    bgInput = Color(0xFF171819),
+    border = Color(0xFF333537),
+    accent = Color(0xFFB3A7FF),
+    accentSecondary = Color(0xFF8AB4F8),
+    accentSoft = Color(0xFF262142),
+    onAccent = Color(0xFF1D1147),
+    financeGreen = Color(0xFF8AB4F8),
+    financeGreenSoft = Color(0xFF1B2B44),
+    success = Color(0xFF6DD58C),
+    successSoft = Color(0xFF162E22),
+    onSuccess = Color(0xFF082E17),
+    danger = Color(0xFFF28B82),
+    dangerSoft = Color(0xFF381E1E),
+    partnerCyan = Color(0xFF8AB4F8),
+    partnerCoral = Color(0xFFD7AEFB),
+    textMain = Color(0xFFE3E3E3),
+    textMuted = Color(0xFFA8ABB0)
 )
 
-/** Variante clara Aurora Blue para leitura nítida e conforto visual no supermercado. */
+/** Variante clara Gemini Clean Ice para leitura nítida e conforto visual no supermercado. */
 val LightShoppingColors = ShoppingColors(
     isDark = false,
-    bgApp = Color(0xFFEDF3FF),
+    bgApp = Color(0xFFF8FAFD),
     bgCard = Color(0xFFFFFFFF),
-    bgElevated = Color(0xFFE4EDFF),
-    bgInput = Color(0xFFF3F7FF),
-    border = Color(0xFFCBD9F5),
-    accent = Color(0xFF2563EB),
-    accentSecondary = Color(0xFF4F46E5),
-    accentSoft = Color(0xFFDBEAFE),
+    bgElevated = Color(0xFFEEF2F7),
+    bgInput = Color(0xFFF3F6FB),
+    border = Color(0xFFDCE3EC),
+    accent = Color(0xFF5B4BDB),
+    accentSecondary = Color(0xFF1A73E8),
+    accentSoft = Color(0xFFEFEAFE),
     onAccent = Color(0xFFFFFFFF),
-    financeGreen = Color(0xFF059669),
-    financeGreenSoft = Color(0xFFD1FAE5),
-    success = Color(0xFF059669),
-    successSoft = Color(0xFFD1FAE5),
+    financeGreen = Color(0xFF1A73E8),
+    financeGreenSoft = Color(0xFFE8F0FE),
+    success = Color(0xFF146C2E),
+    successSoft = Color(0xFFE6F4EA),
     onSuccess = Color(0xFFFFFFFF),
-    danger = Color(0xFFE11D48),
-    dangerSoft = Color(0xFFFFE4E6),
-    partnerCyan = Color(0xFF0284C7),
-    partnerCoral = Color(0xFF7C3AED),
-    textMain = Color(0xFF0B1426),
-    textMuted = Color(0xFF4B5D7C)
+    danger = Color(0xFFC5221F),
+    dangerSoft = Color(0xFFFCE8E6),
+    partnerCyan = Color(0xFF1A73E8),
+    partnerCoral = Color(0xFF9334E6),
+    textMain = Color(0xFF1F1F1F),
+    textMuted = Color(0xFF5F6368)
 )
 
 private val DarkShoppingMaterialScheme = darkColorScheme(
@@ -100,13 +101,13 @@ private val DarkShoppingMaterialScheme = darkColorScheme(
     primaryContainer = DarkShoppingColors.accentSoft,
     onPrimaryContainer = DarkShoppingColors.accent,
     secondary = DarkShoppingColors.partnerCyan,
-    onSecondary = Color(0xFF041A22),
+    onSecondary = Color(0xFF062E6F),
     secondaryContainer = DarkShoppingColors.bgElevated,
     onSecondaryContainer = DarkShoppingColors.textMain,
-    tertiary = DarkShoppingColors.financeGreen,
+    tertiary = DarkShoppingColors.success,
     onTertiary = DarkShoppingColors.onSuccess,
-    tertiaryContainer = DarkShoppingColors.financeGreenSoft,
-    onTertiaryContainer = DarkShoppingColors.financeGreen,
+    tertiaryContainer = DarkShoppingColors.successSoft,
+    onTertiaryContainer = DarkShoppingColors.success,
     background = DarkShoppingColors.bgApp,
     onBackground = DarkShoppingColors.textMain,
     surface = DarkShoppingColors.bgCard,
@@ -118,9 +119,9 @@ private val DarkShoppingMaterialScheme = darkColorScheme(
     surfaceContainerLow = DarkShoppingColors.bgCard,
     surfaceContainer = DarkShoppingColors.bgCard,
     surfaceContainerHigh = DarkShoppingColors.bgElevated,
-    surfaceContainerHighest = Color(0xFF182532),
+    surfaceContainerHighest = Color(0xFF333537),
     error = DarkShoppingColors.danger,
-    onError = Color.White,
+    onError = Color(0xFF3C0807),
     errorContainer = DarkShoppingColors.dangerSoft,
     onErrorContainer = DarkShoppingColors.danger,
     outline = DarkShoppingColors.border,
@@ -206,11 +207,11 @@ fun ShoppingTechBackdrop(modifier: Modifier = Modifier) {
             drawRect(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        c.partnerCyan.copy(alpha = 0.18f),
-                        c.accent.copy(alpha = 0.08f),
+                        c.accent.copy(alpha = 0.13f),
+                        c.accentSecondary.copy(alpha = 0.05f),
                         Color.Transparent
                     ),
-                    center = Offset(size.width * 0.80f, 0f),
+                    center = Offset(size.width * 0.82f, 0f),
                     radius = size.width * 0.85f
                 ),
                 size = Size(size.width, topGlowHeight)
@@ -218,10 +219,10 @@ fun ShoppingTechBackdrop(modifier: Modifier = Modifier) {
             drawRect(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        c.accentSecondary.copy(alpha = 0.16f),
+                        c.accentSecondary.copy(alpha = 0.09f),
                         Color.Transparent
                     ),
-                    center = Offset(size.width * 0.15f, size.height * 0.08f),
+                    center = Offset(size.width * 0.12f, size.height * 0.08f),
                     radius = size.width * 0.72f
                 ),
                 size = Size(size.width, topGlowHeight)
@@ -230,11 +231,11 @@ fun ShoppingTechBackdrop(modifier: Modifier = Modifier) {
             drawRect(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        c.accent.copy(alpha = 0.15f),
-                        c.accentSecondary.copy(alpha = 0.05f),
+                        c.accent.copy(alpha = 0.09f),
+                        c.accentSecondary.copy(alpha = 0.04f),
                         Color.Transparent
                     ),
-                    center = Offset(size.width * 0.80f, 0f),
+                    center = Offset(size.width * 0.82f, 0f),
                     radius = size.width * 0.90f
                 ),
                 size = Size(size.width, size.height * 0.36f)
