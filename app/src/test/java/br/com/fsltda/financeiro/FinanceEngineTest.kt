@@ -2,6 +2,7 @@ package br.com.fsltda.financeiro
 
 import br.com.fsltda.financeiro.domain.FinanceEngine
 import br.com.fsltda.financeiro.model.BankAccount
+import br.com.fsltda.financeiro.model.Budget
 import br.com.fsltda.financeiro.model.DueAlertUrgency
 import br.com.fsltda.financeiro.model.PaydayMode
 import br.com.fsltda.financeiro.model.Transaction
@@ -432,5 +433,72 @@ class FinanceEngineTest {
         assertEquals(0, emptyHealth.commitmentPercent)
         assertTrue(emptyHealth.pendingBills.isEmpty())
     }
+
+    @Test
+    fun `generateInsights returns actionable Radar do Mes alerts without redundant metrics`() {
+        val today = LocalDate.of(2026, 12, 15)
+        val txs = listOf(
+            Transaction(id = "inc", description = "Salário", amount = 5000.0, type = "income", category = "Salário", date = "2026-12-05", dueDate = "2026-12-05", paidStatus = "paid"),
+            Transaction(id = "prev_luz", description = "Energia", amount = 200.0, type = "expense", category = "Moradia", date = "2026-11-10", dueDate = "2026-11-10", paidStatus = "paid"),
+            Transaction(id = "cur_luz", description = "Energia", amount = 260.0, type = "expense", category = "Moradia", date = "2026-12-10", dueDate = "2026-12-10", paidStatus = "paid"),
+            Transaction(id = "food1", description = "Mercado", amount = 850.0, type = "expense", category = "Alimentação", date = "2026-12-08", dueDate = "2026-12-08", paidStatus = "paid"),
+            Transaction(id = "overdue1", description = "Internet", amount = 120.0, type = "expense", category = "Moradia", date = "2026-12-10", dueDate = "2026-12-10", paidStatus = "pending")
+        )
+        val budgets = listOf(
+            Budget(id = "b1", category = "Alimentação", amount = 1000.0, month = "2026-12")
+        )
+
+        val insights = FinanceEngine.generateInsights(
+            transactions = txs,
+            year = 2026,
+            monthZeroBased = 11,
+            budgets = budgets,
+            today = today
+        )
+
+        val titles = insights.map { it.title }
+        assertFalse(titles.any { it.contains("Maior categoria") })
+        assertFalse(titles.any { it.contains("Taxa de poupança") })
+        assertFalse(titles.any { it.contains("Gastos aumentaram") })
+        assertFalse(titles.any { it.contains("Gastos diminuíram") })
+
+        assertTrue(titles.contains("Orçamento no limite"))
+        assertTrue(titles.contains("Atenção ao prazo"))
+        assertTrue(titles.contains("Alta na conta"))
+        assertTrue(titles.contains("Maior despesa"))
+        assertEquals(4, insights.size)
+    }
+
+    @Test
+    fun `generateInsights caps output at 4 and reports dueSoon when no overdue bills exist`() {
+        val today = LocalDate.of(2026, 12, 15)
+        val txs = listOf(
+            Transaction(id = "f1", description = "Restaurante", amount = 1100.0, type = "expense", category = "Alimentação", date = "2026-12-05", dueDate = "2026-12-05", paidStatus = "paid"),
+            Transaction(id = "l1", description = "Cinema", amount = 500.0, type = "expense", category = "Lazer", date = "2026-12-06", dueDate = "2026-12-06", paidStatus = "paid"),
+            Transaction(id = "t1", description = "Combustível", amount = 400.0, type = "expense", category = "Transporte", date = "2026-12-07", dueDate = "2026-12-07", paidStatus = "paid"),
+            Transaction(id = "soon", description = "Água", amount = 90.0, type = "expense", category = "Moradia", date = "2026-12-17", dueDate = "2026-12-17", paidStatus = "pending"),
+            Transaction(id = "prev_net", description = "Internet", amount = 100.0, type = "expense", category = "Moradia", date = "2026-11-10", dueDate = "2026-11-10", paidStatus = "paid"),
+            Transaction(id = "cur_net", description = "Internet", amount = 140.0, type = "expense", category = "Moradia", date = "2026-12-10", dueDate = "2026-12-10", paidStatus = "paid")
+        )
+        val budgets = listOf(
+            Budget(id = "b1", category = "Alimentação", amount = 1000.0, month = "2026-12"),
+            Budget(id = "b2", category = "Lazer", amount = 500.0, month = "2026-12"),
+            Budget(id = "b3", category = "Transporte", amount = 450.0, month = "2026-12")
+        )
+
+        val insights = FinanceEngine.generateInsights(
+            transactions = txs,
+            year = 2026,
+            monthZeroBased = 11,
+            budgets = budgets,
+            today = today
+        )
+
+        assertEquals(4, insights.size)
+        assertEquals(2, insights.count { it.title == "Orçamento estourado" })
+        assertTrue(insights.any { it.title == "Vencendo em até 3 dias" })
+        assertTrue(insights.any { it.title == "Alta na conta" })
+    }
 }
+
 

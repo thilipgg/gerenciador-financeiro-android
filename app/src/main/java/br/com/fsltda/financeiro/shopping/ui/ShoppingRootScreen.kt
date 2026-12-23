@@ -43,6 +43,7 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -1325,11 +1326,8 @@ private fun ShoppingTabletMasterDetailLayout(
                 }
             }
 
-            if (state.activeList != null && state.summary.byCategory.isNotEmpty()) {
-                CategoryBreakdownCard(summary = state.summary)
-            }
-
             CorridorXRayCard(
+                currentListCategories = state.summary.byCategory,
                 xRay = receiptState.corridorXRay,
                 selectedDays = receiptState.corridorXRayDays,
                 onSelectDays = onSetXRayDays
@@ -2824,62 +2822,29 @@ private fun ShoppingSummaryTabContent(
             )
         }
 
-        item(key = "totals_card") {
-            Surface(
-                color = c.bgCard,
-                border = BorderStroke(1.dp, c.border),
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+        val activeList = state.activeList
+        if (activeList != null) {
+            item(key = "summary_quick_actions") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = state.activeList?.title ?: "Resumo da Compra",
-                        color = c.textMain,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 16.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        SummaryStatBox("No Carrinho", FinanceEngine.formatCurrency(summary.cartTotal), c.accent, Modifier.weight(1f))
-                        Spacer(Modifier.width(8.dp))
-                        SummaryStatBox("Projeção Total", FinanceEngine.formatCurrency(summary.projectedTotal), c.textMain, Modifier.weight(1f))
+                    OutlinedButton(
+                        onClick = onOpenShare,
+                        border = BorderStroke(1.dp, c.border),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Convidar Casal", color = c.textMain, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    if (summary.budgetLimit != null && summary.budgetRemaining != null) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            SummaryStatBox("Meta Definida", FinanceEngine.formatCurrency(summary.budgetLimit), c.textMuted, Modifier.weight(1f))
-                            Spacer(Modifier.width(8.dp))
-                            val remColor = if (summary.budgetRemaining < 0) c.danger else c.success
-                            SummaryStatBox(
-                                if (summary.budgetRemaining < 0) "Excedeu" else "Restante",
-                                FinanceEngine.formatCurrency(kotlin.math.abs(summary.budgetRemaining)),
-                                remColor,
-                                Modifier.weight(1f)
-                            )
-                        }
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = onOpenShare,
-                            border = BorderStroke(1.dp, c.border),
+                    if (activeList.status == "active") {
+                        Button(
+                            onClick = onOpenFinishTrip,
+                            colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Convidar Casal", color = c.textMain, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        if (state.activeList?.status == "active") {
-                            Button(
-                                onClick = onOpenFinishTrip,
-                                colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text("Encerrar Compra ✓", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
+                            Text("Encerrar Compra ✓", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -2888,6 +2853,7 @@ private fun ShoppingSummaryTabContent(
 
         item(key = "corridor_xray_card") {
             CorridorXRayCard(
+                currentListCategories = summary.byCategory,
                 xRay = receiptState.corridorXRay,
                 selectedDays = receiptState.corridorXRayDays,
                 onSelectDays = onSetXRayDays
@@ -2913,12 +2879,6 @@ private fun ShoppingSummaryTabContent(
         if (summary.byMember.isNotEmpty()) {
             item(key = "member_breakdown") {
                 MemberBreakdownCard(summary = summary, currentUserId = state.currentUserId)
-            }
-        }
-
-        if (summary.byCategory.isNotEmpty()) {
-            item(key = "category_breakdown") {
-                CategoryBreakdownCard(summary = summary)
             }
         }
 
@@ -3096,11 +3056,22 @@ private fun ReceiptsHubCard(
 
 @Composable
 private fun CorridorXRayCard(
+    currentListCategories: List<br.com.fsltda.financeiro.shopping.model.CategorySubtotal>,
     xRay: br.com.fsltda.financeiro.shopping.model.CorridorXRay,
     selectedDays: Int,
     onSelectDays: (Int) -> Unit
 ) {
     val c = ShopTheme.colors
+    var mode by rememberSaveable {
+        mutableStateOf(if (currentListCategories.isNotEmpty()) "list" else "30")
+    }
+    val effectiveMode = if (mode == "list" && currentListCategories.isEmpty()) selectedDays.toString() else mode
+    val listTotal = remember(currentListCategories) {
+        currentListCategories.sumOf { it.checkedAmount }
+            .takeIf { it > 0.0 }
+            ?: currentListCategories.sumOf { it.estimatedTotal }
+    }
+
     Surface(
         color = c.bgCard,
         border = BorderStroke(1.dp, c.border),
@@ -3113,36 +3084,92 @@ private fun CorridorXRayCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Raio-X por Corredor", color = c.textMain, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
+                    Text("Gastos por Corredor", color = c.textMain, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    val subtitle = if (effectiveMode == "list") {
+                        "${currentListCategories.size} corredor(es) • ${FinanceEngine.formatCurrency(listTotal)}"
+                    } else {
+                        "${xRay.receiptCount} cupom(ns) • ${FinanceEngine.formatCurrency(xRay.totalSpent)}"
+                    }
                     Text(
-                        text = "${xRay.receiptCount} cupom(ns) • ${FinanceEngine.formatCurrency(xRay.totalSpent)}",
+                        text = subtitle,
                         color = c.textMuted,
                         fontSize = 11.sp
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    listOf(30, 90).forEach { days ->
-                        val active = selectedDays == days
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf("list" to "Lista", "30" to "30d", "90" to "90d").forEach { (key, label) ->
+                        val active = effectiveMode == key
                         Surface(
-                            onClick = { onSelectDays(days) },
+                            onClick = {
+                                mode = key
+                                if (key == "30") onSelectDays(30)
+                                else if (key == "90") onSelectDays(90)
+                            },
                             color = if (active) c.accentSoft else c.bgElevated,
                             border = BorderStroke(1.dp, if (active) c.accent else c.border),
                             shape = RoundedCornerShape(999.dp)
                         ) {
                             Text(
-                                text = "${days}d",
+                                text = label,
                                 color = if (active) c.accent else c.textMuted,
-                                fontSize = 11.sp,
+                                fontSize = 10.5.sp,
                                 fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                             )
                         }
                     }
                 }
             }
 
-            if (xRay.rows.isEmpty()) {
+            if (effectiveMode == "list") {
+                if (currentListCategories.isEmpty()) {
+                    Text(
+                        text = "Adicione itens à lista para ver os gastos por corredor.",
+                        color = c.textMuted,
+                        fontSize = 11.5.sp
+                    )
+                } else {
+                    currentListCategories.forEach { cat ->
+                        val amount = cat.checkedAmount.takeIf { it > 0.0 } ?: cat.estimatedTotal
+                        val pct = if (listTotal > 0.0) ((amount / listTotal) * 100.0).toInt().coerceIn(0, 100) else 0
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(
+                                    text = "${ShoppingEngine.aisleEmoji(cat.category)} ${cat.category} (${cat.checkedCount}/${cat.totalCount})",
+                                    color = c.textMain,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f).padding(end = 6.dp)
+                                )
+                                Text(
+                                    text = "${FinanceEngine.formatCurrency(cat.checkedAmount)} ($pct%)",
+                                    color = c.accent,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(5.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(c.bgElevated)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth((pct / 100f).coerceIn(0f, 1f))
+                                        .fillMaxHeight()
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(c.accent)
+                                )
+                            }
+                        }
+                    }
+                }
+            } else if (xRay.rows.isEmpty()) {
                 Text(
                     text = "Sem gastos de notas fiscais nos últimos ${selectedDays} dias.",
                     color = c.textMuted,
@@ -3444,47 +3471,6 @@ private fun MemberBreakdownCard(
                             )
                         }
                     }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CategoryBreakdownCard(summary: ShoppingSummary) {
-    val c = ShopTheme.colors
-    Surface(
-        color = c.bgCard,
-        border = BorderStroke(1.dp, c.border),
-        shape = RoundedCornerShape(18.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text("Por Corredor", color = c.textMain, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            summary.byCategory.forEach { cat ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = "${ShoppingEngine.aisleEmoji(cat.category)} ${cat.category} (${cat.checkedCount}/${cat.totalCount})",
-                        color = c.textMain,
-                        fontSize = 12.5.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text(
-                        text = FinanceEngine.formatCurrency(cat.checkedAmount),
-                        color = c.accent,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.5.sp,
-                        maxLines = 1
-                    )
                 }
             }
         }

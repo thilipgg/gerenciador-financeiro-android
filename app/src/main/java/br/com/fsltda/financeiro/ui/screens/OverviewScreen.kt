@@ -45,7 +45,8 @@ fun OverviewScreen(
     onOpenGoalDeposits: (Goal) -> Unit,
     onCloseGoalDeposits: () -> Unit,
     onSaveGoalContribution: (String?, Double, String) -> Unit,
-    onDeleteGoalContribution: (String) -> Unit
+    onDeleteGoalContribution: (String) -> Unit,
+    onOpenPendingTransactions: () -> Unit = {}
 ) {
     val c = FsTheme.colors
 
@@ -75,8 +76,13 @@ fun OverviewScreen(
     val categorySlices = remember(state.transactions, state.selectedYear, state.selectedMonth) {
         FinanceEngine.buildCategoryBreakdown(state.transactions, state.selectedYear, state.selectedMonth)
     }
-    val insights = remember(state.transactions, state.selectedYear, state.selectedMonth) {
-        FinanceEngine.generateInsights(state.transactions, state.selectedYear, state.selectedMonth)
+    val insights = remember(state.transactions, state.budgets, state.selectedYear, state.selectedMonth) {
+        FinanceEngine.generateInsights(
+            transactions = state.transactions,
+            year = state.selectedYear,
+            monthZeroBased = state.selectedMonth,
+            budgets = state.budgets
+        )
     }
     val variationReport = remember(state.transactions, state.selectedYear, state.selectedMonth) {
         FinanceEngine.compareTransactionsMonthOverMonth(state.transactions, state.selectedYear, state.selectedMonth)
@@ -243,14 +249,22 @@ fun OverviewScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             if (pendingExpense > 0.0) {
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = "Pend.: ${FinanceEngine.formatMaskedCurrency(pendingExpense, state.isPrivacyMode)}",
-                                    color = c.warning,
-                                    fontSize = 11.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Surface(
+                                    onClick = onOpenPendingTransactions,
+                                    color = c.warningSoft,
+                                    shape = RoundedCornerShape(999.dp)
+                                ) {
+                                    Text(
+                                        text = "Pend.: ${FinanceEngine.formatMaskedCurrency(pendingExpense, state.isPrivacyMode)} →",
+                                        color = c.warning,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -271,14 +285,14 @@ fun OverviewScreen(
                 }
             }
 
-            // Insights Automáticos
+            // Radar do Mês (Alertas acionáveis sem redundância)
             if (insights.isNotEmpty() && !state.isPrivacyMode) {
                 item {
                     GlassCard(modifier = Modifier.fillMaxWidth()) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = c.primary, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Insights do Mês", color = c.textMain, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            Text("Radar do Mês", color = c.textMain, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                         }
                         Spacer(modifier = Modifier.height(10.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -1160,6 +1160,34 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('status-filter')?.addEventListener('change', filterAndRenderTransactions);
     document.getElementById('sort-by-mobile')?.addEventListener('change', (e) => setSort(e.target.value));
 
+    const bindClickableAction = (el, handler) => {
+        if (!el) return;
+        el.addEventListener('click', handler);
+        el.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                handler();
+            }
+        });
+    };
+
+    const openMonthlyControl = () => {
+        playUiSelectionSound();
+        activateDashboardTab('monthly');
+    };
+    bindClickableAction(document.getElementById('cockpit-bank-pill'), openMonthlyControl);
+    bindClickableAction(document.getElementById('cockpit-daily-pill'), openMonthlyControl);
+
+    const openPendingTransactions = () => {
+        playUiSelectionSound();
+        const statusSel = document.getElementById('status-filter');
+        if (statusSel) statusSel.value = 'pending';
+        filterAndRenderTransactions();
+        activateDashboardTab('transactions');
+    };
+    bindClickableAction(document.getElementById('card-kpi-pending'), openPendingTransactions);
+    bindClickableAction(document.getElementById('card-kpi-overdue'), openPendingTransactions);
+
     // ---- Notas ----
     document.getElementById('note-form')?.addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -1417,7 +1445,7 @@ function activateDashboardTab(tabId) {
         filterAndRenderTransactions();
         renderBudgets(currentBudgets, tx, selection);
         renderGoals(currentGoals);
-        updateInsights(tx, selection);
+        updateInsights(tx, selection, currentBudgets);
         renderProjection(tx, selection);
     }
     if (tabId === 'monthly') {

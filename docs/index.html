@@ -30,7 +30,7 @@
 
     <link rel="stylesheet" href="style.css?v=3" />
     <link rel="stylesheet" href="phone-style.css?v=3" />
-    <link rel="stylesheet" href="obsidian-theme.css?v=9" />
+    <link rel="stylesheet" href="obsidian-theme.css?v=10" />
     <link rel="stylesheet" href="shopping.css?v=7" />
 
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
@@ -407,11 +407,11 @@
                     <strong id="cockpit-month-balance" class="cockpit-hero-value">R$ 0,00</strong>
                   </div>
                   <div class="cockpit-pills">
-                    <div class="cockpit-pill">
+                    <div class="cockpit-pill is-clickable" id="cockpit-bank-pill" role="button" tabindex="0" title="Ver contas e liquidez">
                       <span>Contas</span>
                       <strong id="cockpit-bank-total">R$ 0,00</strong>
                     </div>
-                    <div class="cockpit-pill daily">
+                    <div class="cockpit-pill daily is-clickable" id="cockpit-daily-pill" role="button" tabindex="0" title="Ver ritmo diário até o pagamento">
                       <span>Limite/dia</span>
                       <strong id="cockpit-daily-limit">R$ 0,00</strong>
                     </div>
@@ -420,16 +420,6 @@
               </section>
 
               <section class="summary-container animate-fade">
-                <div class="widget-card widget-balance glass">
-                  <div class="widget-info">
-                    <span class="widget-label">Saldo Geral</span>
-                    <span id="val-balance" class="widget-value">R$ 0,00</span>
-                  </div>
-                  <div class="balance-orb">
-                    <i class="ri-wallet-3-line"></i>
-                  </div>
-                </div>
-
                 <div class="widget-card widget-income glass">
                   <div class="widget-icon">
                     <i class="ri-arrow-up-circle-line"></i>
@@ -450,7 +440,7 @@
                   </div>
                 </div>
 
-                <div class="widget-card widget-warning glass">
+                <div class="widget-card widget-warning glass is-clickable" id="card-kpi-pending" role="button" tabindex="0" title="Filtrar contas pendentes">
                   <div class="widget-icon">
                     <i class="ri-clockwise-line"></i>
                   </div>
@@ -460,23 +450,13 @@
                   </div>
                 </div>
 
-                <div class="widget-card widget-danger glass">
+                <div class="widget-card widget-danger glass is-clickable" id="card-kpi-overdue" role="button" tabindex="0" title="Filtrar contas vencidas/pendentes">
                   <div class="widget-icon">
                     <i class="ri-alert-line"></i>
                   </div>
                   <div class="widget-info">
                     <span class="widget-label">Contas Vencidas</span>
                     <span id="val-overdue" class="widget-value">R$ 0,00</span>
-                  </div>
-                </div>
-
-                <div class="widget-card widget-available glass">
-                  <div class="widget-icon">
-                    <i class="ri-shield-check-line"></i>
-                  </div>
-                  <div class="widget-info">
-                    <span class="widget-label">Saldo Disponível</span>
-                    <span id="val-available" class="widget-value">R$ 0,00</span>
                   </div>
                 </div>
               </section>
@@ -513,7 +493,7 @@
                 </div>
               </section>
 
-              <!-- ========== INSIGHTS ========== -->
+              <!-- ========== RADAR DO MÊS ========== -->
               <section
                 class="insights-section animate-fade"
                 id="insights-section"
@@ -521,9 +501,9 @@
               >
                 <div class="section-header">
                   <div>
-                    <h3>Insights</h3>
+                    <h3>Radar do Mês</h3>
                     <p class="text-muted">
-                      Observações automáticas sobre seus hábitos financeiros.
+                      Alertas acionáveis: prazos, orçamentos e maiores impactos.
                     </p>
                   </div>
                 </div>
@@ -937,12 +917,12 @@
                     <div class="payday-metrics-grid">
                       <div class="payday-metric-card payday-metric-daily">
                         <div class="payday-metric-icon">
-                          <i class="ri-sun-line" aria-hidden="true"></i>
+                          <i class="ri-pulse-line" aria-hidden="true"></i>
                         </div>
                         <div class="payday-metric-body">
-                          <span class="payday-metric-label">Limite por dia</span>
-                          <strong id="val-daily-allowance" class="payday-metric-value">R$ 0,00</strong>
-                          <span id="hint-daily-allowance" class="payday-metric-hint">por dia até o dia 05</span>
+                          <span class="payday-metric-label">Ritmo real/dia</span>
+                          <strong id="val-actual-daily-pace" class="payday-metric-value">R$ 0,00</strong>
+                          <span id="hint-actual-daily-pace" class="payday-metric-hint">média diária do mês</span>
                         </div>
                       </div>
 
@@ -1039,6 +1019,7 @@
                   <div class="cfo-card glass">
                     <div class="cfo-card-head">
                       <h4 id="cfo-pending-bills-title">Próximas Obrigações (0)</h4>
+                      <button type="button" id="cfo-bills-toggle-btn" class="cfo-chip-toggle" hidden>Ver todas</button>
                     </div>
                     <div id="cfo-pending-bills-list" class="cfo-bills-list"></div>
                   </div>
@@ -1857,8 +1838,8 @@
     <div id="toast-container" class="toast-container"></div>
 
     <!-- Script Principal -->
-    <script type="module" src="app.js?v=7"></script>
-    <script type="module" src="shopping.js?v=9"></script>
+    <script type="module" src="app.js?v=8"></script>
+    <script type="module" src="shopping.js?v=10"></script>
     <script>
       (function () {
         var isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
@@ -1876,23 +1857,7 @@
           });
         }
 
-        // Espelho ao vivo do Cockpit Obsidian + Modo Privacidade + Opção 1 (Sininho e Engrenagem)
-        function syncCockpit() {
-          var srcBal = document.getElementById('val-balance');
-          var dstBal = document.getElementById('cockpit-month-balance');
-          if (srcBal && dstBal) {
-            var txt = srcBal.textContent || 'R$ 0,00';
-            dstBal.textContent = txt;
-            dstBal.classList.toggle('negative', txt.indexOf('-') !== -1);
-          }
-          var srcBank = document.querySelector('#card-total-bancos .span-valor');
-          var dstBank = document.getElementById('cockpit-bank-total');
-          if (srcBank && dstBank) dstBank.textContent = srcBank.textContent || 'R$ 0,00';
-
-          var srcDaily = document.getElementById('val-daily-allowance');
-          var dstDaily = document.getElementById('cockpit-daily-limit');
-          if (srcDaily && dstDaily) dstDaily.textContent = srcDaily.textContent || 'R$ 0,00';
-        }
+        // Modo Privacidade + Opção 1 (Sininho e Engrenagem) — Cockpit atualizado diretamente por ui.js
 
         var cockpitAdd = document.getElementById('cockpit-add-btn');
         if (cockpitAdd) {
@@ -2115,15 +2080,14 @@
         applyPrivacy(localStorage.getItem('fs-privacy-mode') === '1');
 
         var observer = new MutationObserver(function () {
-          syncCockpit();
           refreshNotificationCenter();
         });
-        ['val-balance', 'card-total-bancos', 'val-daily-allowance', 'mobile-transactions-list'].forEach(function (id) {
+        ['mobile-transactions-list'].forEach(function (id) {
           var el = document.getElementById(id);
           if (el) observer.observe(el, { childList: true, subtree: true, characterData: true });
         });
-        setTimeout(function () { syncCockpit(); refreshNotificationCenter(); }, 500);
-        setTimeout(function () { syncCockpit(); refreshNotificationCenter(); }, 1800);
+        setTimeout(function () { refreshNotificationCenter(); }, 500);
+        setTimeout(function () { refreshNotificationCenter(); }, 1800);
       })();
     </script>
   </body>

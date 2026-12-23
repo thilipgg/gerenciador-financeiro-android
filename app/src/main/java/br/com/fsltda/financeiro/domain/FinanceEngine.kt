@@ -269,88 +269,95 @@ object FinanceEngine {
     fun generateInsights(
         transactions: List<Transaction>,
         year: Int,
-        monthZeroBased: Int
+        monthZeroBased: Int,
+        budgets: List<Budget> = emptyList(),
+        today: LocalDate = LocalDate.now()
     ): List<InsightItem> {
         val insights = mutableListOf<InsightItem>()
-        val curYm = YearMonth.of(year, monthZeroBased + 1)
-        val prevYm = curYm.minusMonths(1)
 
         val curExp = transactions.filter {
             normalizeTransactionType(it.type) == "expense" && isTransactionInMonth(it, year, monthZeroBased)
         }
-        val prevExp = transactions.filter {
-            normalizeTransactionType(it.type) == "expense" &&
-                isTransactionInMonth(it, prevYm.year, prevYm.monthValue - 1)
-        }
 
-        val curTotal = curExp.sumOf { it.amount }
-        val prevTotal = prevExp.sumOf { it.amount }
+        // 1. Orçamentos em alerta (>= 80% do limite) — até 2 alertas prioritários
+        val budgetAlerts = generateBudgetStatus(budgets, transactions, year, monthZeroBased)
+            .filter { it.percentage >= 80.0 }
+            .sortedByDescending { it.percentage }
+            .take(2)
 
-        // 1. Comparativo com mês anterior
-        if (prevTotal > 0 && curTotal > 0) {
-            val diff = ((curTotal - prevTotal) / prevTotal) * 100.0
-            if (abs(diff) >= 10.0) {
-                insights.add(
-                    InsightItem(
-                        severity = if (diff > 0) InsightSeverity.WARNING else InsightSeverity.SUCCESS,
-                        title = if (diff > 0) "Gastos aumentaram" else "Gastos diminuíram",
-                        message = "${abs(diff).roundToInt()}% ${if (diff > 0) "a mais" else "a menos"} que no mês anterior."
-                    )
-                )
-            }
-        }
-
-        // 2. Maior categoria
-        val byCat = curExp.groupBy { it.category.ifBlank { "Outros" } }
-            .mapValues { (_, list) -> list.sumOf { it.amount } }
-        val topCat = byCat.entries.maxByOrNull { it.value }
-        if (topCat != null && topCat.value > 0) {
+        for (bs in budgetAlerts) {
+            val pct = bs.percentage.roundToInt()
+            val isOver = bs.percentage >= 100.0
             insights.add(
                 InsightItem(
-                    severity = InsightSeverity.INFO,
-                    title = "Maior categoria",
-                    message = "${topCat.key}: ${formatCurrency(topCat.value)}"
+                    severity = InsightSeverity.WARNING,
+                    title = if (isOver) "Orçamento estourado" else "Orçamento no limite",
+                    message = "${bs.budget.category}: $pct% usado (${formatCurrency(bs.spent)} de ${formatCurrency(bs.budget.amount)})."
                 )
             )
         }
 
-        // 3. Maior despesa individual
-        val biggest = curExp.maxByOrNull { it.amount }
-        if (biggest != null && biggest.amount > 0) {
+        // 2. Contas vencidas ou vencendo nos próximos 3 dias
+        val soonLimit = today.plusDays(3)
+        val pendingExp = curExp.filter { normalizeStatus(it.paidStatus) == "pending" }
+        val overdue = pendingExp.filter {
+            val d = parseIsoDate(it.dueDate ?: it.date) ?: return@filter false
+            d.isBefore(today)
+        }
+        val dueSoon = pendingExp.filter {
+            val d = parseIsoDate(it.dueDate ?: it.date) ?: return@filter false
+            !d.isBefore(today) && !d.isAfter(soonLimit)
+        }
+        if (overdue.isNotEmpty()) {
+            val total = overdue.sumOf { it.amount }
+            val noun = if (overdue.size == 1) "conta vencida" else "contas vencidas"
             insights.add(
                 InsightItem(
                     severity = InsightSeverity.WARNING,
+                    title = "Atenção ao prazo",
+                    message = "${overdue.size} $noun — ${formatCurrency(total)}"
+                )
+            )
+        } else if (dueSoon.isNotEmpty()) {
+            val total = dueSoon.sumOf { it.amount }
+            val noun = if (dueSoon.size == 1) "conta vence" else "contas vencem"
+            insights.add(
+                InsightItem(
+                    severity = InsightSeverity.INFO,
+                    title = "Vencendo em até 3 dias",
+                    message = "${dueSoon.size} $noun em breve — ${formatCurrency(total)}"
+                )
+            )
+        }
+
+        // 3. Conta recorrente que mais subiu vs mês anterior (>= R$ 15 ou >= 10%)
+        val variation = compareTransactionsMonthOverMonth(transactions, year, monthZeroBased)
+        val topIncrease = variation.items
+            .filter { it.direction == VariationDirection.UP && (it.diff >= 15.0 || it.pct >= 10.0) }
+            .maxByOrNull { it.diff }
+        if (topIncrease != null && insights.size < 4) {
+            insights.add(
+                InsightItem(
+                    severity = InsightSeverity.WARNING,
+                    title = "Alta na conta",
+                    message = "${topIncrease.description} subiu +${formatCurrency(topIncrease.diff)} vs ${variation.prevLabel}."
+                )
+            )
+        }
+
+        // 4. Maior despesa individual (dado exclusivo que não aparece nos gráficos)
+        val biggest = curExp.maxByOrNull { it.amount }
+        if (biggest != null && biggest.amount > 0.0 && insights.size < 4) {
+            insights.add(
+                InsightItem(
+                    severity = InsightSeverity.INFO,
                     title = "Maior despesa",
                     message = "${biggest.description} — ${formatCurrency(biggest.amount)}"
                 )
             )
         }
 
-        // 4. Taxa de poupança
-        val income = transactions
-            .filter { normalizeTransactionType(it.type) == "income" && isTransactionInMonth(it, year, monthZeroBased) }
-            .sumOf { it.amount }
-
-        if (income > 0) {
-            val rate = ((income - curTotal) / income) * 100.0
-            insights.add(
-                InsightItem(
-                    severity = when {
-                        rate >= 20.0 -> InsightSeverity.SUCCESS
-                        rate >= 0.0 -> InsightSeverity.INFO
-                        else -> InsightSeverity.WARNING
-                    },
-                    title = "Taxa de poupança",
-                    message = if (rate >= 0) {
-                        "${rate.roundToInt()}% da renda sobrou este mês."
-                    } else {
-                        "Despesas superaram a renda em ${abs(rate).roundToInt()}% este mês."
-                    }
-                )
-            )
-        }
-
-        return insights
+        return insights.take(4)
     }
 
     private fun normalizeBillKey(description: String?): String {

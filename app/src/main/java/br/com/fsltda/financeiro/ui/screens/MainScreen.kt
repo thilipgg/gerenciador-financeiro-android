@@ -545,7 +545,11 @@ private fun AuthenticatedDashboardShell(
                     onOpenGoalDeposits = viewModel::openGoalDeposits,
                     onCloseGoalDeposits = viewModel::closeGoalDeposits,
                     onSaveGoalContribution = viewModel::saveGoalContribution,
-                    onDeleteGoalContribution = viewModel::deleteGoalContribution
+                    onDeleteGoalContribution = viewModel::deleteGoalContribution,
+                    onOpenPendingTransactions = {
+                        viewModel.setStatusFilter("pending")
+                        viewModel.selectTab(DashboardTab.TRANSACTIONS)
+                    }
                 )
                 DashboardTab.TRANSACTIONS -> TransactionsScreen(
                     state = state,

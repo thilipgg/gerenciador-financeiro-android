@@ -62,6 +62,8 @@ let lastRenderedKey = '';
 let onAccountsChangedCallback = null;
 let activeControlSubTab = 'ritmo';
 let expandedAccountId = null;
+let lastBudgets = [];
+let showAllControlBills = false;
 
 const CFO_LIQUIDITY_PALETTE = [
     'var(--primary)',
@@ -218,12 +220,11 @@ export function updateDashboardUI(transactions) {
     });
 
     const balance = totalIncome - totalExpense;
-    const availableBalance = totalIncome - (totalExpense - pendingExpenses);
 
-    const balEl = document.getElementById('val-balance');
-    if (balEl) {
-        balEl.textContent = formatSignedCurrency(balance);
-        balEl.className = balance >= 0 ? 'widget-value text-success' : 'widget-value text-danger';
+    const cockpitBalEl = document.getElementById('cockpit-month-balance');
+    if (cockpitBalEl) {
+        cockpitBalEl.textContent = formatSignedCurrency(balance);
+        cockpitBalEl.classList.toggle('negative', balance < 0);
     }
 
     const incEl = document.getElementById('val-income');
@@ -238,13 +239,7 @@ export function updateDashboardUI(transactions) {
     const overdueEl = document.getElementById('val-overdue');
     if (overdueEl) overdueEl.textContent = formatCurrency(overdueExpenses);
 
-    const availEl = document.getElementById('val-available');
-    if (availEl) {
-        availEl.textContent = formatSignedCurrency(availableBalance);
-        availEl.className = availableBalance >= 0 ? 'widget-value text-success' : 'widget-value text-danger';
-    }
-
-    updateInsights(allTransactions, currentDateSelection);
+    updateInsights(allTransactions, currentDateSelection, lastBudgets);
     renderProjection(allTransactions, currentDateSelection);
 }
 
@@ -632,8 +627,9 @@ function renderPaydayAllowance(bankTotal, pendingThisMonth) {
     const plusBtn = document.getElementById('payday-day-plus');
     const badgeEl = document.getElementById('payday-countdown-badge');
     const captionEl = document.getElementById('payday-base-caption');
-    const dailyEl = document.getElementById('val-daily-allowance');
-    const dailyHintEl = document.getElementById('hint-daily-allowance');
+    const dailyEl = document.getElementById('val-actual-daily-pace');
+    const dailyHintEl = document.getElementById('hint-actual-daily-pace');
+    const cockpitDailyEl = document.getElementById('cockpit-daily-limit');
     const weeklyEl = document.getElementById('val-weekly-allowance');
     const weeklyHintEl = document.getElementById('hint-weekly-allowance');
     const cycleRangeEl = document.getElementById('payday-cycle-range');
@@ -648,6 +644,9 @@ function renderPaydayAllowance(bankTotal, pendingThisMonth) {
     if (heroDailyEl) {
         heroDailyEl.textContent = formatCurrency(info.dailyAllowance);
         heroDailyEl.classList.toggle('is-deficit', info.isDeficit || info.safeBase === 0);
+    }
+    if (cockpitDailyEl) {
+        cockpitDailyEl.textContent = formatCurrency(info.dailyAllowance);
     }
     if (heroNextEl) heroNextEl.textContent = `Até ${info.nextPaydayShort}`;
 
@@ -664,12 +663,29 @@ function renderPaydayAllowance(bankTotal, pendingThisMonth) {
         }
     }
 
+    const { year: selYear, month: selMonth } = getCurrentSelection();
+    const now = new Date();
+    const isCurrentMonth = selYear === now.getFullYear() && selMonth === now.getMonth();
+    const daysInSelectedMonth = new Date(selYear, selMonth + 1, 0).getDate();
+    const elapsedDays = isCurrentMonth ? Math.max(1, now.getDate()) : Math.max(1, daysInSelectedMonth);
+    const monthExpenses = allTransactions
+        .filter((t) => normalizeTransactionType(t.type) === 'expense' && isTransactionInMonth(t, selYear, selMonth))
+        .reduce((acc, t) => acc + (parseFloat(t.amount) || 0), 0);
+    const actualDailySpend = monthExpenses / elapsedDays;
+    const isOverPace = info.isDeficit || info.safeBase === 0 || (actualDailySpend > info.dailyAllowance && info.dailyAllowance >= 0);
+
     if (dailyEl) {
-        dailyEl.textContent = formatCurrency(info.dailyAllowance);
-        dailyEl.classList.toggle('is-deficit', info.isDeficit || info.safeBase === 0);
+        dailyEl.textContent = formatCurrency(actualDailySpend);
+        dailyEl.classList.toggle('is-deficit', isOverPace);
     }
     if (dailyHintEl) {
-        dailyHintEl.textContent = `para cada um dos próximos ${info.daysUntilPayday} ${info.daysUntilPayday === 1 ? 'dia' : 'dias'}`;
+        if (info.isDeficit || info.safeBase === 0) {
+            dailyHintEl.textContent = `acima do saldo (${elapsedDays}d corridos)`;
+        } else if (actualDailySpend > info.dailyAllowance) {
+            dailyHintEl.textContent = `acima do limite/dia (${formatCurrency(info.dailyAllowance)})`;
+        } else {
+            dailyHintEl.textContent = `dentro do limite/dia (${formatCurrency(info.dailyAllowance)})`;
+        }
     }
 
     if (weeklyEl) {
@@ -854,19 +870,44 @@ function renderControlHealthPanel(health, payday) {
     if (afterValEl) afterValEl.textContent = formatCurrency(restOfMonth);
 
     const bills = health.pendingBills || [];
+    const urgentBills = bills.filter((b) => b.isOverdue || b.isBeforeNextPayday);
+    const hasLaterBills = bills.length > urgentBills.length;
+    const toggleBtnEl = document.getElementById('cfo-bills-toggle-btn');
+
     if (saudeBadgeEl) {
         saudeBadgeEl.hidden = bills.length === 0;
-        saudeBadgeEl.textContent = String(bills.length);
-        saudeBadgeEl.classList.toggle('is-urgent', bills.some((b) => b.isOverdue || b.isBeforeNextPayday));
+        saudeBadgeEl.textContent = String(urgentBills.length > 0 ? urgentBills.length : bills.length);
+        saudeBadgeEl.classList.toggle('is-urgent', urgentBills.length > 0);
     }
 
-    if (billsTitleEl) billsTitleEl.textContent = `Próximas Obrigações (${bills.length})`;
+    if (toggleBtnEl) {
+        if (!toggleBtnEl.dataset.wired) {
+            toggleBtnEl.dataset.wired = '1';
+            toggleBtnEl.addEventListener('click', () => {
+                showAllControlBills = !showAllControlBills;
+                refreshMonthlyBudgetDashboard();
+            });
+        }
+        toggleBtnEl.hidden = !hasLaterBills;
+        toggleBtnEl.textContent = showAllControlBills ? 'Só urgentes' : `Ver todas (${bills.length})`;
+    }
+
+    const visibleBills = (showAllControlBills || !hasLaterBills) ? bills : urgentBills;
+    if (billsTitleEl) {
+        if (!showAllControlBills && hasLaterBills) {
+            billsTitleEl.textContent = `Urgentes (${urgentBills.length} de ${bills.length})`;
+        } else {
+            billsTitleEl.textContent = `Próximas Obrigações (${bills.length})`;
+        }
+    }
 
     if (billsListEl) {
         if (bills.length === 0) {
             billsListEl.innerHTML = `<div class="cfo-bills-empty"><i class="ri-checkbox-circle-line" aria-hidden="true"></i> Nenhuma conta pendente neste mês.</div>`;
+        } else if (visibleBills.length === 0 && !showAllControlBills) {
+            billsListEl.innerHTML = `<div class="cfo-bills-empty"><i class="ri-checkbox-circle-line" aria-hidden="true"></i> Nenhuma conta urgente antes do próximo pagamento. Toque em "Ver todas (${bills.length})" para consultar as demais.</div>`;
         } else {
-            billsListEl.innerHTML = bills
+            billsListEl.innerHTML = visibleBills
                 .map((b) => {
                     const tx = b.transaction;
                     const safeId = escapeHTML(tx.id);
@@ -899,6 +940,7 @@ export function refreshMonthlyBudgetDashboard() {
     const pendingValueEl = document.querySelector('#card-pendencias .span-valor');
     const banksValueEl = document.querySelector('#card-total-bancos .span-valor');
     const finalValueEl = document.querySelector('#card-resultado .span-valor');
+    const cockpitBankEl = document.getElementById('cockpit-bank-total');
 
     const { year, month } = getCurrentSelection();
     const { payday } = getPaydayPreferences();
@@ -925,6 +967,10 @@ export function refreshMonthlyBudgetDashboard() {
         banksValueEl.textContent = formatSignedCurrency(bankTotal);
         banksValueEl.classList.toggle('valor-positivo', bankTotal >= 0);
         banksValueEl.classList.toggle('valor-negativo', bankTotal < 0);
+    }
+
+    if (cockpitBankEl) {
+        cockpitBankEl.textContent = formatSignedCurrency(bankTotal);
     }
 
     if (finalValueEl) {
@@ -2041,8 +2087,8 @@ export function renderVariationModal(transactions, refDate = currentDateSelectio
         .join('');
 }
 
-export function updateInsights(transactions, refDate = currentDateSelection) {
-    const insights = generateInsights(transactions, refDate);
+export function updateInsights(transactions, refDate = currentDateSelection, budgets = lastBudgets) {
+    const insights = generateInsights(transactions, refDate, budgets);
     renderInsights(insights);
     updateVariationBadge(transactions, refDate);
 }
@@ -2052,10 +2098,12 @@ export function updateInsights(transactions, refDate = currentDateSelection) {
 // =====================================================================
 
 export function renderBudgets(budgets, transactions, refDate = currentDateSelection) {
+    lastBudgets = Array.isArray(budgets) ? budgets : [];
+    updateInsights(transactions, refDate, lastBudgets);
     const grid = document.getElementById('budgets-grid');
     if (!grid) return;
 
-    const status = generateBudgetStatus(budgets, transactions, refDate);
+    const status = generateBudgetStatus(lastBudgets, transactions, refDate);
 
     if (status.length === 0) {
         grid.innerHTML = `<div class="notes-empty">Nenhum orçamento definido para este mês.</div>`;

@@ -99,6 +99,22 @@ fun MonthlyControlScreen(
         )
     }
 
+    val actualDailySpend = remember(state.transactions, state.selectedYear, state.selectedMonth) {
+        val monthExpenses = state.transactions
+            .filter {
+                FinanceEngine.normalizeTransactionType(it.type) == "expense" &&
+                    FinanceEngine.isTransactionInMonth(it, state.selectedYear, state.selectedMonth)
+            }
+            .sumOf { it.amount }
+        val today = java.time.LocalDate.now()
+        val ym = java.time.YearMonth.of(state.selectedYear, state.selectedMonth + 1)
+        val elapsedDays = when {
+            ym.year == today.year && ym.monthValue == today.monthValue -> today.dayOfMonth
+            else -> ym.lengthOfMonth()
+        }.coerceAtLeast(1)
+        monthExpenses / elapsedDays.toDouble()
+    }
+
     val accountPalette = remember(c.isDark) {
         listOf(
             c.primary,
@@ -115,6 +131,11 @@ fun MonthlyControlScreen(
     var showAddAccountDialog by remember { mutableStateOf(false) }
     var accountPendingDelete by remember { mutableStateOf<BankAccount?>(null) }
     var showPaydaySelector by remember { mutableStateOf(false) }
+    var showAllPendingBills by rememberSaveable { mutableStateOf(false) }
+
+    val urgentBills = remember(health.pendingBills) {
+        health.pendingBills.filter { it.isOverdue || it.isBeforeNextPayday }
+    }
 
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -146,8 +167,8 @@ fun MonthlyControlScreen(
             item {
                 CfoSubTabSwitcher(
                     activeSubTab = activeSubTab,
-                    pendingCount = health.pendingBills.size,
-                    hasUrgentBills = health.pendingBills.any { it.isOverdue || it.isBeforeNextPayday },
+                    pendingCount = urgentBills.size.takeIf { it > 0 } ?: health.pendingBills.size,
+                    hasUrgentBills = urgentBills.isNotEmpty(),
                     onSelect = { activeSubTab = it }
                 )
             }
@@ -158,6 +179,7 @@ fun MonthlyControlScreen(
                         CfoRitmoPanel(
                             state = state,
                             allowance = allowance,
+                            actualDailySpend = actualDailySpend,
                             showPaydaySelector = showPaydaySelector,
                             onShowPaydaySelector = { showPaydaySelector = it },
                             onPaydayDayChange = onPaydayDayChange,
@@ -240,15 +262,53 @@ fun MonthlyControlScreen(
                         )
                     }
 
+                    val displayedBills = if (showAllPendingBills || urgentBills.isEmpty()) {
+                        health.pendingBills
+                    } else {
+                        urgentBills
+                    }
+                    val hasLaterBills = health.pendingBills.size > urgentBills.size
+                    val laterCount = health.pendingBills.size - urgentBills.size
+
                     item {
-                        Text(
-                            text = "Próximas Obrigações (${health.pendingBills.size})",
-                            color = c.textMain,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp,
-                            style = TextStyle(fontFeatureSettings = "tnum"),
-                            modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp)
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 2.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (showAllPendingBills || !hasLaterBills) {
+                                    "Obrigações do Mês (${displayedBills.size})"
+                                } else if (urgentBills.isNotEmpty()) {
+                                    "Urgentes até dia ${"%02d".format(state.paydayDay)} (${urgentBills.size})"
+                                } else {
+                                    "Após o pagamento (${laterCount})"
+                                },
+                                color = c.textMain,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                                style = TextStyle(fontFeatureSettings = "tnum"),
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (hasLaterBills && urgentBills.isNotEmpty()) {
+                                Surface(
+                                    onClick = { showAllPendingBills = !showAllPendingBills },
+                                    color = if (showAllPendingBills) c.primarySoft else c.bgCard,
+                                    border = BorderStroke(1.dp, if (showAllPendingBills) c.primary else c.border),
+                                    shape = RoundedCornerShape(999.dp)
+                                ) {
+                                    Text(
+                                        text = if (showAllPendingBills) "Só urgentes" else "Ver todas (${health.pendingBills.size})",
+                                        color = if (showAllPendingBills) c.primary else c.textMuted,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     if (health.pendingBills.isEmpty()) {
@@ -282,15 +342,46 @@ fun MonthlyControlScreen(
                             }
                         }
                     } else {
-                        items(
-                            items = health.pendingBills,
-                            key = { it.transaction.id }
-                        ) { bill ->
-                            PendingBillControlRow(
-                                bill = bill,
-                                hideValues = state.isPrivacyMode,
-                                onPay = { onTogglePaid(bill.transaction) }
-                            )
+                        if (urgentBills.isEmpty() && !showAllPendingBills) {
+                            item {
+                                Surface(
+                                    color = c.successSoft,
+                                    border = BorderStroke(1.dp, c.success.copy(alpha = 0.35f)),
+                                    shape = RoundedCornerShape(16.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = "Nenhuma conta urgente até o dia ${"%02d".format(state.paydayDay)}.",
+                                            color = c.success,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        TextButton(onClick = { showAllPendingBills = true }) {
+                                            Text("Ver $laterCount", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (urgentBills.isNotEmpty() || showAllPendingBills) {
+                            items(
+                                items = displayedBills,
+                                key = { it.transaction.id }
+                            ) { bill ->
+                                PendingBillControlRow(
+                                    bill = bill,
+                                    hideValues = state.isPrivacyMode,
+                                    onPay = { onTogglePaid(bill.transaction) }
+                                )
+                            }
                         }
                     }
                 }
@@ -488,6 +579,7 @@ private fun CfoSubTabSwitcher(
 private fun CfoRitmoPanel(
     state: MainUiState,
     allowance: PaydayAllowanceInfo,
+    actualDailySpend: Double,
     showPaydaySelector: Boolean,
     onShowPaydaySelector: (Boolean) -> Unit,
     onPaydayDayChange: (Int) -> Unit,
@@ -508,9 +600,8 @@ private fun CfoRitmoPanel(
                     fontSize = 15.sp,
                     style = TextStyle(fontFeatureSettings = "tnum")
                 )
-                val daysTxt = if (allowance.daysUntilPayday == 1) "Falta 1 dia" else "Faltam ${allowance.daysUntilPayday} dias"
                 Text(
-                    text = "$daysTxt • Próx. pagto ${allowance.nextPaydayShort}",
+                    text = "Próx. pagto ${allowance.nextPaydayFull}",
                     color = c.primary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -682,17 +773,17 @@ private fun CfoRitmoPanel(
                     .weight(1f)
                     .fillMaxHeight()
             ) {
+                val overDailyPace = allowance.isDeficit || (allowance.dailyAllowance >= 0.0 && actualDailySpend > allowance.dailyAllowance + 0.01)
                 Column(modifier = Modifier.padding(12.dp)) {
                     Text(
-                        text = "Diário (${allowance.daysUntilPayday}d)",
+                        text = "Ritmo real/dia",
                         color = c.textMuted,
-                        fontSize = 11.sp,
-                        style = TextStyle(fontFeatureSettings = "tnum")
+                        fontSize = 11.sp
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = FinanceEngine.formatMaskedCurrency(allowance.dailyAllowance, state.isPrivacyMode),
-                        color = if (allowance.isDeficit || allowance.safeBase == 0.0) c.danger else c.success,
+                        text = FinanceEngine.formatMaskedCurrency(actualDailySpend, state.isPrivacyMode),
+                        color = if (overDailyPace) c.danger else c.success,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 17.sp,
                         maxLines = 1,
@@ -700,8 +791,12 @@ private fun CfoRitmoPanel(
                         style = TextStyle(fontFeatureSettings = "tnum")
                     )
                     Text(
-                        text = "por dia do ciclo",
-                        color = c.textMuted,
+                        text = when {
+                            allowance.isDeficit -> "acima do saldo"
+                            overDailyPace -> "acima do limite/dia"
+                            else -> "dentro do limite/dia"
+                        },
+                        color = if (overDailyPace) c.danger else c.textMuted,
                         fontSize = 10.sp
                     )
                 }

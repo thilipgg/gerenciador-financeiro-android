@@ -645,6 +645,7 @@ const state = {
   receiptItems: [],
   needsReceiptsSqlSetup: false,
   corridorXRayDays: 30,
+  corridorViewMode: 'list', // 'list' | '30' | '90'
   selectedReplenishKeys: null,
   qrStream: null,
   qrScanTimer: null,
@@ -2359,10 +2360,15 @@ function getSelectedReplenishSet(suggestions = null) {
   return state.selectedReplenishKeys;
 }
 
-function renderSummaryCardsHtml(activeList, summary) {
+function renderSummaryCardsHtml(activeList, summary, options = {}) {
+  const isTabletRail = Boolean(options && options.isTabletRail);
   const myId = state.user?.id || '';
   const insights = computeProductPriceInsights(state.receipts, state.receiptItems);
-  const xRay = computeCorridorXRay(state.receipts, state.receiptItems, state.corridorXRayDays);
+  const mode = state.corridorViewMode === '30' || state.corridorViewMode === '90' ? state.corridorViewMode : 'list';
+  const days = mode === '90' ? 90 : 30;
+  const xRay = mode === 'list' ? null : computeCorridorXRay(state.receipts, state.receiptItems, days);
+  const listCats = Array.isArray(summary.byCategory) ? summary.byCategory : [];
+  const listCatTotal = listCats.reduce((acc, c) => acc + (Number(c.checkedAmount) || 0), 0);
   const replenish = computeReplenishmentSuggestions(state.receipts, state.receiptItems, state.items);
   const repSet = getSelectedReplenishSet(replenish);
   const chosenReplenishCount = replenish.filter((s) => repSet.has(s.productKey)).length;
@@ -2407,47 +2413,64 @@ function renderSummaryCardsHtml(activeList, summary) {
       `}
     </div>
 
-    <div class="shop-card">
-      <div style="font-weight:800; font-size:0.95rem; margin-bottom:10px;">${escapeHtml(activeList?.title || 'Resumo da Compra')}</div>
-      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px;">
-        <div style="background:var(--shop-elevated); padding:10px; border-radius:12px;">
-          <div style="font-size:0.68rem; color:var(--shop-muted);">No Carrinho</div>
-          <div style="font-size:1rem; font-weight:800; color:var(--shop-accent);">${escapeHtml(formatCurrency(summary.cartTotal))}</div>
-        </div>
-        <div style="background:var(--shop-elevated); padding:10px; border-radius:12px;">
-          <div style="font-size:0.68rem; color:var(--shop-muted);">Projeção Total</div>
-          <div style="font-size:1rem; font-weight:800;">${escapeHtml(formatCurrency(summary.projectedTotal))}</div>
-        </div>
+    ${!isTabletRail && activeList?.status === 'active' ? `
+      <div class="shop-card" style="padding:10px 12px;">
+        <button type="button" class="shop-btn primary" style="width:100%;" data-action="open-finish">Encerrar Compra e Salvar ✓</button>
       </div>
-      ${activeList?.status === 'active' ? `<button type="button" class="shop-btn primary" style="width:100%;" data-action="open-finish">Encerrar Compra e Salvar ✓</button>` : ''}
-    </div>
+    ` : ''}
 
     <div class="shop-card">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap;">
         <div>
-          <div style="font-weight:800; font-size:0.88rem;">Raio-X por Corredor</div>
-          <div style="font-size:0.7rem; color:var(--shop-muted);">${xRay.receiptCount} cupom(ns) • ${escapeHtml(formatCurrency(xRay.totalSpent))}</div>
+          <div style="font-weight:800; font-size:0.88rem;">Gastos por Corredor</div>
+          <div style="font-size:0.7rem; color:var(--shop-muted);">
+            ${mode === 'list'
+              ? `Lista atual • ${escapeHtml(formatCurrency(listCatTotal))} no carrinho`
+              : `${xRay.receiptCount} cupom(ns) • ${escapeHtml(formatCurrency(xRay.totalSpent))}`}
+          </div>
         </div>
         <div style="display:flex; gap:5px;">
-          <button type="button" class="shop-chip ${state.corridorXRayDays === 30 ? 'active' : ''}" data-action="xray-days" data-days="30">30d</button>
-          <button type="button" class="shop-chip ${state.corridorXRayDays === 90 ? 'active' : ''}" data-action="xray-days" data-days="90">90d</button>
+          <button type="button" class="shop-chip ${mode === 'list' ? 'active' : ''}" data-action="corridor-mode" data-mode="list">Lista</button>
+          <button type="button" class="shop-chip ${mode === '30' ? 'active' : ''}" data-action="corridor-mode" data-mode="30">30d</button>
+          <button type="button" class="shop-chip ${mode === '90' ? 'active' : ''}" data-action="corridor-mode" data-mode="90">90d</button>
         </div>
       </div>
-      ${xRay.rows.length === 0 ? `
-        <div style="font-size:0.74rem; color:var(--shop-muted);">Sem notas fiscais nos últimos ${state.corridorXRayDays} dias.</div>
-      ` : `
-        <div style="display:flex; flex-direction:column; gap:7px;">
-          ${xRay.rows.slice(0, 6).map((row) => `
-            <div class="shop-xray-row">
-              <div style="display:flex; justify-content:space-between; font-size:0.76rem; font-weight:700;">
-                <span>${aisleEmoji(row.category)} ${escapeHtml(row.category)}</span>
-                <span style="color:var(--shop-accent);">${escapeHtml(formatCurrency(row.totalAmount))} (${row.percent}%)</span>
+      ${mode === 'list' ? (
+        listCats.length === 0 ? `
+          <div style="font-size:0.74rem; color:var(--shop-muted);">Adicione itens na lista para acompanhar os gastos por corredor.</div>
+        ` : `
+          <div style="display:flex; flex-direction:column; gap:7px;">
+            ${listCats.map((c) => {
+              const pct = listCatTotal > 0 ? Math.round(((Number(c.checkedAmount) || 0) / listCatTotal) * 100) : 0;
+              return `
+                <div class="shop-xray-row">
+                  <div style="display:flex; justify-content:space-between; font-size:0.76rem; font-weight:700;">
+                    <span>${aisleEmoji(c.category)} ${escapeHtml(c.category)} (${c.checkedCount}/${c.totalCount})</span>
+                    <span style="color:var(--shop-accent);">${escapeHtml(formatCurrency(c.checkedAmount))}</span>
+                  </div>
+                  <div class="shop-xray-bar-track"><div class="shop-xray-bar-fill" style="width:${Math.min(100, pct)}%;"></div></div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `
+      ) : (
+        xRay.rows.length === 0 ? `
+          <div style="font-size:0.74rem; color:var(--shop-muted);">Sem notas fiscais nos últimos ${days} dias.</div>
+        ` : `
+          <div style="display:flex; flex-direction:column; gap:7px;">
+            ${xRay.rows.slice(0, 6).map((row) => `
+              <div class="shop-xray-row">
+                <div style="display:flex; justify-content:space-between; font-size:0.76rem; font-weight:700;">
+                  <span>${aisleEmoji(row.category)} ${escapeHtml(row.category)}</span>
+                  <span style="color:var(--shop-accent);">${escapeHtml(formatCurrency(row.totalAmount))} (${row.percent}%)</span>
+                </div>
+                <div class="shop-xray-bar-track"><div class="shop-xray-bar-fill" style="width:${Math.min(100, row.percent)}%;"></div></div>
               </div>
-              <div class="shop-xray-bar-track"><div class="shop-xray-bar-fill" style="width:${Math.min(100, row.percent)}%;"></div></div>
-            </div>
-          `).join('')}
-        </div>
-      `}
+            `).join('')}
+          </div>
+        `
+      )}
     </div>
 
     <div class="shop-card">
@@ -2516,17 +2539,6 @@ function renderSummaryCardsHtml(activeList, summary) {
             </div>
           `;
         }).join('')}
-      </div>
-    ` : ''}
-    ${summary.byCategory.length ? `
-      <div class="shop-card">
-        <div style="font-weight:800; font-size:0.88rem; margin-bottom:8px;">Por Corredor</div>
-        ${summary.byCategory.map((c) => `
-          <div style="display:flex; justify-content:space-between; font-size:0.78rem; padding:4px 0;">
-            <span>${aisleEmoji(c.category)} ${escapeHtml(c.category)} (${c.checkedCount}/${c.totalCount})</span>
-            <strong style="color:var(--shop-accent);">${escapeHtml(formatCurrency(c.checkedAmount))}</strong>
-          </div>
-        `).join('')}
       </div>
     ` : ''}
     <div style="text-align:center; font-size:0.7rem; color:var(--shop-muted); padding:2px 8px;">
@@ -2747,7 +2759,7 @@ function renderShoppingApp() {
       <!-- Rail esquerdo no Tablet / Aba Listas + Resumo integrados -->
       <div class="shop-left-rail shop-tablet-only">
         ${renderHudCardHtml(activeList, summary)}
-        ${renderSummaryCardsHtml(activeList, summary)}
+        ${renderSummaryCardsHtml(activeList, summary, { isTabletRail: true })}
         ${renderListsCardsHtml(state.lists, activeList?.id)}
       </div>
 
@@ -3727,8 +3739,15 @@ document.addEventListener('DOMContentLoaded', async () => {
       await saveAuditedReceipt();
     } else if (action === 'delete-receipt') {
       await deleteReceipt(el.dataset.id);
+    } else if (action === 'corridor-mode') {
+      const m = el.dataset.mode;
+      state.corridorViewMode = m === '30' || m === '90' ? m : 'list';
+      if (m === '30' || m === '90') state.corridorXRayDays = Number(m);
+      renderShoppingApp();
     } else if (action === 'xray-days') {
-      state.corridorXRayDays = Number(el.dataset.days) >= 90 ? 90 : 30;
+      const d = Number(el.dataset.days) >= 90 ? 90 : 30;
+      state.corridorXRayDays = d;
+      state.corridorViewMode = String(d);
       renderShoppingApp();
     } else if (action === 'open-price-history') {
       openPriceHistoryModal(el.dataset.key || null);

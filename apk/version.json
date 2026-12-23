@@ -1,6 +1,6 @@
 {
-  "versionCode": 23,
-  "versionName": "2.8.4",
+  "versionCode": 24,
+  "versionName": "2.8.5",
   "apkUrl": "https://github.com/thilipgg/gerenciador-financeiro-android/raw/main/apk/FS-LTDA-Gestor-Financeiro.apk",
-  "notes": "• Novo campo de pesquisa rápida na lista do carrinho de compras (busca instantânea sem acento por nome, corredor ou observação, com contador de resultados e botão para limpar)\n• Quando o item pesquisado não estiver na lista, botão direto \"+ Adicionar\" para incluí-lo em 1 toque\n• Paridade completa no Android (celular e tablet) e Web PWA (cache v15)"
+  "notes": "• Finanças — Radar do Mês: substitui os insights repetidos por até 4 alertas acionáveis (orçamentos ≥ 80%, contas vencidas ou vencendo em 3 dias, maior alta recorrente e maior despesa)\n• Finanças — Controle → Ritmo: card de Limite/dia duplicado trocado por Ritmo real/dia comparado ao limite do ciclo\n• Finanças — Dashboard mais limpo: remove cards redundantes no topo Web (mantendo 4 KPIs), torna pills do Cockpit e cards de Pendentes/Vencidas clicáveis\n• Finanças — Controle → Saúde: mostra obrigações urgentes por padrão com botão \"Ver todas\" / \"Só urgentes\"\n• Compras — Card unificado \"Gastos por Corredor\" (Lista | 30d | 90d) e remoção dos cards de totais duplicados (Android e Web PWA cache v16)"
 }

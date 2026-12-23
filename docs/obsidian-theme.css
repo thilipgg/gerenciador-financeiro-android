@@ -2153,6 +2153,62 @@ button.tx-status.tx-stamp-pending {
   }
 }
 
+/* =========================================================
+   v2.8.5 — Limpeza de redundâncias (4 KPIs, pills clicáveis e toggle Saúde)
+   ========================================================= */
+#tab-overview section.summary-container {
+  display: grid !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  gap: 12px !important;
+}
+
+@media (max-width: 900px) {
+  #tab-overview section.summary-container {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+  }
+}
+
+.cockpit-pill.is-clickable,
+#tab-overview .widget-card.is-clickable {
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.cockpit-pill.is-clickable:hover,
+#tab-overview .widget-card.is-clickable:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--primary) 55%, var(--border));
+}
+
+.cockpit-pill.is-clickable:active,
+#tab-overview .widget-card.is-clickable:active {
+  transform: scale(0.985);
+}
+
+.cfo-chip-toggle {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--primary);
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 5px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.cfo-chip-toggle:hover {
+  background: color-mix(in srgb, var(--primary) 14%, var(--bg-input));
+  border-color: color-mix(in srgb, var(--primary) 50%, var(--border));
+}
+
+.cfo-chip-toggle[hidden] {
+  display: none !important;
+}
+
 
 
 

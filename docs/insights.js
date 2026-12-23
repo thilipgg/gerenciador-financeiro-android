@@ -18,87 +18,116 @@ function sum(arr, key = 'amount') {
 // ---------------------------------------------------------------
 // INSIGHTS
 // ---------------------------------------------------------------
-export function generateInsights(transactions, refDate = new Date()) {
+function formatInsightBRL(value) {
+    const num = Number(value) || 0;
+    return `R$ ${num.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function parseIsoDayLocal(raw) {
+    if (!raw) return null;
+    const s = String(raw).slice(0, 10);
+    const parts = s.split('-').map(Number);
+    if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return null;
+    return new Date(parts[0], parts[1] - 1, parts[2]);
+}
+
+export function generateInsights(transactions, refDate = new Date(), budgets = [], todayInput = null) {
     const ref = normalizeRefDate(refDate);
+    const list = Array.isArray(transactions) ? transactions : [];
+    const budgetList = Array.isArray(budgets) ? budgets : [];
     const insights = [];
     const year = ref.getFullYear();
     const month = ref.getMonth();
 
-    const prev = new Date(year, month - 1, 1);
+    const now = todayInput instanceof Date ? todayInput : new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const soonLimit = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 3);
 
-    const curExp = transactions.filter((t) =>
+    const curExp = list.filter((t) =>
         normalizeTransactionType(t.type) === 'expense' && isTransactionInMonth(t, year, month)
     );
-    const prevExp = transactions.filter((t) =>
-        normalizeTransactionType(t.type) === 'expense' &&
-        isTransactionInMonth(t, prev.getFullYear(), prev.getMonth())
-    );
 
-    const curTotal = sum(curExp);
-    const prevTotal = sum(prevExp);
+    // 1. Orçamentos em alerta (>= 80% do limite) — até 2 alertas prioritários
+    const budgetAlerts = generateBudgetStatus(budgetList, list, ref)
+        .filter((bs) => bs.percentage >= 80)
+        .sort((a, b) => b.percentage - a.percentage)
+        .slice(0, 2);
 
-    // 1. Comparativo com mês anterior
-    if (prevTotal > 0 && curTotal > 0) {
-        const diff = ((curTotal - prevTotal) / prevTotal) * 100;
-        if (Math.abs(diff) >= 10) {
+    for (const bs of budgetAlerts) {
+        const pct = Math.round(bs.percentage);
+        const isOver = bs.percentage >= 100;
+        insights.push({
+            type: 'warning',
+            icon: isOver ? 'ri-error-warning-line' : 'ri-speed-up-line',
+            title: isOver ? 'Orçamento estourado' : 'Orçamento no limite',
+            message: `${bs.category}: ${pct}% usado (${formatInsightBRL(bs.spent)} de ${formatInsightBRL(bs.amount)}).`,
+        });
+    }
+
+    // 2. Contas vencidas ou vencendo nos próximos 3 dias
+    const pendingExp = curExp.filter((t) => normalizeStatus(t.paid_status) === 'pending');
+    const overdue = pendingExp.filter((t) => {
+        const d = parseIsoDayLocal(t.due_date || t.date);
+        return d && d < today;
+    });
+    const dueSoon = pendingExp.filter((t) => {
+        const d = parseIsoDayLocal(t.due_date || t.date);
+        return d && d >= today && d <= soonLimit;
+    });
+
+    if (overdue.length > 0) {
+        const total = sum(overdue);
+        const noun = overdue.length === 1 ? 'conta vencida' : 'contas vencidas';
+        insights.push({
+            type: 'warning',
+            icon: 'ri-alarm-warning-line',
+            title: 'Atenção ao prazo',
+            message: `${overdue.length} ${noun} — ${formatInsightBRL(total)}`,
+        });
+    } else if (dueSoon.length > 0) {
+        const total = sum(dueSoon);
+        const noun = dueSoon.length === 1 ? 'conta vence' : 'contas vencem';
+        insights.push({
+            type: 'info',
+            icon: 'ri-calendar-event-line',
+            title: 'Vencendo em até 3 dias',
+            message: `${dueSoon.length} ${noun} em breve — ${formatInsightBRL(total)}`,
+        });
+    }
+
+    // 3. Conta recorrente que mais subiu vs mês anterior (>= R$ 15 ou >= 10%)
+    if (insights.length < 4) {
+        const variation = compareTransactionsMonthOverMonth(list, ref);
+        const topIncrease = variation.items
+            .filter((it) => it.direction === 'up' && (it.diff >= 15 || it.pct >= 10))
+            .sort((a, b) => b.diff - a.diff)[0];
+        if (topIncrease) {
             insights.push({
-                type: diff > 0 ? 'warning' : 'success',
-                icon: diff > 0 ? 'ri-arrow-up-line' : 'ri-arrow-down-line',
-                title: diff > 0 ? 'Gastos aumentaram' : 'Gastos diminuíram',
-                message: `${Math.abs(diff).toFixed(0)}% ${diff > 0 ? 'a mais' : 'a menos'} que no mês anterior.`,
+                type: 'warning',
+                icon: 'ri-arrow-up-line',
+                title: 'Alta na conta',
+                message: `${topIncrease.description} subiu +${formatInsightBRL(topIncrease.diff)} vs ${variation.prevLabel}.`,
             });
         }
     }
 
-    // 2. Maior categoria
-    const byCat = {};
-    curExp.forEach((t) => {
-        const c = t.category || 'Outros';
-        byCat[c] = (byCat[c] || 0) + (parseFloat(t.amount) || 0);
-    });
-    const topCat = Object.entries(byCat).sort((a, b) => b[1] - a[1])[0];
-    if (topCat) {
-        insights.push({
-            type: 'info',
-            icon: 'ri-pie-chart-line',
-            title: 'Maior categoria',
-            message: `${topCat[0]}: R$ ${topCat[1].toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
-        });
+    // 4. Maior despesa individual (dado exclusivo que não aparece nos gráficos)
+    if (insights.length < 4) {
+        const biggest = curExp.reduce(
+            (max, t) => ((parseFloat(t.amount) || 0) > (parseFloat(max?.amount) || 0) ? t : max),
+            null
+        );
+        if (biggest && (parseFloat(biggest.amount) || 0) > 0) {
+            insights.push({
+                type: 'info',
+                icon: 'ri-alert-line',
+                title: 'Maior despesa',
+                message: `${biggest.description} — ${formatInsightBRL(parseFloat(biggest.amount) || 0)}`,
+            });
+        }
     }
 
-    // 3. Maior despesa individual
-    const biggest = curExp.reduce(
-        (max, t) => ((parseFloat(t.amount) || 0) > (parseFloat(max?.amount) || 0) ? t : max),
-        null
-    );
-    if (biggest) {
-        insights.push({
-            type: 'warning',
-            icon: 'ri-alert-line',
-            title: 'Maior despesa',
-            message: `${biggest.description} — R$ ${(parseFloat(biggest.amount) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
-        });
-    }
-
-    // 4. Taxa de poupança
-    const incomeThisMonth = transactions.filter(
-        (t) => normalizeTransactionType(t.type) === 'income' && isTransactionInMonth(t, year, month)
-    );
-    const income = sum(incomeThisMonth);
-
-    if (income > 0) {
-        const rate = ((income - curTotal) / income) * 100;
-        insights.push({
-            type: rate >= 20 ? 'success' : rate >= 0 ? 'info' : 'warning',
-            icon: 'ri-wallet-line',
-            title: 'Taxa de poupança',
-            message: rate >= 0
-                ? `${rate.toFixed(0)}% da renda sobrou este mês.`
-                : `Despesas superaram a renda em ${Math.abs(rate).toFixed(0)}% este mês.`,
-        });
-    }
-
-    return insights;
+    return insights.slice(0, 4);
 }
 
 // ---------------------------------------------------------------
