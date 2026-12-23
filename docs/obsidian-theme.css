@@ -2209,6 +2209,240 @@ button.tx-status.tx-stamp-pending {
   display: none !important;
 }
 
+/* =========================================================
+   v2.8.8 — Harmonização completa de Modais, Variação Mensal e Superfícies Dark (sobrescreve legados de style.css)
+   ========================================================= */
+:root.dark {
+  color-scheme: dark;
+}
+
+:root:not(.dark) {
+  color-scheme: light;
+}
+
+:root.dark #login-screen {
+  background:
+    radial-gradient(circle at 80% 0%, rgba(138, 180, 248, 0.14), transparent 50%),
+    radial-gradient(circle at 12% 10%, rgba(179, 167, 255, 0.09), transparent 46%),
+    var(--bg-app) !important;
+}
+
+:root.dark .glass,
+:root.dark .dashboard-sidebar,
+:root.dark .widget-card,
+:root.dark .chart-card,
+:root.dark .notes-input-card,
+:root.dark .notes-list-card,
+:root.dark .transactions-card,
+:root.dark .monthly-accounts-panel,
+:root.dark .payday-panel,
+:root.dark .goal-card {
+  background: var(--glass-bg) !important;
+  border-color: var(--border) !important;
+}
+
+:root.dark .modal-container,
+:root.dark .modal-container.glass,
+:root.dark .variation-modal-container {
+  background: #1e1f20 !important;
+  border: 1px solid #333537 !important;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.62) !important;
+}
+
+:root.dark .modal-overlay {
+  background: rgba(8, 9, 11, 0.72) !important;
+  backdrop-filter: blur(8px) !important;
+  -webkit-backdrop-filter: blur(8px) !important;
+}
+
+:root.dark .widget-income .widget-value,
+:root.dark .amount-income {
+  color: var(--success) !important;
+}
+
+:root.dark .widget-expense .widget-value,
+:root.dark .amount-expense {
+  color: var(--danger) !important;
+}
+
+/* Cabeçalhos de modais mais limpos e alinhados */
+.modal-header-row {
+  display: flex !important;
+  align-items: flex-start !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+  padding: 18px 20px 14px !important;
+  border-bottom: 1px solid var(--border) !important;
+}
+
+.modal-header-row > div {
+  min-width: 0;
+  text-align: left !important;
+}
+
+.modal-header-row .modal-title {
+  margin: 0 !important;
+  padding: 0 !important;
+  justify-self: start !important;
+  text-align: left !important;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-main);
+}
+
+.modal-header-row .modal-title i {
+  color: var(--primary);
+}
+
+.modal-header-row .close-modal-btn {
+  flex-shrink: 0;
+  background: var(--bg-input) !important;
+  border: 1px solid var(--border) !important;
+  color: var(--text-muted) !important;
+}
+
+.modal-header-row .close-modal-btn:hover {
+  color: var(--text-main) !important;
+  border-color: var(--primary) !important;
+}
+
+/* Modal Variação Mensal — contraste, paleta e espaçamento Gemini */
+.variation-modal-container {
+  max-width: 560px !important;
+}
+
+.variation-modal-body {
+  padding: 16px 20px 20px !important;
+  gap: 12px !important;
+}
+
+.variation-stat-box {
+  background: var(--bg-input) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 14px !important;
+  padding: 10px 10px !important;
+}
+
+.variation-filter-pills {
+  background: var(--bg-input) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 12px !important;
+  padding: 3px !important;
+}
+
+.variation-filter-btn {
+  border-radius: 9px !important;
+  border: none !important;
+  color: var(--text-muted) !important;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.variation-filter-btn.active {
+  background: var(--primary) !important;
+  color: var(--text-on-primary) !important;
+  font-weight: 700 !important;
+}
+
+.variation-search-input {
+  background: var(--bg-input) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 11px !important;
+  color: var(--text-main) !important;
+}
+
+.variation-list {
+  padding-right: 6px !important;
+  scrollbar-width: thin;
+  scrollbar-color: #3d4043 transparent;
+}
+
+.variation-item {
+  background: #171819 !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 14px !important;
+}
+
+:root:not(.dark) .variation-item {
+  background: var(--bg-input) !important;
+}
+
+.variation-item.is-up {
+  border-left: 3px solid var(--danger) !important;
+}
+
+.variation-item.is-down {
+  border-left: 3px solid var(--success) !important;
+}
+
+.variation-item-cat {
+  background: #282a2c !important;
+  border-color: #333537 !important;
+  color: var(--text-muted) !important;
+}
+
+:root:not(.dark) .variation-item-cat {
+  background: var(--bg-card) !important;
+  border-color: var(--border) !important;
+}
+
+.variation-delta.is-up .variation-delta-pct {
+  background: rgba(242, 139, 130, 0.14) !important;
+  color: var(--danger) !important;
+}
+
+.variation-delta.is-down .variation-delta-pct {
+  background: rgba(109, 213, 140, 0.14) !important;
+  color: var(--success) !important;
+}
+
+:root:not(.dark) .variation-delta.is-up .variation-delta-pct {
+  background: #fce8e6 !important;
+}
+
+:root:not(.dark) .variation-delta.is-down .variation-delta-pct {
+  background: #e6f4ea !important;
+}
+
+/* Barras de rolagem discretas no tema escuro (remove barra branca padrão do Windows) */
+:root.dark * {
+  scrollbar-width: thin;
+  scrollbar-color: #3d4043 transparent;
+}
+
+:root.dark ::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+:root.dark ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+:root.dark ::-webkit-scrollbar-thumb {
+  background: #3d4043;
+  border-radius: 999px;
+}
+
+:root.dark ::-webkit-scrollbar-thumb:hover {
+  background: #52565a;
+}
+
+:root.dark ::-webkit-scrollbar-button {
+  display: none;
+}
+
+/* Harmonização de barras de orçamento legadas de style.css */
+:root.dark .budget-card.status-ok .budget-progress-fill {
+  background: linear-gradient(90deg, #8ab4f8, #6dd58c) !important;
+}
+:root.dark .budget-card.status-warning .budget-progress-fill {
+  background: linear-gradient(90deg, #fde293, #fcd06b) !important;
+}
+:root.dark .budget-card.status-danger .budget-progress-fill {
+  background: linear-gradient(90deg, #f6b0a9, #f28b82) !important;
+}
+
 
 
 
